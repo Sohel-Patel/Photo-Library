@@ -37,6 +37,7 @@ public static class LoggingSetup
                 logger
                     .ReadFrom.Configuration(sp.GetRequiredService<IConfiguration>())
                     .Enrich.FromLogContext()
+                    .Enrich.With<SignatureRedactor>() // never write file link signatures to the log
                     .WriteTo.Console();
 
                 var logsFolder = TryGetLogsFolder(sp);

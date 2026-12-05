@@ -52,6 +52,22 @@ public sealed class FileUrlService(SigningKey signingKey, TimeProvider time, IOp
             $"{BasePath}/{claim.AssetId:N}/{PathSegment(claim.Kind)}?u={claim.OwnerId:N}{version}&exp={claim.ExpiresAtUnix}&sig={signature}");
     }
 
+    /// <summary>Reads the kind from the path ("small", "preview" or "original"). False for anything else.</summary>
+    public static bool TryParseKind(string? segment, out FileUrlKind kind)
+    {
+        foreach (var candidate in Enum.GetValues<FileUrlKind>())
+        {
+            if (PathSegment(candidate) == segment)
+            {
+                kind = candidate;
+                return true;
+            }
+        }
+
+        kind = default;
+        return false;
+    }
+
     /// <summary>"small", "preview" or "original": the part of the path that says which file.</summary>
     public static string PathSegment(FileUrlKind kind) => kind switch
     {
