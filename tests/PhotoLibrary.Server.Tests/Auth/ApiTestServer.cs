@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
+using PhotoLibrary.Contracts.Assets;
 using PhotoLibrary.Contracts.Auth;
 using PhotoLibrary.Data;
 
@@ -75,6 +76,19 @@ internal sealed class ApiTestServer : IAsyncDisposable
     public Task<HttpResponseMessage> GetMeAsync(string? accessToken)
     {
         var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/auth/me");
+        if (accessToken is not null)
+        {
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        }
+        return Client.SendAsync(request);
+    }
+
+    public Task<HttpResponseMessage> CheckAssetsAsync(string? accessToken, params string[] hashes)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/assets/check")
+        {
+            Content = JsonContent.Create(new AssetCheckRequest { Hashes = [.. hashes] }),
+        };
         if (accessToken is not null)
         {
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);

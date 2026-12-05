@@ -21,4 +21,7 @@ public sealed class PhotoLibraryOptions
 
     /// <summary>Uploads stop when free disk space drops below this many GB.</summary>
     public int MinFreeSpaceGb { get; set; }
+
+    /// <summary>Most hashes a client may send in one <c>assets/check</c> request.</summary>
+    public int MaxHashesPerCheck { get; set; }
 }

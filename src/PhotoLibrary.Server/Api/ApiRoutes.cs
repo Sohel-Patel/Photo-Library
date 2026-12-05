@@ -1,3 +1,5 @@
+using PhotoLibrary.Server.Assets;
+
 namespace PhotoLibrary.Server.Api;
 
 public static class ApiRoutes
@@ -6,6 +8,7 @@ public static class ApiRoutes
     public static IServiceCollection AddPhotoLibraryApi(this IServiceCollection services)
     {
         services.AddValidation();
+        services.AddScoped<AssetCheckService>();
         return services;
     }
 
@@ -19,6 +22,7 @@ public static class ApiRoutes
 
         SetupEndpoints.Map(api);
         AuthEndpoints.Map(api.MapGroup("/auth"));
+        AssetEndpoints.Map(api.MapGroup("/assets"));
 
         return app;
     }

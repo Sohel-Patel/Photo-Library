@@ -12,6 +12,7 @@ public class PhotoLibraryOptionsValidatorTests
         Port = 5080,
         MaxStorageGb = 290,
         MinFreeSpaceGb = 5,
+        MaxHashesPerCheck = 500,
     };
 
     [Fact]
@@ -99,12 +100,27 @@ public class PhotoLibraryOptionsValidatorTests
     }
 
     [Fact]
-    public void All_problems_are_reported_together()
+    public void MaxHashesPerCheck_of_zero_fails()
     {
-        var options = new PhotoLibraryOptions { StorageRoot = "", Port = 0, MaxStorageGb = 0, MinFreeSpaceGb = -1 };
+        var options = ValidOptions();
+        options.MaxHashesPerCheck = 0;
 
         var result = Validator.Validate(null, options);
 
-        Assert.Equal(4, result.Failures!.Count());
+        Assert.True(result.Failed);
+        Assert.Contains("MaxHashesPerCheck", result.FailureMessage);
+    }
+
+    [Fact]
+    public void All_problems_are_reported_together()
+    {
+        var options = new PhotoLibraryOptions
+        {
+            StorageRoot = "", Port = 0, MaxStorageGb = 0, MinFreeSpaceGb = -1, MaxHashesPerCheck = 0,
+        };
+
+        var result = Validator.Validate(null, options);
+
+        Assert.Equal(5, result.Failures!.Count());
     }
 }

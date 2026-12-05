@@ -36,6 +36,11 @@ public sealed class PhotoLibraryOptionsValidator : IValidateOptions<PhotoLibrary
             errors.Add($"MinFreeSpaceGb must be 0 or more, but it is {options.MinFreeSpaceGb}.");
         }
 
+        if (options.MaxHashesPerCheck < 1)
+        {
+            errors.Add($"MaxHashesPerCheck must be 1 or more, but it is {options.MaxHashesPerCheck}.");
+        }
+
         return errors.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(errors);
     }
 }
