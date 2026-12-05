@@ -40,6 +40,7 @@ public static class UploadSetup
         services.AddScoped<UploadLimitService>();
         services.AddScoped<UploadStartChecker>();
         services.AddScoped<UploadIngestService>();
+        services.AddScoped<CompletedUploadSaver>();
         services.AddSingleton(sp => new ServerStopping(sp.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping));
 
         // Deletes expired unfinished uploads at start and then regularly. Registered after the storage
@@ -132,68 +133,23 @@ public static class UploadSetup
 
     /// <summary>
     /// Runs once, when the last byte of an upload has arrived (inside the last PATCH request).
+    /// Saves the file with <see cref="CompletedUploadSaver"/>, which also removes it from uploads/tmp
+    /// (or keeps it there for the next start, if the server is shutting down).
     /// <para>
     /// The answer to the phone is always the normal tus answer, whatever happens here. The phone
     /// learns the result by calling assets/check afterwards (see "Confirming an upload" in docs/plan.md).
-    /// </para>
-    /// <para>
-    /// Afterwards the upload is deleted from uploads/tmp: when it was saved (the file has moved),
-    /// when it was refused, and after an unexpected error.
-    /// </para>
-    /// <para>
-    /// One exception: when the server shuts down in the middle (for example, the laptop is switched
-    /// off right after a backup), the finished file is kept in uploads/tmp, so it can be saved on the
-    /// next start instead of being uploaded again. Stopping only happens before the file is moved,
-    /// so the file is always still complete in uploads/tmp.
     /// </para>
     /// </summary>
     private static async Task FileCompleteAsync(FileCompleteContext context)
     {
         var services = context.HttpContext.RequestServices;
-        var logger = services.GetRequiredService<ILogger<UploadIngestService>>();
 
         // Not the request's token: if the phone disconnects right after the last byte, the file is
         // complete and we still want to save it. We only stop when the server itself shuts down.
         var stopping = services.GetRequiredService<ServerStopping>().Token;
-        var keepUpload = false;
 
-        try
-        {
-            var file = await context.GetFileAsync();
-            var metadata = await file.GetMetadataAsync(stopping);
-
-            // Both were checked when the upload started, so they only fail if something is very wrong.
-            if (!UploadFileId.TryGetOwner(context.FileId, out var ownerId)
-                || !UploadMetadata.TryParse(metadata, out var upload, out var error))
-            {
-                logger.LogError("Upload {UploadId} has a bad owner or metadata and is thrown away", context.FileId);
-                return;
-            }
-
-            var ingest = services.GetRequiredService<UploadIngestService>();
-            await ingest.IngestAsync(context.FileId, ownerId, GetDeviceId(context.HttpContext.User), upload, stopping);
-        }
-        catch (OperationCanceledException) when (stopping.IsCancellationRequested)
-        {
-            // A normal stop, not an error.
-            keepUpload = true;
-            logger.LogInformation(
-                "Saving upload {UploadId} stopped because the server is shutting down. The finished file stays in uploads/tmp",
-                context.FileId);
-        }
-        catch (Exception ex)
-        {
-            logger.LogError(ex, "Upload {UploadId} could not be saved and is thrown away", context.FileId);
-        }
-        finally
-        {
-            if (!keepUpload)
-            {
-                // Removes what is left in uploads/tmp: the data file (if it was not moved) and tusdotnet's
-                // small extra files (metadata, length, expiry).
-                await ((ITusTerminationStore)context.Store).DeleteFileAsync(context.FileId, CancellationToken.None);
-            }
-        }
+        var saver = services.GetRequiredService<CompletedUploadSaver>();
+        await saver.SaveAsync(context.Store, context.FileId, GetDeviceId(context.HttpContext.User), stopping);
     }
 
     /// <summary>
