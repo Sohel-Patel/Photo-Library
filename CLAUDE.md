@@ -7,7 +7,7 @@
 - The full plan is in `docs/plan.md`. Before a task, read only the sections you need (Storage design, Data model, API and backup flow, Security, Solution structure, Roadmap).
 
 ## Current phase
-Phase 1: Server MVP. Do not build anything from a later phase unless I ask.
+Phase 2: Web app. Do not build anything from a later phase unless I ask.
 (Update this line when a phase gate passes.)
 
 ## Tech
@@ -45,3 +45,4 @@ Phase 1: Server MVP. Do not build anything from a later phase unless I ask.
 - App name: not decided (PhotoLibrary is a placeholder)
 - License: not decided
 - Default port: 5080 for now
+- Phase 1 gate passed on 2026-12-05 with 652 files instead of 1,000 (629 photos incl. 43 HEIC all Ready, 23 videos Pending, 0 duplicates, second run uploaded 0). I decided this is enough.
