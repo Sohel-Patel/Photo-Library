@@ -1,4 +1,5 @@
 using PhotoLibrary.Server.Configuration;
+using PhotoLibrary.Server.Database;
 using PhotoLibrary.Server.Logging;
 using PhotoLibrary.Server.Storage;
 using Serilog;
@@ -11,6 +12,7 @@ try
 
     builder.AddPhotoLibraryConfiguration(args);
     builder.Services.AddPhotoLibraryStorage();
+    builder.Services.AddPhotoLibraryDatabase(); // after storage: needs the data folder
     builder.Services.AddPhotoLibraryLogging();
 
     var app = builder.Build();

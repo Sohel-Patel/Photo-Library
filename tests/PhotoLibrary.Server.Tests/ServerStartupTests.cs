@@ -1,4 +1,5 @@
 using System.Net;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using PhotoLibrary.Core.Configuration;
@@ -12,6 +13,10 @@ public sealed class ServerStartupTests : IDisposable
 
     public void Dispose()
     {
+        // SQLite keeps closed connections in a pool, which keeps the database file open.
+        // Close them, or Windows will not let us delete the test folder.
+        SqliteConnection.ClearAllPools();
+
         if (Directory.Exists(_storageRoot))
         {
             Directory.Delete(_storageRoot, recursive: true);
@@ -84,7 +89,11 @@ public sealed class ServerStartupTests : IDisposable
         await factory.DisposeAsync(); // stops the server and closes the log file
 
         var logFile = Assert.Single(Directory.GetFiles(Path.Combine(_storageRoot, "logs"), "photolibrary-*.log"));
-        var text = await File.ReadAllTextAsync(logFile);
+        // FileShare.ReadWrite: read the log even if the logger has not fully closed it yet
+        // (this happened once on a slow test run), instead of failing with "file in use".
+        await using var stream = new FileStream(logFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        using var reader = new StreamReader(stream);
+        var text = await reader.ReadToEndAsync();
         Assert.Contains($"started. StorageRoot: {_storageRoot}, Port: 5080, Environment: Testing", text);
         Assert.Contains("HTTP GET /does-not-exist responded 404", text); // request logging
     }

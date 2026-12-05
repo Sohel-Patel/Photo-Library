@@ -1,0 +1,69 @@
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
+using PhotoLibrary.Data.Entities;
+
+namespace PhotoLibrary.Data;
+
+/// <summary>
+/// The database of the photo library. The user tables (AspNetUsers, AspNetRoles, ...)
+/// come from ASP.NET Core Identity; the rest are ours.
+/// </summary>
+public class PhotoLibraryDbContext(DbContextOptions<PhotoLibraryDbContext> options)
+    : IdentityDbContext<AppUser, IdentityRole<Guid>, Guid>(options)
+{
+    public DbSet<Asset> Assets => Set<Asset>();
+    public DbSet<Device> Devices => Set<Device>();
+    public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
+    public DbSet<ServerSetting> ServerSettings => Set<ServerSetting>();
+
+    protected override void OnModelCreating(ModelBuilder builder)
+    {
+        base.OnModelCreating(builder); // creates the Identity tables
+
+        builder.Entity<Asset>(asset =>
+        {
+            asset.Property(a => a.Sha256).HasMaxLength(64);
+            asset.Property(a => a.OriginalFileName).HasMaxLength(255);
+            asset.Property(a => a.RelativePath).HasMaxLength(1024);
+            asset.Property(a => a.MimeType).HasMaxLength(100);
+            asset.Property(a => a.CameraModel).HasMaxLength(200);
+
+            // Enums are saved as text ("Photo", not 0): easy to read, and safe if the enum order changes.
+            asset.Property(a => a.Type).HasConversion<string>().HasMaxLength(20);
+            asset.Property(a => a.TakenAtSource).HasConversion<string>().HasMaxLength(20);
+            asset.Property(a => a.ThumbStatus).HasConversion<string>().HasMaxLength(20);
+
+            // The duplicate check: the same file can exist only once per user.
+            asset.HasIndex(a => new { a.OwnerId, a.Sha256 }).IsUnique();
+            // The timeline: one user's photos, newest first.
+            asset.HasIndex(a => new { a.OwnerId, a.TakenAtUtc }).IsDescending(false, true);
+            // Finding items in the trash.
+            asset.HasIndex(a => a.DeletedAtUtc);
+
+            // Restrict: a user who still has photos cannot be deleted by accident.
+            asset.HasOne<AppUser>().WithMany().HasForeignKey(a => a.OwnerId).OnDelete(DeleteBehavior.Restrict);
+            // If a phone is removed, its photos stay; they just forget which phone sent them.
+            asset.HasOne<Device>().WithMany().HasForeignKey(a => a.SourceDeviceId).OnDelete(DeleteBehavior.SetNull);
+        });
+
+        builder.Entity<Device>(device =>
+        {
+            device.Property(d => d.Name).HasMaxLength(100);
+            device.HasOne<AppUser>().WithMany().HasForeignKey(d => d.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<RefreshToken>(token =>
+        {
+            token.Property(t => t.TokenHash).HasMaxLength(128);
+            token.HasIndex(t => t.TokenHash).IsUnique();
+            token.HasOne<Device>().WithMany().HasForeignKey(t => t.DeviceId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<ServerSetting>(setting =>
+        {
+            setting.HasKey(s => s.Key);
+            setting.Property(s => s.Key).HasMaxLength(100);
+        });
+    }
+}
