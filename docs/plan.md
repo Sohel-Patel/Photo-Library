@@ -139,6 +139,8 @@ public class Asset
 
 **Indexes:** unique (OwnerId, Sha256); (OwnerId, TakenAtUtc DESC); (DeletedAtUtc).
 
+**To do in the task 7 migration:** add an index on (ThumbStatus, Type, UploadedAtUtc). The thumbnail job looks for `ThumbStatus = Pending AND Type = Photo`, oldest upload first. Without this index that query reads the whole Assets table each time the job wakes up. That is fine for a few thousand photos, but slow for a big library.
+
 ## API and backup flow
 
 | Method | Path | Purpose |

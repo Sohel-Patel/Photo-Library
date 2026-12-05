@@ -19,6 +19,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\PhotoLibrary.Server\PhotoLibrary.Server.csproj" />
+    <!-- The upload tool is tested against the in-memory test server. -->
+    <ProjectReference Include="..\..\tools\PhotoLibrary.UploadTool\PhotoLibrary.UploadTool.csproj" />
   </ItemGroup>
 
   <!-- The tiny test photos and videos are made by the same code as in the Core tests (shared, not copied). -->

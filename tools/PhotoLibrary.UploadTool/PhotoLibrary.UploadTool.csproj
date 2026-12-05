@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    A small command-line tool that backs up a folder to the server, the same way the phone app will:
+    log in, assets/check, tus upload, assets/check again. Used to test real photos (HEIC) and for the Phase 1 gate.
+    Only Contracts is referenced, so the tool stays small (no image library).
+  -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\PhotoLibrary.Contracts\PhotoLibrary.Contracts.csproj" />
+  </ItemGroup>
+
+</Project>
