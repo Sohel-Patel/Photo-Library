@@ -65,8 +65,7 @@ public sealed class LibraryPathBuilder
             throw new InvalidOperationException($"The path '{fullPath}' is outside the folder '{monthFolder}'.");
         }
 
-        var relativePath = Path.GetRelativePath(_layout.Root, fullPath).Replace('\\', '/');
-        return new LibraryFilePath(fullPath, relativePath);
+        return new LibraryFilePath(fullPath, _layout.ToRelativePath(fullPath));
     }
 
     /// <summary>All file and folder names in the month folder, read once. Empty if the folder does not exist yet.</summary>

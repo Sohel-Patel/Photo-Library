@@ -77,6 +77,23 @@ public sealed class StorageLayout
         return fullPath;
     }
 
+    /// <summary>
+    /// The opposite of <see cref="ToFullPath"/>: turns a full path inside the storage root into the form
+    /// saved in the database, with '/' on every system, for example "library/suhel/2026/12/IMG.jpg".
+    /// </summary>
+    /// <exception cref="ArgumentException">The path is not inside the storage root.</exception>
+    public string ToRelativePath(string fullPath)
+    {
+        var relativePath = Path.GetRelativePath(Root, Path.GetFullPath(fullPath));
+
+        if (relativePath == "." || relativePath.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relativePath))
+        {
+            throw new ArgumentException($"The path '{fullPath}' is not inside the storage root.", nameof(fullPath));
+        }
+
+        return relativePath.Replace('\\', '/');
+    }
+
     /// <summary>Every folder that must exist before the server starts.</summary>
     public IReadOnlyList<string> RequiredFolders => [Library, Thumbs, ThumbsTmp, UploadsTmp, Data, BackupsDb, Logs];
 }

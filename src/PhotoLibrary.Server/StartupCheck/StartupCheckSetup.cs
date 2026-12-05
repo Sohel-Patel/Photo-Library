@@ -10,6 +10,7 @@ public static class StartupCheckSetup
     public static IServiceCollection AddPhotoLibraryStartupCheck(this IServiceCollection services)
     {
         services.AddSingleton<LeftoverUploadFinisher>();
+        services.AddSingleton<MissingRowRepair>();
         services.AddHostedService<StartupCheckHostedService>();
         return services;
     }

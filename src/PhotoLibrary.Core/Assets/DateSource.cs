@@ -11,4 +11,10 @@ public enum DateSource
 
     /// <summary>The time of the upload, used when nothing better is known.</summary>
     UploadTime,
+
+    /// <summary>
+    /// An estimate: the 15th of the month folder the file is in. Only used by the startup check, for a
+    /// file without a row and without a date inside, when the file's modified date is not in that month.
+    /// </summary>
+    FolderMonth,
 }

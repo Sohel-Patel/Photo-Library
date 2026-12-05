@@ -116,7 +116,7 @@ public class Asset
     public double? DurationSeconds { get; set; }
     public DateTime TakenAtUtc { get; set; }
     public DateTime TakenAtLocal { get; set; }
-    public DateSource TakenAtSource { get; set; }       // Exif, FileDate, UploadTime
+    public DateSource TakenAtSource { get; set; }       // Exif, FileDate, UploadTime, FolderMonth (estimate)
     public double? Latitude { get; set; }
     public double? Longitude { get; set; }
     public string? CameraModel { get; set; }
@@ -211,9 +211,24 @@ Runs once each time the server starts, before it accepts uploads. It repairs wha
 - **(a) Finish completed uploads left in `uploads/tmp`.** If the server shuts down while it saves a
   finished upload, the file is kept in `uploads/tmp`. The startup check saves it the normal way
   (check hash and type, read the date, move into `library/`, save the row), then removes it from `uploads/tmp`.
+  The phone's device is not known at start, so these photos have no source device.
 - **(b) Library files without a database row.** A sudden stop between "move into library" and
   "save row" leaves a file that no row points to. For each such file: compute its hash. If the
-  owner already has that hash, delete the file (it is a second copy). Otherwise create the missing row.
+  owner already has that hash (trash included) and that photo's file exists, delete the file (it is a
+  second copy). If that photo's file is missing, keep the copy and log a warning. Otherwise create the
+  missing row (adopt it) where the file is, with ThumbStatus Pending. Without a date inside the file,
+  the adopted photo keeps its folder's month: the file's modified date if it is in that month
+  (`FileDate`), otherwise the 15th of the month, saved as `FolderMonth` so we know it is an estimate.
+- Files the server did not make (not `library/<user>/<yyyy>/<MM>/<file>`, unknown user folder, not a
+  photo or video) are left alone: logged at Debug level and counted in the summary.
+- A file whose path has a row is never opened, changed or deleted. A problem with one file is logged
+  and the check goes on with the next one; the server always starts.
+
+**Speed:** the check blocks the start (simple, and nothing else touches the files meanwhile). It reads
+only the paths of all rows (one query) and the file names in `library/` (one folder walk); only files
+without a row are opened. It logs one summary line with its time, e.g. `Startup check finished in 0.4 s:
+0 uploads saved, ...`. If this ever gets slow on a big library, move it to the background (it would
+then need a lock with uploads).
 
 ### Phase 2, first task: Signed URLs
 

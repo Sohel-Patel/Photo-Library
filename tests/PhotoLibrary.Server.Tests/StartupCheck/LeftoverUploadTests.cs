@@ -159,7 +159,8 @@ public sealed class LeftoverUploadTests
         var log = await server.ReadLogAsync();
         Assert.Contains("[INF] Startup check: saved upload", log);
         Assert.Contains("[INF] Startup check finished in", log);
-        Assert.Contains("1 uploads saved, 0 uploads thrown away, 0 problems", log);
+        Assert.Contains(
+            "1 uploads saved, 0 uploads thrown away, 0 files adopted, 0 extra files deleted, 0 files left alone, 0 problems", log);
     }
 
     [Fact]
