@@ -11,6 +11,7 @@ public static class ApiRoutes
         services.AddValidation();
         services.AddScoped<AssetCheckService>();
         services.AddScoped<TimelineService>();
+        services.AddScoped<AssetFileService>();
         return services;
     }
 

@@ -4,6 +4,7 @@ using Microsoft.Extensions.Options;
 using PhotoLibrary.Contracts.Assets;
 using PhotoLibrary.Core.Assets;
 using PhotoLibrary.Core.Configuration;
+using PhotoLibrary.Core.Thumbnails;
 using PhotoLibrary.Server.Assets;
 using PhotoLibrary.Server.Auth;
 
@@ -16,7 +17,75 @@ internal static class AssetEndpoints
         // All need a valid access token (the group rule).
         assets.MapGet("", ListAsync);
         assets.MapPost("/check", CheckAsync);
+        assets.MapGet("/{id:guid}/thumbnail", ThumbnailAsync);
+        assets.MapGet("/{id:guid}/original", OriginalAsync);
     }
+
+    /// <summary>
+    /// A thumbnail never changes for the same asset id, so the browser may keep it for a year without asking
+    /// again. "private": only the user's own browser may keep it, not a shared proxy.
+    /// </summary>
+    private const string ThumbnailCacheControl = "private, max-age=31536000, immutable";
+
+    /// <summary>
+    /// 200 with the WebP thumbnail: <c>size=small</c> (the default, for the grid) or <c>size=preview</c> (for the viewer).
+    /// 404 if the asset is not the user's, or has no thumbnail yet. 400 for an unknown size.
+    /// </summary>
+    private static async Task<Results<PhysicalFileHttpResult, NotFound, ValidationProblem>> ThumbnailAsync(
+        Guid id,
+        string? size,
+        ClaimsPrincipal user,
+        AssetFileService files,
+        HttpResponse response,
+        CancellationToken cancellationToken)
+    {
+        ThumbnailSize? thumbnailSize = size?.ToLowerInvariant() switch
+        {
+            null or "small" => ThumbnailSize.Small,
+            "preview" => ThumbnailSize.Preview,
+            _ => null,
+        };
+        if (thumbnailSize is null)
+        {
+            return Error("size", "Size must be 'small' or 'preview'.");
+        }
+
+        var path = await files.FindThumbnailAsync(UserId(user), id, thumbnailSize.Value, cancellationToken);
+        if (path is null)
+        {
+            return TypedResults.NotFound();
+        }
+
+        response.Headers.CacheControl = ThumbnailCacheControl; // only on success: a 404 must not be kept
+        return TypedResults.PhysicalFile(path, "image/webp");
+    }
+
+    /// <summary>
+    /// 200 with the original file, exactly as it was uploaded, with its original file name.
+    /// Supports Range requests (206): a video can start playing in the middle, and a broken download can go on.
+    /// 404 if the asset is not the user's, or its file is missing.
+    /// </summary>
+    private static async Task<Results<PhysicalFileHttpResult, NotFound>> OriginalAsync(
+        Guid id,
+        ClaimsPrincipal user,
+        AssetFileService files,
+        CancellationToken cancellationToken)
+    {
+        var original = await files.FindOriginalAsync(UserId(user), id, cancellationToken);
+        if (original is null)
+        {
+            return TypedResults.NotFound();
+        }
+
+        // PhysicalFile streams the file from disk (it is never loaded fully into memory) and only reads it.
+        return TypedResults.PhysicalFile(
+            original.FullPath,
+            original.MimeType,
+            fileDownloadName: original.FileName,
+            enableRangeProcessing: true);
+    }
+
+    private static Guid UserId(ClaimsPrincipal user) => Guid.Parse(user.FindFirstValue(AuthClaims.UserId)!);
 
     /// <summary>
     /// 200 with one page of the logged-in user's photos in <paramref name="month"/>, newest first.
@@ -41,8 +110,8 @@ internal static class AssetEndpoints
             return Error("cursor", "This cursor is not valid. Send the nextCursor of the page before, or no cursor for the first page.");
         }
 
-        var ownerId = Guid.Parse(user.FindFirstValue(AuthClaims.UserId)!);
-        var page = await timeline.GetPageAsync(ownerId, timelineMonth, pageCursor, options.Value.AssetPageSize, cancellationToken);
+        var ownerId = UserId(user);
+        var page =await timeline.GetPageAsync(ownerId, timelineMonth, pageCursor, options.Value.AssetPageSize, cancellationToken);
         return TypedResults.Ok(page);
     }
 
@@ -84,7 +153,7 @@ internal static class AssetEndpoints
             }
         }
 
-        var ownerId = Guid.Parse(user.FindFirstValue(AuthClaims.UserId)!);
+        var ownerId = UserId(user);
         var missing = await checker.FindMissingAsync(ownerId, hashes, cancellationToken);
         return TypedResults.Ok(new AssetCheckResponse(missing));
     }
