@@ -13,6 +13,8 @@ public class AuthOptionsValidatorTests
         MaxFailedLogins = 5,
         LockoutMinutes = 15,
         MinPasswordLength = 8,
+        ThumbnailUrlHours = 168,
+        OriginalUrlHours = 6,
     };
 
     [Fact]
@@ -88,10 +90,34 @@ public class AuthOptionsValidatorTests
     }
 
     [Fact]
+    public void ThumbnailUrlHours_below_1_is_an_error()
+    {
+        var options = ValidOptions();
+        options.ThumbnailUrlHours = 0;
+
+        var result = Validator.Validate(null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains("Auth:ThumbnailUrlHours", result.FailureMessage);
+    }
+
+    [Fact]
+    public void OriginalUrlHours_below_1_is_an_error()
+    {
+        var options = ValidOptions();
+        options.OriginalUrlHours = 0;
+
+        var result = Validator.Validate(null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains("Auth:OriginalUrlHours", result.FailureMessage);
+    }
+
+    [Fact]
     public void All_problems_are_reported_together()
     {
         var result = Validator.Validate(null, new AuthOptions()); // everything is 0
 
-        Assert.Equal(5, result.Failures!.Count());
+        Assert.Equal(7, result.Failures!.Count());
     }
 }

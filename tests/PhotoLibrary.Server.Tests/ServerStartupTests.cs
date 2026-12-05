@@ -159,6 +159,8 @@ public sealed class ServerStartupTests : IDisposable
         Assert.Equal(5, auth.MaxFailedLogins);
         Assert.Equal(15, auth.LockoutMinutes);
         Assert.Equal(8, auth.MinPasswordLength);
+        Assert.Equal(168, auth.ThumbnailUrlHours); // 7 days
+        Assert.Equal(6, auth.OriginalUrlHours);
     }
 
     [Fact]

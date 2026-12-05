@@ -22,4 +22,13 @@ public sealed class AuthOptions
 
     /// <summary>The only password rule: a minimum length.</summary>
     public int MinPasswordLength { get; set; }
+
+    /// <summary>
+    /// How long a signed thumbnail link (small or preview) works, at least. Long, because the browser can only
+    /// reuse a cached thumbnail while its link stays the same. A link works for this time up to twice this time.
+    /// </summary>
+    public int ThumbnailUrlHours { get; set; }
+
+    /// <summary>How long a signed link to an original works, at least (up to twice this time).</summary>
+    public int OriginalUrlHours { get; set; }
 }

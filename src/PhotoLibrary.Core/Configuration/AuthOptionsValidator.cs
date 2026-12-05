@@ -38,6 +38,16 @@ public sealed class AuthOptionsValidator : IValidateOptions<AuthOptions>
             errors.Add($"Auth:MinPasswordLength must be between 6 and {MaxPasswordLength}, but it is {options.MinPasswordLength}.");
         }
 
+        if (options.ThumbnailUrlHours < 1)
+        {
+            errors.Add($"Auth:ThumbnailUrlHours must be 1 or more, but it is {options.ThumbnailUrlHours}.");
+        }
+
+        if (options.OriginalUrlHours < 1)
+        {
+            errors.Add($"Auth:OriginalUrlHours must be 1 or more, but it is {options.OriginalUrlHours}.");
+        }
+
         return errors.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(errors);
     }
 }
