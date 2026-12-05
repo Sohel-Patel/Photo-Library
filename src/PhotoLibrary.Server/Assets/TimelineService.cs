@@ -11,7 +11,7 @@ namespace PhotoLibrary.Server.Assets;
 /// Reads the timeline of one user: which months have photos, and the photos of one month, page by page.
 /// Photos in the trash are never part of the timeline.
 /// </summary>
-public sealed class TimelineService(PhotoLibraryDbContext db)
+public sealed class TimelineService(PhotoLibraryDbContext db, FileUrlService fileUrls)
 {
     /// <summary>
     /// Counts the user's photos and videos per local month, newest month first.
@@ -76,7 +76,7 @@ public sealed class TimelineService(PhotoLibraryDbContext db)
         return new AssetPageResponse(page.Select(ToSummary).ToList(), nextCursor);
     }
 
-    private static AssetSummary ToSummary(Asset a) => new(
+    private AssetSummary ToSummary(Asset a) => new(
         a.Id,
         a.Type.ToString(),
         a.MimeType,
@@ -89,5 +89,6 @@ public sealed class TimelineService(PhotoLibraryDbContext db)
         DateTime.SpecifyKind(a.TakenAtUtc, DateTimeKind.Utc),
         a.TakenAtLocal,
         a.ThumbStatus.ToString(),
-        a.IsFavorite);
+        a.IsFavorite,
+        fileUrls.ForAsset(a.Id, a.OwnerId, a.ThumbStatus, a.ThumbVersion));
 }

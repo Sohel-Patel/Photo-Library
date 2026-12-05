@@ -14,6 +14,7 @@ public static class ApiRoutes
         services.AddScoped<AssetCheckService>();
         services.AddScoped<TimelineService>();
         services.AddScoped<AssetFileService>();
+        services.AddSingleton<FileUrlService>();
         services.AddScoped<LibraryReportService>();
         return services;
     }
