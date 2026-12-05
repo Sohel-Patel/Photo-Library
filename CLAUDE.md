@@ -40,7 +40,7 @@ Phase 2: Web app. Do not build anything from a later phase unless I ask.
 - Testing: I am new to testing and have never written a test. You write all tests yourself (xUnit), keep them simple and readable, and name them in plain words (e.g. `SamePhoto_IsDetectedAsDuplicate`). Add tests with every change, run `dotnet test`, and fix failures before saying a task is done. When you add tests, list them in one line each, in simple English, so I know what is checked.
 - Keep changes small: one task at a time, then stop so I can review and commit.
 - After each task, explain what you changed and why in simple English (B1 level). I want to understand the code, not only have it.
-- Visual checks: for any task that changes what can be seen in a browser, after `dotnet test` passes, start the server and check it in the built-in Browser pane (or Claude in Chrome when running in a terminal): open the pages, click through the main flow, read the console for errors, and take screenshots. Tell me what you saw. If no browser tools are available, stop and tell me.
+- Visual checks: for any task that changes what can be seen in a browser, after `dotnet test` passes, start the server and check it in the built-in Browser pane (or Claude in Chrome when running in a terminal): open the pages, click through the main flow, read the console for errors, and take screenshots. Tell me what you saw. If the Browser pane and Claude in Chrome are not available, use Playwright (headless Chromium) with screenshots instead. Don't stop.
 
 ## Decisions
 - App name: not decided (PhotoLibrary is a placeholder)
