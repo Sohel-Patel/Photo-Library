@@ -10,7 +10,7 @@ namespace PhotoLibrary.Core.Storage;
 ///   library/        originals, never changed
 ///   thumbs/         rebuilt automatically, safe to delete
 ///   uploads/tmp/    resumable uploads in progress
-///   data/           library.db (SQLite)
+///   data/           library.db (SQLite), jwt-signing.key
 ///   backups/db/     database backups
 ///   logs/
 /// </code>
@@ -30,6 +30,7 @@ public sealed class StorageLayout
         UploadsTmp = Path.Combine(Root, "uploads", "tmp");
         Data = Path.Combine(Root, "data");
         DatabaseFile = Path.Combine(Data, "library.db");
+        SigningKeyFile = Path.Combine(Data, "jwt-signing.key");
         BackupsDb = Path.Combine(Root, "backups", "db");
         Logs = Path.Combine(Root, "logs");
     }
@@ -42,6 +43,9 @@ public sealed class StorageLayout
     public string UploadsTmp { get; }
     public string Data { get; }
     public string DatabaseFile { get; }
+
+    /// <summary>The secret key that signs login tokens. Made on the first run.</summary>
+    public string SigningKeyFile { get; }
     public string BackupsDb { get; }
     public string Logs { get; }
 

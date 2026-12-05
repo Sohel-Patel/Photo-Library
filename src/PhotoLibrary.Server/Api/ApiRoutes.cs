@@ -1,0 +1,25 @@
+namespace PhotoLibrary.Server.Api;
+
+public static class ApiRoutes
+{
+    /// <summary>Checks request bodies against their [Required] / [MaxLength] rules before an endpoint runs.</summary>
+    public static IServiceCollection AddPhotoLibraryApi(this IServiceCollection services)
+    {
+        services.AddValidation();
+        return services;
+    }
+
+    /// <summary>
+    /// Maps every endpoint under <c>/api/v1</c>. Safe by default: every endpoint needs a logged-in
+    /// user, unless it says <c>AllowAnonymous()</c> (only setup, login and refresh do).
+    /// </summary>
+    public static WebApplication MapPhotoLibraryApi(this WebApplication app)
+    {
+        var api = app.MapGroup("/api/v1").RequireAuthorization();
+
+        SetupEndpoints.Map(api);
+        AuthEndpoints.Map(api.MapGroup("/auth"));
+
+        return app;
+    }
+}

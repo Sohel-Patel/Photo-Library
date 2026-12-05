@@ -1,0 +1,43 @@
+using Microsoft.Extensions.Options;
+
+namespace PhotoLibrary.Core.Configuration;
+
+/// <summary>Checks the "Auth" settings when the server starts, like <see cref="PhotoLibraryOptionsValidator"/>.</summary>
+public sealed class AuthOptionsValidator : IValidateOptions<AuthOptions>
+{
+    /// <summary>The longest allowed password. Matches the limit in the API requests.</summary>
+    public const int MaxPasswordLength = 128;
+
+    public ValidateOptionsResult Validate(string? name, AuthOptions options)
+    {
+        var errors = new List<string>();
+
+        // An access token cannot be revoked, so it must stay short.
+        if (options.AccessTokenMinutes is < 1 or > 1440)
+        {
+            errors.Add($"Auth:AccessTokenMinutes must be between 1 and 1440 (one day), but it is {options.AccessTokenMinutes}.");
+        }
+
+        if (options.RefreshTokenDays is < 1 or > 3650)
+        {
+            errors.Add($"Auth:RefreshTokenDays must be between 1 and 3650, but it is {options.RefreshTokenDays}.");
+        }
+
+        if (options.MaxFailedLogins < 1)
+        {
+            errors.Add($"Auth:MaxFailedLogins must be 1 or more, but it is {options.MaxFailedLogins}.");
+        }
+
+        if (options.LockoutMinutes < 1)
+        {
+            errors.Add($"Auth:LockoutMinutes must be 1 or more, but it is {options.LockoutMinutes}.");
+        }
+
+        if (options.MinPasswordLength is < 6 or > MaxPasswordLength)
+        {
+            errors.Add($"Auth:MinPasswordLength must be between 6 and {MaxPasswordLength}, but it is {options.MinPasswordLength}.");
+        }
+
+        return errors.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(errors);
+    }
+}

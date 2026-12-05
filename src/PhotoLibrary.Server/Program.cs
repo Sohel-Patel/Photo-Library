@@ -1,3 +1,5 @@
+using PhotoLibrary.Server.Api;
+using PhotoLibrary.Server.Auth;
 using PhotoLibrary.Server.Configuration;
 using PhotoLibrary.Server.Database;
 using PhotoLibrary.Server.Logging;
@@ -13,6 +15,8 @@ try
     builder.AddPhotoLibraryConfiguration(args);
     builder.Services.AddPhotoLibraryStorage();
     builder.Services.AddPhotoLibraryDatabase(); // after storage: needs the data folder
+    builder.Services.AddPhotoLibraryAuth(builder.Configuration); // after storage: the signing key is in the data folder
+    builder.Services.AddPhotoLibraryApi();
     builder.Services.AddPhotoLibraryLogging();
 
     var app = builder.Build();
@@ -20,6 +24,9 @@ try
     // One log line per HTTP request. Use the host's logger (console + file), not the
     // static start-up logger, which writes to the console only.
     app.UseSerilogRequestLogging(options => options.Logger = app.Services.GetRequiredService<Serilog.ILogger>());
+    app.UseAuthentication(); // reads the access token, if there is one
+    app.UseAuthorization();  // refuses requests that need a login but have no valid token
+    app.MapPhotoLibraryApi();
     app.LogStartupInfo();
 
     await app.RunAsync();

@@ -1,0 +1,97 @@
+using PhotoLibrary.Core.Configuration;
+
+namespace PhotoLibrary.Core.Tests.Configuration;
+
+public class AuthOptionsValidatorTests
+{
+    private static readonly AuthOptionsValidator Validator = new();
+
+    private static AuthOptions ValidOptions() => new()
+    {
+        AccessTokenMinutes = 15,
+        RefreshTokenDays = 90,
+        MaxFailedLogins = 5,
+        LockoutMinutes = 15,
+        MinPasswordLength = 8,
+    };
+
+    [Fact]
+    public void Valid_options_pass()
+    {
+        Assert.True(Validator.Validate(null, ValidOptions()).Succeeded);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1441)] // more than one day
+    public void Access_token_time_out_of_range_fails(int minutes)
+    {
+        var options = ValidOptions();
+        options.AccessTokenMinutes = minutes;
+
+        var result = Validator.Validate(null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains("Auth:AccessTokenMinutes", result.FailureMessage);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(3651)]
+    public void Refresh_token_time_out_of_range_fails(int days)
+    {
+        var options = ValidOptions();
+        options.RefreshTokenDays = days;
+
+        var result = Validator.Validate(null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains("Auth:RefreshTokenDays", result.FailureMessage);
+    }
+
+    [Fact]
+    public void Zero_allowed_failed_logins_fails()
+    {
+        var options = ValidOptions();
+        options.MaxFailedLogins = 0;
+
+        var result = Validator.Validate(null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains("Auth:MaxFailedLogins", result.FailureMessage);
+    }
+
+    [Fact]
+    public void Zero_lockout_time_fails()
+    {
+        var options = ValidOptions();
+        options.LockoutMinutes = 0;
+
+        var result = Validator.Validate(null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains("Auth:LockoutMinutes", result.FailureMessage);
+    }
+
+    [Theory]
+    [InlineData(5)]   // too weak
+    [InlineData(129)] // longer than the API allows
+    public void Password_length_out_of_range_fails(int length)
+    {
+        var options = ValidOptions();
+        options.MinPasswordLength = length;
+
+        var result = Validator.Validate(null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains("Auth:MinPasswordLength", result.FailureMessage);
+    }
+
+    [Fact]
+    public void All_problems_are_reported_together()
+    {
+        var result = Validator.Validate(null, new AuthOptions()); // everything is 0
+
+        Assert.Equal(5, result.Failures!.Count());
+    }
+}

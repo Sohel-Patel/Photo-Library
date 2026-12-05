@@ -103,38 +103,62 @@ public sealed class ServerStartupTests : IDisposable
     {
         Directory.CreateDirectory(Path.GetDirectoryName(_storageRoot)!);
         await File.WriteAllTextAsync(_storageRoot, "a file where the storage folder should be");
-        await using var factory = TestServerFactory.Create(new Dictionary<string, string?>
+
+        TestServerFactory.AssertStartFails<StorageInitializationException>(new Dictionary<string, string?>
         {
             ["StorageRoot"] = _storageRoot,
         });
-
-        Assert.Throws<StorageInitializationException>(() => factory.CreateClient());
     }
 
     [Fact]
-    public async Task Server_does_not_start_without_storage_root()
+    public void Server_does_not_start_without_storage_root()
     {
-        await using var factory = TestServerFactory.Create(new Dictionary<string, string?>
+        var error = TestServerFactory.AssertStartFails<OptionsValidationException>(new Dictionary<string, string?>
         {
             ["StorageRoot"] = "",
         });
-
-        var error = Assert.Throws<OptionsValidationException>(() => factory.CreateClient());
 
         Assert.Contains("StorageRoot is not set", error.Message);
     }
 
     [Fact]
-    public async Task Server_does_not_start_with_invalid_port()
+    public void Server_does_not_start_with_invalid_port()
     {
-        await using var factory = TestServerFactory.Create(new Dictionary<string, string?>
+        var error = TestServerFactory.AssertStartFails<OptionsValidationException>(new Dictionary<string, string?>
         {
             ["StorageRoot"] = _storageRoot,
             ["Port"] = "70000",
         });
 
-        var error = Assert.Throws<OptionsValidationException>(() => factory.CreateClient());
-
         Assert.Contains("Port must be between 1 and 65535", error.Message);
+    }
+
+    [Fact]
+    public async Task Auth_settings_come_from_appsettings()
+    {
+        await using var factory = TestServerFactory.Create(new Dictionary<string, string?>
+        {
+            ["StorageRoot"] = _storageRoot,
+        });
+
+        var auth = factory.Services.GetRequiredService<IOptions<AuthOptions>>().Value;
+
+        Assert.Equal(15, auth.AccessTokenMinutes);
+        Assert.Equal(90, auth.RefreshTokenDays);
+        Assert.Equal(5, auth.MaxFailedLogins);
+        Assert.Equal(15, auth.LockoutMinutes);
+        Assert.Equal(8, auth.MinPasswordLength);
+    }
+
+    [Fact]
+    public void Server_does_not_start_with_invalid_auth_settings()
+    {
+        var error = TestServerFactory.AssertStartFails<OptionsValidationException>(new Dictionary<string, string?>
+        {
+            ["StorageRoot"] = _storageRoot,
+            ["Auth:AccessTokenMinutes"] = "0",
+        });
+
+        Assert.Contains("Auth:AccessTokenMinutes", error.Message);
     }
 }
