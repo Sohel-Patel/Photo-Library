@@ -2,6 +2,7 @@ using System.Net;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using PhotoLibrary.Core.Configuration;
+using PhotoLibrary.Core.Storage;
 
 namespace PhotoLibrary.Server.Tests;
 
@@ -14,6 +15,10 @@ public sealed class ServerStartupTests : IDisposable
         if (Directory.Exists(_storageRoot))
         {
             Directory.Delete(_storageRoot, recursive: true);
+        }
+        else if (File.Exists(_storageRoot))
+        {
+            File.Delete(_storageRoot);
         }
     }
 
@@ -48,6 +53,34 @@ public sealed class ServerStartupTests : IDisposable
         Assert.Equal(5080, options.Port);          // from appsettings.json
         Assert.Equal(5, options.MinFreeSpaceGb);   // from appsettings.json
         Assert.Equal(100, options.MaxStorageGb);   // overridden by the test
+    }
+
+    [Fact]
+    public async Task Storage_folders_exist_after_start()
+    {
+        await using var factory = TestServerFactory.Create(new Dictionary<string, string?>
+        {
+            ["StorageRoot"] = _storageRoot,
+        });
+
+        factory.CreateClient().Dispose(); // starts the server
+
+        var layout = factory.Services.GetRequiredService<StorageLayout>();
+        Assert.Equal(_storageRoot, layout.Root);
+        Assert.All(layout.RequiredFolders, folder => Assert.True(Directory.Exists(folder), $"Missing: {folder}"));
+    }
+
+    [Fact]
+    public async Task Server_does_not_start_when_storage_root_is_not_usable()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(_storageRoot)!);
+        await File.WriteAllTextAsync(_storageRoot, "a file where the storage folder should be");
+        await using var factory = TestServerFactory.Create(new Dictionary<string, string?>
+        {
+            ["StorageRoot"] = _storageRoot,
+        });
+
+        Assert.Throws<StorageInitializationException>(() => factory.CreateClient());
     }
 
     [Fact]

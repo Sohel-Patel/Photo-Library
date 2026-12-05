@@ -1,8 +1,10 @@
 using PhotoLibrary.Server.Configuration;
+using PhotoLibrary.Server.Storage;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.AddPhotoLibraryConfiguration(args);
+builder.Services.AddPhotoLibraryStorage();
 
 var app = builder.Build();
 
