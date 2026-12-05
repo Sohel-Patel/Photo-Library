@@ -1,0 +1,210 @@
+# Self-Hosted Photo Library: Project Plan
+
+## Overview
+
+A self-hosted photo backup and gallery, like a private Google Photos. It runs on any computer the owner chooses and keeps every photo on their own disk. The first install is my old Windows 11 laptop (a 300 GB partition, switched on only when needed), but nothing in the design depends on that setup.
+
+**Goals for v1**
+
+- Back up photos and videos from Android phones to a computer at home.
+- Browse them on a timeline from the web and the phone, and download originals.
+- Let anyone install it on Windows, Linux, Docker or a Raspberry Pi in under 10 minutes.
+- Support several accounts on one server, for a family.
+
+**Design principles that make it work on anyone's machine**
+
+1. **Nothing hard-coded.** The storage folder, port, size limit and server name are chosen in a first-run setup wizard.
+2. **One folder holds everything.** Photos, thumbnails, database and backups live under one storage root. Copy that folder and you have moved the server.
+3. **Photos stay usable without the app.** Originals are kept untouched in plain year/month folders with their original names.
+4. **No extra services.** The database is embedded SQLite, with no Postgres, Redis or other installs.
+5. **Built for servers that are often off.** The phone queues backups, uploads resume after interruptions, and unfinished jobs restart on the next boot.
+6. **Modest hardware.** The target is any 64-bit computer with 4 GB RAM, and a hard drive is fine.
+7. **Private by default.** It works only on the home network unless the owner opts in. No telemetry, and nothing goes to any cloud.
+
+**Not in v1:** face recognition, smart search, share links for people outside the home, an iOS app, photo editing.
+
+## Architecture
+
+Phone app and web browser -> ASP.NET Core server (REST API /api/v1, ingest pipeline, background jobs) -> storage root (library/, thumbs/, data/library.db).
+
+The phone and the browser never touch files directly. Every read and write goes through the server's API, which keeps the storage folder and the database in step.
+
+## Tech stack
+
+| Part | Choice | Why |
+| --- | --- | --- |
+| Runtime | .NET 10 (LTS) | Supported until 14 Nov 2028 |
+| Server | ASP.NET Core Web API on Kestrel | Cross-platform. Runs as a Windows Service, a systemd unit or in Docker, with no IIS |
+| Database | SQLite via EF Core, WAL mode | One file inside the storage root, nothing to install |
+| Web app | Blazor WebAssembly, served by the server | No separate web server, same C# models as the API |
+| Shared UI | Razor Class Library | One set of gallery components for web and mobile |
+| Mobile | .NET MAUI Blazor Hybrid, Android first | Reuses the shared UI, with native access to the photo gallery and background work |
+| Images | Magick.NET | Thumbnails, HEIC/HEIF support, WebP output |
+| Metadata | MetadataExtractor | Date taken, GPS, camera, orientation |
+| Video | FFmpeg via FFMpegCore (optional) | Poster frames and duration. Skipped if FFmpeg is not installed |
+| Large uploads | tusdotnet (tus protocol) | Uploads resume after a Wi-Fi drop or shutdown |
+| Login | ASP.NET Core Identity + JWT access and refresh tokens | Standard password hashing, per-device tokens for phones |
+| Logs | Serilog, rolling files in the storage root | Users can attach a log file to a bug report |
+| API docs | Built-in OpenAPI + Scalar UI | Test every endpoint before the apps exist |
+| Build and test | `dotnet build` and `dotnet test` on my PC | Simple; no CI for now (GitHub Actions can be added later, optional) |
+
+## Installation and packaging
+
+| Platform | Package | Runs as | Notes |
+| --- | --- | --- | --- |
+| Windows 10/11 | Installer (.exe, Inno Setup) with a self-contained server | Windows Service, starts at boot without login | Adds a firewall rule for Private networks only |
+| Linux x64 / ARM64 | Self-contained .tar.gz + install script | systemd service | ARM64 build covers Raspberry Pi 4/5 |
+| Any OS with Docker | Docker image + docker-compose.yml | Container, restart unless stopped | Storage root mounted as a volume |
+| macOS | Self-contained binary (later) | launchd | Low priority |
+
+**First-run setup wizard:** create admin, pick storage folder, optional storage limit, name the server, show QR code for the first phone.
+
+**Connecting a phone:** scan the QR code (server address + one-time pairing code) or type the address. Later: mDNS discovery.
+
+**Updates:** GitHub Releases; opt-in update check; migrations run on start after an automatic database backup.
+
+## Storage design
+
+```text
+<StorageRoot>/                  e.g. D:/PhotoLibrary or /srv/photos
+├── library/<username>/<yyyy>/<MM>/   originals, never changed
+├── thumbs/                      rebuilt automatically, safe to delete
+├── uploads/tmp/                 resumable uploads in progress
+├── data/library.db              SQLite database (WAL mode)
+├── backups/db/                  last 7 kept
+└── logs/
+```
+
+Config file: Windows `%ProgramData%/PhotoLibrary/config.json`, Linux `/etc/photolibrary/config.json`, Docker env vars.
+
+```json
+{
+  "StorageRoot": "D:/PhotoLibrary",
+  "Port": 5080,
+  "MaxStorageGb": 290,
+  "MinFreeSpaceGb": 5
+}
+```
+
+**Rules**
+
+- Files are filed by date taken (EXIF), falling back to the file's modified date.
+- Originals are never changed; renamed only to avoid a name clash.
+- Uploads stop when a user or server limit is reached, or free space drops below `MinFreeSpaceGb`.
+- The database is copied to `backups/db/` on every start and once a day (SQLite online backup).
+- The gallery reads only thumbnails, never originals.
+- One disk is not a backup. Phase 5 adds export to a second drive.
+
+## Data model
+
+```csharp
+public class Asset
+{
+    public Guid Id { get; set; }
+    public Guid OwnerId { get; set; }
+    public string Sha256 { get; set; } = "";            // unique per owner: the duplicate check
+    public string OriginalFileName { get; set; } = "";
+    public string RelativePath { get; set; } = "";      // library/suhel/2026/12/IMG_....jpg
+    public AssetType Type { get; set; }                 // Photo, Video
+    public string MimeType { get; set; } = "";
+    public long SizeBytes { get; set; }
+    public int? Width { get; set; }
+    public int? Height { get; set; }
+    public double? DurationSeconds { get; set; }
+    public DateTime TakenAtUtc { get; set; }
+    public DateTime TakenAtLocal { get; set; }
+    public DateSource TakenAtSource { get; set; }       // Exif, FileDate, UploadTime
+    public double? Latitude { get; set; }
+    public double? Longitude { get; set; }
+    public string? CameraModel { get; set; }
+    public ThumbStatus ThumbStatus { get; set; }        // Pending, Ready, Failed
+    public bool IsFavorite { get; set; }
+    public Guid? SourceDeviceId { get; set; }
+    public DateTime UploadedAtUtc { get; set; }
+    public DateTime? DeletedAtUtc { get; set; }         // in trash; purged after 30 days
+}
+```
+
+| Entity | Key fields | Purpose |
+| --- | --- | --- |
+| User (Identity) | UserName, Role, QuotaBytes | Accounts and per-user limits |
+| Device | Id, UserId, Name, LastSyncUtc | Which phone uploaded what |
+| RefreshToken | TokenHash, DeviceId, ExpiresUtc, RevokedUtc | Phone sessions; revoke a lost phone |
+| Album | Id, OwnerId, Name, CoverAssetId | Phase 5 |
+| AlbumAsset | AlbumId, AssetId | Many-to-many |
+| ServerSetting | Key, Value | Wizard choices and limits |
+
+**Indexes:** unique (OwnerId, Sha256); (OwnerId, TakenAtUtc DESC); (DeletedAtUtc).
+
+## API and backup flow
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/api/v1/server/info` | Name, version, free space. Online check |
+| POST | `/api/v1/setup` | First run only |
+| POST | `/api/v1/auth/login` | Access + refresh token |
+| POST | `/api/v1/auth/refresh` | New access token |
+| POST | `/api/v1/devices/pair` | QR pairing code -> device tokens |
+| POST | `/api/v1/assets/check` | Hashes in, missing hashes out |
+| POST, PATCH, HEAD | `/api/v1/uploads` | Resumable upload (tus) |
+| GET | `/api/v1/timeline/buckets` | Photo count per month |
+| GET | `/api/v1/assets?month=2026-12&cursor=` | Page of photos for the grid |
+| GET | `/api/v1/assets/{id}/thumbnail?size=small` | Thumbnail (`size=preview` for viewer) |
+| GET | `/api/v1/assets/{id}/original` | Original, with Range support |
+| DELETE | `/api/v1/assets/{id}` | Move to trash |
+| POST | `/api/v1/assets/{id}/restore` | Restore from trash |
+| GET, POST | `/api/v1/albums` | Albums (Phase 5) |
+
+**Backup flow:** server/info -> find new photos -> SHA-256 each -> assets/check (batches of 500) -> tus upload of missing files -> server verifies hash, moves file into library, writes DB row, queues thumbnails -> phone marks backed up. Backup is one-way.
+
+## Security
+
+- Identity password hashing, lockout after failed logins.
+- 15-minute access token + one refresh token per device, stored hashed; revoke from settings.
+- Every file request checks the owner.
+- Server builds all paths; client file names never choose a folder.
+- Upload size limit; type checked from content.
+- HTTP on the home network; remote access via Tailscale or a reverse proxy with a real certificate.
+- Signing key generated on first run, never in the repository. No telemetry.
+
+## Solution structure
+
+```text
+PhotoLibrary/
+├── src/
+│   ├── PhotoLibrary.Server/      API, tus, serves web app, Windows Service / systemd
+│   ├── PhotoLibrary.Core/        ingest, hashing, EXIF, thumbnails, paths, quotas
+│   ├── PhotoLibrary.Data/        EF Core DbContext, entities, migrations
+│   ├── PhotoLibrary.Contracts/   shared DTOs
+│   ├── PhotoLibrary.UI/          Razor Class Library
+│   ├── PhotoLibrary.Web/         Blazor WebAssembly
+│   └── PhotoLibrary.Mobile/      .NET MAUI Blazor Hybrid (Android)
+├── tests/
+├── deploy/ (docker, windows, linux)
+└── samples/
+```
+
+Rule: `Core` knows nothing about HTTP or the database provider.
+
+## Roadmap
+
+| Phase | Work | Gate |
+| --- | --- | --- |
+| 0 Foundations | Git repo, solution, config, storage root, logging | `dotnet build` and `dotnet test` pass on my PC |
+| 1 Server MVP | Setup, login, upload + duplicate check, EXIF, thumbnails, timeline API | 1,000 test photos uploaded, no duplicates, all thumbnails ready |
+| 2 Web app | Wizard, login, timeline grid, viewer, download, trash | Whole library scrolls smoothly in a browser |
+| 3 Android app | QR pairing, Backup now, status, browse, download | Full phone backs up; shutdown mid-upload resumes |
+| 4 Packaging + v0.1 | Windows installer, Docker, Linux script, README, release | Fresh install on another PC in under 10 minutes |
+| 5 Extras | Albums, favourites, video posters, Wi-Fi auto-backup, export | - |
+| 6 Smart (optional) | Search, face grouping (ONNX) | - |
+
+## Risks and open decisions
+
+- Scope creep -> stick to the gates.
+- Android background limits -> "Backup now" first.
+- HEIC/HEVC in browsers -> WebP previews, video posters.
+- SQLite on HDD during big import -> WAL, batched inserts, background thumbnails.
+- Single disk -> export to second drive (Phase 5).
+- Android developer verification (global 2027) -> register before public release.
+
+Open: app name, license (MIT or AGPL-3.0), iOS scope, public or private repo, default port.

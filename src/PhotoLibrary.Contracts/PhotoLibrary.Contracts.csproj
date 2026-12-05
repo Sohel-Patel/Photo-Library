@@ -1,0 +1,5 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- DTOs shared by the server, the web app and the mobile app. -->
+
+</Project>

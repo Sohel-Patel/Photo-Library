@@ -1,0 +1,9 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- EF Core DbContext, entities and migrations arrive in Phase 1. -->
+
+  <ItemGroup>
+    <ProjectReference Include="..\PhotoLibrary.Core\PhotoLibrary.Core.csproj" />
+  </ItemGroup>
+
+</Project>

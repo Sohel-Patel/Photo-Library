@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <ItemGroup>
+    <ProjectReference Include="..\PhotoLibrary.Core\PhotoLibrary.Core.csproj" />
+    <ProjectReference Include="..\PhotoLibrary.Data\PhotoLibrary.Data.csproj" />
+    <ProjectReference Include="..\PhotoLibrary.Contracts\PhotoLibrary.Contracts.csproj" />
+  </ItemGroup>
+
+</Project>

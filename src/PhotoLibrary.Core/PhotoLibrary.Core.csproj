@@ -1,0 +1,5 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Business logic. Rule: no ASP.NET Core or EF Core references in this project. -->
+
+</Project>

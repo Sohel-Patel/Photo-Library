@@ -1,0 +1,47 @@
+# PhotoLibrary: self-hosted photo backup (a private Google Photos)
+
+## What this project is
+- Back up photos and videos from Android phones to a computer at home, and browse them on the web and the phone.
+- ASP.NET Core server + Blazor WebAssembly web app + .NET MAUI Blazor Hybrid Android app.
+- Anyone must be able to install it on their own machine (Windows, Linux, Docker, Raspberry Pi).
+- The full plan is in `docs/plan.md`. Before a task, read only the sections you need (Storage design, Data model, API and backup flow, Security, Solution structure, Roadmap).
+
+## Current phase
+Phase 0: Foundations. Do not build anything from a later phase unless I ask.
+(Update this line when a phase gate passes.)
+
+## Tech
+- .NET 10 (LTS), C#, nullable reference types on, file-scoped namespaces
+- SQLite via EF Core, WAL mode; migrations live in PhotoLibrary.Data
+- Magick.NET (thumbnails, HEIC), MetadataExtractor (EXIF), tusdotnet (resumable uploads), Serilog (logs), xUnit (tests)
+
+## Solution layout
+- src/PhotoLibrary.Server: host, REST API under /api/v1, tus uploads, serves the web app, runs as a Windows Service or systemd unit
+- src/PhotoLibrary.Core: business logic (ingest, hashing, EXIF, thumbnails, storage paths, quotas). No ASP.NET Core or EF Core references here
+- src/PhotoLibrary.Data: EF Core DbContext, entities, migrations
+- src/PhotoLibrary.Contracts: DTOs shared by server, web and mobile
+- src/PhotoLibrary.UI: Razor Class Library with shared components
+- src/PhotoLibrary.Web: Blazor WebAssembly client
+- src/PhotoLibrary.Mobile: .NET MAUI Blazor Hybrid, Android (Phase 3)
+- tests/: xUnit projects; server tests use WebApplicationFactory and a temp storage root
+
+## Commands
+- Build: `dotnet build`
+- Test: `dotnet test`
+- Run the server: `dotnet run --project src/PhotoLibrary.Server`
+
+## Rules (always follow)
+- Never hard-code paths, ports or limits. Read them from config: StorageRoot, Port, MaxStorageGb, MinFreeSpaceGb.
+- The app writes only inside StorageRoot, plus its own config file.
+- Never modify, re-encode or strip metadata from original photos.
+- The server builds every file path itself. Never use a client file name to choose a folder.
+- Every asset endpoint checks that the asset belongs to the logged-in user.
+- Use async code and pass CancellationToken through.
+- Testing: I am new to testing and have never written a test. You write all tests yourself (xUnit), keep them simple and readable, and name them in plain words (e.g. `SamePhoto_IsDetectedAsDuplicate`). Add tests with every change, run `dotnet test`, and fix failures before saying a task is done. When you add tests, list them in one line each, in simple English, so I know what is checked.
+- Keep changes small: one task at a time, then stop so I can review and commit.
+- After each task, explain what you changed and why in simple English (B1 level). I want to understand the code, not only have it.
+
+## Decisions
+- App name: not decided (PhotoLibrary is a placeholder)
+- License: not decided
+- Default port: 5080 for now
