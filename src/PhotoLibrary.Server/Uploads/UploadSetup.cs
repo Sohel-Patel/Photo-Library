@@ -5,7 +5,9 @@ using Microsoft.Extensions.Options;
 using PhotoLibrary.Core.Configuration;
 using PhotoLibrary.Core.Storage;
 using PhotoLibrary.Server.Auth;
+using PhotoLibrary.Core.Assets;
 using tusdotnet;
+using tusdotnet.Interfaces;
 using tusdotnet.Models;
 using tusdotnet.Models.Configuration;
 using tusdotnet.Models.Expiration;
@@ -30,8 +32,15 @@ public static class UploadSetup
     public static IServiceCollection AddPhotoLibraryUploads(this IServiceCollection services)
     {
         services.AddSingleton<IDiskSpace, DiskSpace>();
+        services.AddSingleton<LibraryPathBuilder>();
+
+        // Photos without a time zone in their EXIF are read in the server's own time zone.
+        services.AddSingleton(_ => new TakenDateReader(TimeZoneInfo.Local));
+
         services.AddScoped<UploadLimitService>();
         services.AddScoped<UploadStartChecker>();
+        services.AddScoped<UploadIngestService>();
+        services.AddSingleton(sp => new ServerStopping(sp.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping));
         return services;
     }
 
@@ -73,6 +82,7 @@ public static class UploadSetup
             {
                 OnAuthorizeAsync = AuthorizeAsync,
                 OnBeforeCreateAsync = BeforeCreateAsync,
+                OnFileCompleteAsync = FileCompleteAsync,
             },
         };
 
@@ -120,6 +130,72 @@ public static class UploadSetup
     }
 
     /// <summary>
+    /// Runs once, when the last byte of an upload has arrived (inside the last PATCH request).
+    /// <para>
+    /// The answer to the phone is always the normal tus answer, whatever happens here. The phone
+    /// learns the result by calling assets/check afterwards (see "Confirming an upload" in docs/plan.md).
+    /// </para>
+    /// <para>
+    /// Afterwards the upload is deleted from uploads/tmp: when it was saved (the file has moved),
+    /// when it was refused, and after an unexpected error.
+    /// </para>
+    /// <para>
+    /// One exception: when the server shuts down in the middle (for example, the laptop is switched
+    /// off right after a backup), the finished file is kept in uploads/tmp, so it can be saved on the
+    /// next start instead of being uploaded again. Stopping only happens before the file is moved,
+    /// so the file is always still complete in uploads/tmp.
+    /// </para>
+    /// </summary>
+    private static async Task FileCompleteAsync(FileCompleteContext context)
+    {
+        var services = context.HttpContext.RequestServices;
+        var logger = services.GetRequiredService<ILogger<UploadIngestService>>();
+
+        // Not the request's token: if the phone disconnects right after the last byte, the file is
+        // complete and we still want to save it. We only stop when the server itself shuts down.
+        var stopping = services.GetRequiredService<ServerStopping>().Token;
+        var keepUpload = false;
+
+        try
+        {
+            var file = await context.GetFileAsync();
+            var metadata = await file.GetMetadataAsync(stopping);
+
+            // Both were checked when the upload started, so they only fail if something is very wrong.
+            if (!UploadFileId.TryGetOwner(context.FileId, out var ownerId)
+                || !UploadMetadata.TryParse(metadata, out var upload, out var error))
+            {
+                logger.LogError("Upload {UploadId} has a bad owner or metadata and is thrown away", context.FileId);
+                return;
+            }
+
+            var ingest = services.GetRequiredService<UploadIngestService>();
+            await ingest.IngestAsync(context.FileId, ownerId, GetDeviceId(context.HttpContext.User), upload, stopping);
+        }
+        catch (OperationCanceledException) when (stopping.IsCancellationRequested)
+        {
+            // A normal stop, not an error.
+            keepUpload = true;
+            logger.LogInformation(
+                "Saving upload {UploadId} stopped because the server is shutting down. The finished file stays in uploads/tmp",
+                context.FileId);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Upload {UploadId} could not be saved and is thrown away", context.FileId);
+        }
+        finally
+        {
+            if (!keepUpload)
+            {
+                // Removes what is left in uploads/tmp: the data file (if it was not moved) and tusdotnet's
+                // small extra files (metadata, length, expiry).
+                await ((ITusTerminationStore)context.Store).DeleteFileAsync(context.FileId, CancellationToken.None);
+            }
+        }
+    }
+
+    /// <summary>
     /// Kestrel refuses request bodies over about 30 MB by default. For uploads that is too small,
     /// so we turn it off for this endpoint only. It is still safe: tusdotnet never accepts more bytes
     /// than the size given at the start, and that size is limited by MaxUploadSizeMb.
@@ -135,4 +211,7 @@ public static class UploadSetup
 
     private static Guid? GetUserId(ClaimsPrincipal user) =>
         Guid.TryParse(user.FindFirstValue(AuthClaims.UserId), out var id) ? id : null;
+
+    private static Guid? GetDeviceId(ClaimsPrincipal user) =>
+        Guid.TryParse(user.FindFirstValue(AuthClaims.DeviceId), out var id) ? id : null;
 }

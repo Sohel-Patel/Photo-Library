@@ -164,6 +164,18 @@ internal sealed class ApiTestServer : IAsyncDisposable
             return await db.SaveChangesAsync();
         });
 
+    /// <summary>
+    /// Reads the server's log file as it is now. Serilog writes each line at once, and FileShare.ReadWrite
+    /// lets us read while the server still has the file open.
+    /// </summary>
+    public async Task<string> ReadLogAsync()
+    {
+        var logFile = Assert.Single(Directory.GetFiles(Path.Combine(StorageRoot, "logs"), "photolibrary-*.log"));
+        await using var stream = new FileStream(logFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        using var reader = new StreamReader(stream);
+        return await reader.ReadToEndAsync();
+    }
+
     public async ValueTask DisposeAsync()
     {
         Client.Dispose();

@@ -193,12 +193,30 @@ Rule: `Core` knows nothing about HTTP or the database provider.
 | Phase | Work | Gate |
 | --- | --- | --- |
 | 0 Foundations | Git repo, solution, config, storage root, logging | `dotnet build` and `dotnet test` pass on my PC |
-| 1 Server MVP | Setup, login, upload + duplicate check, EXIF, thumbnails, timeline API | 1,000 test photos uploaded, no duplicates, all thumbnails ready |
+| 1 Server MVP | Setup, login, upload + duplicate check, EXIF, thumbnails, timeline API, startup check (last task) | 1,000 test photos uploaded, no duplicates, all thumbnails ready |
 | 2 Web app | Wizard, login, timeline grid, viewer, download, trash | Whole library scrolls smoothly in a browser |
-| 3 Android app | QR pairing, Backup now, status, browse, download | Full phone backs up; shutdown mid-upload resumes |
+| 3 Android app | QR pairing, Backup now, status ("Backup complete" only after assets/check), browse, download | Full phone backs up; shutdown mid-upload resumes |
 | 4 Packaging + v0.1 | Windows installer, Docker, Linux script, README, release | Fresh install on another PC in under 10 minutes |
 | 5 Extras | Albums, favourites, video posters, Wi-Fi auto-backup, export | - |
 | 6 Smart (optional) | Search, face grouping (ONNX) | - |
+
+### Phase 1, last task: Startup check
+
+Runs once each time the server starts, before it accepts uploads. It repairs what a sudden stop
+(laptop switched off, power cut) can leave behind:
+
+- **(a) Finish completed uploads left in `uploads/tmp`.** If the server shuts down while it saves a
+  finished upload, the file is kept in `uploads/tmp`. The startup check saves it the normal way
+  (check hash and type, read the date, move into `library/`, save the row), then removes it from `uploads/tmp`.
+- **(b) Library files without a database row.** A sudden stop between "move into library" and
+  "save row" leaves a file that no row points to. For each such file: compute its hash. If the
+  owner already has that hash, delete the file (it is a second copy). Otherwise create the missing row.
+
+### Phase 3 note: when a backup is complete
+
+The last tus PATCH does not say whether the server kept the file (see "Confirming an upload").
+The phone shows **"Backup complete"** only after `assets/check` has confirmed every photo of the
+backup. If any hash is still missing, the phone shows how many photos are not backed up yet and tries them again.
 
 ## Risks and open decisions
 

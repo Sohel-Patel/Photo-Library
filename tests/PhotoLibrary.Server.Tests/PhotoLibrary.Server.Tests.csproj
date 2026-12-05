@@ -21,4 +21,10 @@
     <ProjectReference Include="..\..\src\PhotoLibrary.Server\PhotoLibrary.Server.csproj" />
   </ItemGroup>
 
+  <!-- The tiny test photos and videos are made by the same code as in the Core tests (shared, not copied). -->
+  <ItemGroup>
+    <Compile Include="..\PhotoLibrary.Core.Tests\TestFiles.cs" Link="Shared\TestFiles.cs" />
+    <Compile Include="..\PhotoLibrary.Core.Tests\TempFolder.cs" Link="Shared\TempFolder.cs" />
+  </ItemGroup>
+
 </Project>
