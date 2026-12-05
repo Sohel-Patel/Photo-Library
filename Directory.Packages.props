@@ -1,6 +1,9 @@
 <Project>
   <!-- All NuGet package versions live here. Project files list packages without a Version. -->
   <ItemGroup>
+    <!-- Core -->
+    <PackageVersion Include="Microsoft.Extensions.Options" Version="10.0.15" />
+
     <!-- Web and UI -->
     <PackageVersion Include="Microsoft.AspNetCore.Components.Web" Version="10.0.15" />
     <PackageVersion Include="Microsoft.AspNetCore.Components.WebAssembly" Version="10.0.15" />

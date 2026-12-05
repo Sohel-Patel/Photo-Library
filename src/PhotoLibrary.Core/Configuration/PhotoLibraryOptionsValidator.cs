@@ -1,0 +1,41 @@
+using Microsoft.Extensions.Options;
+
+namespace PhotoLibrary.Core.Configuration;
+
+/// <summary>
+/// Checks the settings when the server starts. If a value is wrong, the server stops
+/// at once with a clear message instead of failing later in a confusing way.
+/// </summary>
+public sealed class PhotoLibraryOptionsValidator : IValidateOptions<PhotoLibraryOptions>
+{
+    public ValidateOptionsResult Validate(string? name, PhotoLibraryOptions options)
+    {
+        var errors = new List<string>();
+
+        if (string.IsNullOrWhiteSpace(options.StorageRoot))
+        {
+            errors.Add("StorageRoot is not set. Set it in the config file or with the PHOTOLIBRARY_StorageRoot environment variable.");
+        }
+        else if (!Path.IsPathFullyQualified(options.StorageRoot))
+        {
+            errors.Add($"StorageRoot must be an absolute path, but it is '{options.StorageRoot}'.");
+        }
+
+        if (options.Port is < 1 or > 65535)
+        {
+            errors.Add($"Port must be between 1 and 65535, but it is {options.Port}.");
+        }
+
+        if (options.MaxStorageGb is <= 0)
+        {
+            errors.Add($"MaxStorageGb must be greater than 0 (or left empty for no limit), but it is {options.MaxStorageGb}.");
+        }
+
+        if (options.MinFreeSpaceGb < 0)
+        {
+            errors.Add($"MinFreeSpaceGb must be 0 or more, but it is {options.MinFreeSpaceGb}.");
+        }
+
+        return errors.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(errors);
+    }
+}

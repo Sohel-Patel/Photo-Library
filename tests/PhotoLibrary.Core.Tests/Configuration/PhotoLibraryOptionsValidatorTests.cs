@@ -1,0 +1,110 @@
+using PhotoLibrary.Core.Configuration;
+
+namespace PhotoLibrary.Core.Tests.Configuration;
+
+public class PhotoLibraryOptionsValidatorTests
+{
+    private static readonly PhotoLibraryOptionsValidator Validator = new();
+
+    private static PhotoLibraryOptions ValidOptions() => new()
+    {
+        StorageRoot = Path.GetTempPath(), // always an absolute path, on every OS
+        Port = 5080,
+        MaxStorageGb = 290,
+        MinFreeSpaceGb = 5,
+    };
+
+    [Fact]
+    public void Valid_options_pass()
+    {
+        var result = Validator.Validate(null, ValidOptions());
+
+        Assert.True(result.Succeeded);
+    }
+
+    [Fact]
+    public void No_storage_limit_is_allowed()
+    {
+        var options = ValidOptions();
+        options.MaxStorageGb = null;
+
+        Assert.True(Validator.Validate(null, options).Succeeded);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void Missing_storage_root_fails(string storageRoot)
+    {
+        var options = ValidOptions();
+        options.StorageRoot = storageRoot;
+
+        var result = Validator.Validate(null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains("StorageRoot is not set", result.FailureMessage);
+    }
+
+    [Fact]
+    public void Relative_storage_root_fails()
+    {
+        var options = ValidOptions();
+        options.StorageRoot = "photos";
+
+        var result = Validator.Validate(null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains("absolute path", result.FailureMessage);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(65536)]
+    public void Port_out_of_range_fails(int port)
+    {
+        var options = ValidOptions();
+        options.Port = port;
+
+        var result = Validator.Validate(null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains("Port", result.FailureMessage);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-10)]
+    public void Storage_limit_of_zero_or_less_fails(int maxStorageGb)
+    {
+        var options = ValidOptions();
+        options.MaxStorageGb = maxStorageGb;
+
+        var result = Validator.Validate(null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains("MaxStorageGb", result.FailureMessage);
+    }
+
+    [Fact]
+    public void Negative_min_free_space_fails()
+    {
+        var options = ValidOptions();
+        options.MinFreeSpaceGb = -1;
+
+        var result = Validator.Validate(null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains("MinFreeSpaceGb", result.FailureMessage);
+    }
+
+    [Fact]
+    public void All_problems_are_reported_together()
+    {
+        var options = new PhotoLibraryOptions { StorageRoot = "", Port = 0, MaxStorageGb = 0, MinFreeSpaceGb = -1 };
+
+        var result = Validator.Validate(null, options);
+
+        Assert.Equal(4, result.Failures!.Count());
+    }
+}
