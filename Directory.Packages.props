@@ -3,6 +3,7 @@
   <ItemGroup>
     <!-- Core -->
     <PackageVersion Include="Microsoft.Extensions.Options" Version="10.0.15" />
+    <PackageVersion Include="MetadataExtractor" Version="2.9.3" />
 
     <!-- Data -->
     <PackageVersion Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.15" />

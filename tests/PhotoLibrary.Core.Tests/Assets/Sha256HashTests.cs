@@ -53,4 +53,39 @@ public class Sha256HashTests
     {
         Assert.False(Sha256Hash.TryNormalize(value, out _));
     }
+
+    [Fact]
+    public async Task Hash_of_a_file_is_correct()
+    {
+        using var folder = new TempFolder();
+        var path = TestFiles.Save(folder, "hello.txt", "hello"u8.ToArray());
+
+        var hash = await Sha256Hash.ComputeAsync(path, CancellationToken.None);
+
+        Assert.Equal(Hello, hash);
+    }
+
+    [Fact]
+    public async Task Same_file_gives_same_hash()
+    {
+        using var folder = new TempFolder();
+        var first = TestFiles.Save(folder, "a.jpg", TestFiles.Jpeg("2024:07:15 18:30:00"));
+        var copy = TestFiles.Save(folder, "b.jpg", TestFiles.Jpeg("2024:07:15 18:30:00"));
+
+        Assert.Equal(
+            await Sha256Hash.ComputeAsync(first, CancellationToken.None),
+            await Sha256Hash.ComputeAsync(copy, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Different_files_give_different_hashes()
+    {
+        using var folder = new TempFolder();
+        var first = TestFiles.Save(folder, "a.jpg", TestFiles.Jpeg("2024:07:15 18:30:00"));
+        var other = TestFiles.Save(folder, "b.jpg", TestFiles.Jpeg("2024:07:15 18:30:01"));
+
+        Assert.NotEqual(
+            await Sha256Hash.ComputeAsync(first, CancellationToken.None),
+            await Sha256Hash.ComputeAsync(other, CancellationToken.None));
+    }
 }

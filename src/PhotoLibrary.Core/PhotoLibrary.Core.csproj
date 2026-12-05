@@ -3,6 +3,7 @@
   <!-- Business logic. Rule: no ASP.NET Core or EF Core references in this project. -->
 
   <ItemGroup>
+    <PackageReference Include="MetadataExtractor" />
     <PackageReference Include="Microsoft.Extensions.Options" />
   </ItemGroup>
 

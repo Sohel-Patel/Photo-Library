@@ -155,7 +155,9 @@ public class Asset
 | POST | `/api/v1/assets/{id}/restore` | Restore from trash |
 | GET, POST | `/api/v1/albums` | Albums (Phase 5) |
 
-**Backup flow:** server/info -> find new photos -> SHA-256 each -> assets/check (batches of 500) -> tus upload of missing files -> server verifies hash, moves file into library, writes DB row, queues thumbnails -> phone marks backed up. Backup is one-way.
+**Backup flow:** server/info -> find new photos -> SHA-256 each -> assets/check (batches of 500) -> tus upload of missing files -> server verifies hash, moves file into library, writes DB row, queues thumbnails -> phone calls assets/check again -> phone marks backed up. Backup is one-way.
+
+**Confirming an upload:** the last tus PATCH does not report whether the server accepted the file. If the server rejects a finished upload (wrong hash, unsupported type, limit reached), it deletes the file and saves nothing. So after every upload the phone calls `assets/check` with that hash. It marks the photo as backed up only if the hash is no longer missing. If it is still missing, the phone tries again later.
 
 ## Security
 
