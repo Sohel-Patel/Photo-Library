@@ -1,4 +1,5 @@
 using PhotoLibrary.Server.Assets;
+using PhotoLibrary.Server.Uploads;
 
 namespace PhotoLibrary.Server.Api;
 
@@ -23,6 +24,7 @@ public static class ApiRoutes
         SetupEndpoints.Map(api);
         AuthEndpoints.Map(api.MapGroup("/auth"));
         AssetEndpoints.Map(api.MapGroup("/assets"));
+        UploadSetup.Map(api);
 
         return app;
     }

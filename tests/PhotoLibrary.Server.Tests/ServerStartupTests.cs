@@ -58,6 +58,8 @@ public sealed class ServerStartupTests : IDisposable
         Assert.Equal(5080, options.Port);          // from appsettings.json
         Assert.Equal(5, options.MinFreeSpaceGb);   // from appsettings.json
         Assert.Equal(500, options.MaxHashesPerCheck); // from appsettings.json
+        Assert.Equal(4096, options.MaxUploadSizeMb); // from appsettings.json
+        Assert.Equal(168, options.UploadExpirationHours); // from appsettings.json: 7 days
         Assert.Equal(100, options.MaxStorageGb);   // overridden by the test
     }
 

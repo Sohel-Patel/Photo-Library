@@ -1,13 +1,17 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 using PhotoLibrary.Contracts.Assets;
 using PhotoLibrary.Contracts.Auth;
+using PhotoLibrary.Core.Assets;
 using PhotoLibrary.Data;
+using PhotoLibrary.Data.Entities;
 
 namespace PhotoLibrary.Server.Tests.Auth;
 
@@ -23,7 +27,12 @@ internal sealed class ApiTestServer : IAsyncDisposable
     private readonly bool _deleteStorageRootOnDispose;
 
     /// <param name="storageRoot">Pass the root of an earlier server to "restart" on the same data.</param>
-    public ApiTestServer(string? storageRoot = null, IDictionary<string, string?>? extraSettings = null)
+    /// <param name="extraSettings">Config values to add or change, e.g. MaxUploadSizeMb.</param>
+    /// <param name="configureServices">Replaces services, e.g. a fake disk that is almost full.</param>
+    public ApiTestServer(
+        string? storageRoot = null,
+        IDictionary<string, string?>? extraSettings = null,
+        Action<IServiceCollection>? configureServices = null)
     {
         _deleteStorageRootOnDispose = storageRoot is null;
         StorageRoot = storageRoot ?? Path.Combine(Path.GetTempPath(), "PhotoLibraryTests", Guid.NewGuid().ToString("N"));
@@ -34,7 +43,11 @@ internal sealed class ApiTestServer : IAsyncDisposable
             settings[key] = value;
         }
 
-        Factory = TestServerFactory.Create(settings, services => services.AddSingleton<TimeProvider>(Clock));
+        Factory = TestServerFactory.Create(settings, services =>
+        {
+            services.AddSingleton<TimeProvider>(Clock);
+            configureServices?.Invoke(services);
+        });
         Client = Factory.CreateClient(); // starts the server
     }
 
@@ -102,6 +115,54 @@ internal sealed class ApiTestServer : IAsyncDisposable
         await using var scope = Factory.Services.CreateAsyncScope();
         return await action(scope.ServiceProvider.GetRequiredService<PhotoLibraryDbContext>(), scope.ServiceProvider);
     }
+
+    public Task<Guid> GetUserIdAsync(string userName) =>
+        WithDatabaseAsync(async (_, services) =>
+            (await services.GetRequiredService<UserManager<AppUser>>().FindByNameAsync(userName))!.Id);
+
+    /// <summary>Creates a normal user straight in the database. Log in with <see cref="LoginAsync"/>.</summary>
+    public Task<Guid> CreateUserAsync(string userName, string password = "another long password") =>
+        WithDatabaseAsync(async (_, services) =>
+        {
+            var user = new AppUser { Id = Guid.NewGuid(), UserName = userName };
+            var result = await services.GetRequiredService<UserManager<AppUser>>().CreateAsync(user, password);
+            Assert.True(result.Succeeded);
+            return user.Id;
+        });
+
+    /// <summary>Sets a user's storage limit in bytes (null = no limit).</summary>
+    public Task SetQuotaAsync(Guid userId, long? quotaBytes) =>
+        WithDatabaseAsync(async (db, _) =>
+        {
+            var user = await db.Users.SingleAsync(u => u.Id == userId);
+            user.QuotaBytes = quotaBytes;
+            return await db.SaveChangesAsync();
+        });
+
+    /// <summary>Puts a photo row straight into the database, as if it had been uploaded.</summary>
+    public Task AddAssetAsync(Guid ownerId, string sha256, bool inTrash = false, long sizeBytes = 1234) =>
+        WithDatabaseAsync(async (db, _) =>
+        {
+            var now = DateTime.UtcNow;
+            db.Assets.Add(new Asset
+            {
+                Id = Guid.NewGuid(),
+                OwnerId = ownerId,
+                Sha256 = sha256,
+                OriginalFileName = "IMG_0001.jpg",
+                RelativePath = $"library/test/2026/12/{sha256}.jpg",
+                Type = AssetType.Photo,
+                MimeType = "image/jpeg",
+                SizeBytes = sizeBytes,
+                TakenAtUtc = now,
+                TakenAtLocal = now,
+                TakenAtSource = DateSource.UploadTime,
+                ThumbStatus = ThumbStatus.Pending,
+                UploadedAtUtc = now,
+                DeletedAtUtc = inTrash ? now : null,
+            });
+            return await db.SaveChangesAsync();
+        });
 
     public async ValueTask DisposeAsync()
     {

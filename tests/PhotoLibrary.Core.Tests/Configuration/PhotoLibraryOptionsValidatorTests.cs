@@ -13,6 +13,8 @@ public class PhotoLibraryOptionsValidatorTests
         MaxStorageGb = 290,
         MinFreeSpaceGb = 5,
         MaxHashesPerCheck = 500,
+        MaxUploadSizeMb = 4096,
+        UploadExpirationHours = 168,
     };
 
     [Fact]
@@ -112,15 +114,40 @@ public class PhotoLibraryOptionsValidatorTests
     }
 
     [Fact]
+    public void MaxUploadSizeMb_of_zero_fails()
+    {
+        var options = ValidOptions();
+        options.MaxUploadSizeMb = 0;
+
+        var result = Validator.Validate(null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains("MaxUploadSizeMb", result.FailureMessage);
+    }
+
+    [Fact]
+    public void UploadExpirationHours_of_zero_fails()
+    {
+        var options = ValidOptions();
+        options.UploadExpirationHours = 0;
+
+        var result = Validator.Validate(null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains("UploadExpirationHours", result.FailureMessage);
+    }
+
+    [Fact]
     public void All_problems_are_reported_together()
     {
         var options = new PhotoLibraryOptions
         {
             StorageRoot = "", Port = 0, MaxStorageGb = 0, MinFreeSpaceGb = -1, MaxHashesPerCheck = 0,
+            MaxUploadSizeMb = 0, UploadExpirationHours = 0,
         };
 
         var result = Validator.Validate(null, options);
 
-        Assert.Equal(5, result.Failures!.Count());
+        Assert.Equal(7, result.Failures!.Count());
     }
 }

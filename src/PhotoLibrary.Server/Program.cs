@@ -4,6 +4,7 @@ using PhotoLibrary.Server.Configuration;
 using PhotoLibrary.Server.Database;
 using PhotoLibrary.Server.Logging;
 using PhotoLibrary.Server.Storage;
+using PhotoLibrary.Server.Uploads;
 using Serilog;
 
 Log.Logger = LoggingSetup.CreateStartupLogger();
@@ -17,6 +18,7 @@ try
     builder.Services.AddPhotoLibraryDatabase(); // after storage: needs the data folder
     builder.Services.AddPhotoLibraryAuth(builder.Configuration); // after storage: the signing key is in the data folder
     builder.Services.AddPhotoLibraryApi();
+    builder.Services.AddPhotoLibraryUploads();
     builder.Services.AddPhotoLibraryLogging();
 
     var app = builder.Build();

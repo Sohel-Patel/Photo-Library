@@ -1,10 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
-using Microsoft.AspNetCore.Identity;
-using Microsoft.Extensions.DependencyInjection;
 using PhotoLibrary.Contracts.Assets;
-using PhotoLibrary.Core.Assets;
-using PhotoLibrary.Data.Entities;
 using PhotoLibrary.Server.Tests.Auth;
 
 namespace PhotoLibrary.Server.Tests.Assets;
@@ -41,7 +37,7 @@ public sealed class AssetCheckEndpointTests
     {
         await using var server = new ApiTestServer();
         var tokens = await server.SetupAndLoginAsync();
-        await AddAssetAsync(server, await GetUserIdAsync(server, ApiTestServer.AdminName), HashA);
+        await server.AddAssetAsync(await AdminIdAsync(server), HashA);
 
         var missing = await CheckOkAsync(server, tokens.AccessToken, HashA, HashB);
 
@@ -53,8 +49,8 @@ public sealed class AssetCheckEndpointTests
     {
         await using var server = new ApiTestServer();
         var tokens = await server.SetupAndLoginAsync();
-        var otherUserId = await CreateUserAsync(server, "other");
-        await AddAssetAsync(server, otherUserId, HashA);
+        var otherUserId = await server.CreateUserAsync("other");
+        await server.AddAssetAsync(otherUserId, HashA);
 
         var missing = await CheckOkAsync(server, tokens.AccessToken, HashA);
 
@@ -66,7 +62,7 @@ public sealed class AssetCheckEndpointTests
     {
         await using var server = new ApiTestServer();
         var tokens = await server.SetupAndLoginAsync();
-        await AddAssetAsync(server, await GetUserIdAsync(server, ApiTestServer.AdminName), HashA, inTrash: true);
+        await server.AddAssetAsync(await AdminIdAsync(server), HashA, inTrash: true);
 
         var missing = await CheckOkAsync(server, tokens.AccessToken, HashA);
 
@@ -78,7 +74,7 @@ public sealed class AssetCheckEndpointTests
     {
         await using var server = new ApiTestServer();
         var tokens = await server.SetupAndLoginAsync();
-        await AddAssetAsync(server, await GetUserIdAsync(server, ApiTestServer.AdminName), HashA);
+        await server.AddAssetAsync(await AdminIdAsync(server), HashA);
 
         var missing = await CheckOkAsync(server, tokens.AccessToken, HashA.ToUpperInvariant(), HashB.ToUpperInvariant());
 
@@ -143,41 +139,5 @@ public sealed class AssetCheckEndpointTests
         return (await response.Content.ReadFromJsonAsync<AssetCheckResponse>())!.Missing;
     }
 
-    private static Task<Guid> GetUserIdAsync(ApiTestServer server, string userName) =>
-        server.WithDatabaseAsync(async (_, services) =>
-            (await services.GetRequiredService<UserManager<AppUser>>().FindByNameAsync(userName))!.Id);
-
-    private static Task<Guid> CreateUserAsync(ApiTestServer server, string userName) =>
-        server.WithDatabaseAsync(async (_, services) =>
-        {
-            var user = new AppUser { Id = Guid.NewGuid(), UserName = userName };
-            var result = await services.GetRequiredService<UserManager<AppUser>>().CreateAsync(user, "another long password");
-            Assert.True(result.Succeeded);
-            return user.Id;
-        });
-
-    /// <summary>Puts a photo row straight into the database, as if it had been uploaded.</summary>
-    private static Task AddAssetAsync(ApiTestServer server, Guid ownerId, string sha256, bool inTrash = false) =>
-        server.WithDatabaseAsync(async (db, _) =>
-        {
-            var now = DateTime.UtcNow;
-            db.Assets.Add(new Asset
-            {
-                Id = Guid.NewGuid(),
-                OwnerId = ownerId,
-                Sha256 = sha256,
-                OriginalFileName = "IMG_0001.jpg",
-                RelativePath = $"library/test/2026/12/{sha256}.jpg",
-                Type = AssetType.Photo,
-                MimeType = "image/jpeg",
-                SizeBytes = 1234,
-                TakenAtUtc = now,
-                TakenAtLocal = now,
-                TakenAtSource = DateSource.UploadTime,
-                ThumbStatus = ThumbStatus.Pending,
-                UploadedAtUtc = now,
-                DeletedAtUtc = inTrash ? now : null,
-            });
-            return await db.SaveChangesAsync();
-        });
+    private static Task<Guid> AdminIdAsync(ApiTestServer server) => server.GetUserIdAsync(ApiTestServer.AdminName);
 }
