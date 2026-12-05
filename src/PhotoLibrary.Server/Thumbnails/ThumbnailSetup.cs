@@ -13,6 +13,11 @@ public static class ThumbnailSetup
         services.AddSingleton(sp => new ThumbnailGenerator(
             ThumbnailSettings.FromOptions(sp.GetRequiredService<IOptions<PhotoLibraryOptions>>().Value)));
         services.AddScoped<ThumbnailService>();
+        services.AddSingleton<ThumbnailJob>();
+        services.AddSingleton<ThumbnailSignal>();
+
+        // Registered after the storage set-up, so thumbs/tmp already exists when it starts.
+        services.AddHostedService<ThumbnailHostedService>();
         return services;
     }
 }

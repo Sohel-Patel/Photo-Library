@@ -86,6 +86,11 @@ public sealed class PhotoLibraryOptionsValidator : IValidateOptions<PhotoLibrary
             errors.Add($"ThumbnailBatchSize must be 1 or more, but it is {options.ThumbnailBatchSize}.");
         }
 
+        if (options.ThumbnailCheckIntervalMinutes < 1)
+        {
+            errors.Add($"ThumbnailCheckIntervalMinutes must be 1 or more, but it is {options.ThumbnailCheckIntervalMinutes}.");
+        }
+
         return errors.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(errors);
     }
 }

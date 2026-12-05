@@ -12,6 +12,7 @@ using PhotoLibrary.Contracts.Auth;
 using PhotoLibrary.Core.Assets;
 using PhotoLibrary.Data;
 using PhotoLibrary.Data.Entities;
+using PhotoLibrary.Server.Thumbnails;
 
 namespace PhotoLibrary.Server.Tests.Auth;
 
@@ -29,10 +30,15 @@ internal sealed class ApiTestServer : IAsyncDisposable
     /// <param name="storageRoot">Pass the root of an earlier server to "restart" on the same data.</param>
     /// <param name="extraSettings">Config values to add or change, e.g. MaxUploadSizeMb.</param>
     /// <param name="configureServices">Replaces services, e.g. a fake disk that is almost full.</param>
+    /// <param name="thumbnailJob">
+    /// Run the thumbnail job in the background? Off by default: most tests check a photo right after
+    /// the upload (still Pending), and a job running at the same time would make them fail at random.
+    /// </param>
     public ApiTestServer(
         string? storageRoot = null,
         IDictionary<string, string?>? extraSettings = null,
-        Action<IServiceCollection>? configureServices = null)
+        Action<IServiceCollection>? configureServices = null,
+        bool thumbnailJob = false)
     {
         _deleteStorageRootOnDispose = storageRoot is null;
         StorageRoot = storageRoot ?? Path.Combine(Path.GetTempPath(), "PhotoLibraryTests", Guid.NewGuid().ToString("N"));
@@ -46,6 +52,10 @@ internal sealed class ApiTestServer : IAsyncDisposable
         Factory = TestServerFactory.Create(settings, services =>
         {
             services.AddSingleton<TimeProvider>(Clock);
+            if (!thumbnailJob)
+            {
+                services.Remove(services.Single(s => s.ImplementationType == typeof(ThumbnailHostedService)));
+            }
             configureServices?.Invoke(services);
         });
         Client = Factory.CreateClient(); // starts the server

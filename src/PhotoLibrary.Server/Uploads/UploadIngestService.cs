@@ -4,6 +4,7 @@ using PhotoLibrary.Core.Storage;
 using PhotoLibrary.Data;
 using PhotoLibrary.Data.Entities;
 using PhotoLibrary.Server.Assets;
+using PhotoLibrary.Server.Thumbnails;
 
 namespace PhotoLibrary.Server.Uploads;
 
@@ -50,6 +51,7 @@ public sealed class UploadIngestService(
     TakenDateReader dateReader,
     AssetCheckService assetCheck,
     UploadLimitService limits,
+    ThumbnailSignal thumbnailSignal,
     TimeProvider time,
     ILogger<UploadIngestService> logger)
 {
@@ -164,6 +166,9 @@ public sealed class UploadIngestService(
         logger.LogInformation(
             "Saved {FileName} as {RelativePath} ({SizeBytes} bytes, taken {TakenAtLocal:yyyy-MM-dd HH:mm}, date from {DateSource})",
             metadata.FileName, target.RelativePath, sizeBytes, takenAt.Local, takenAt.Source);
+
+        // 7. Wake the thumbnail job, so the new photo gets its thumbnails now (the row says Pending).
+        thumbnailSignal.Notify();
 
         return new IngestResult(IngestOutcome.Saved, asset.Id);
     }

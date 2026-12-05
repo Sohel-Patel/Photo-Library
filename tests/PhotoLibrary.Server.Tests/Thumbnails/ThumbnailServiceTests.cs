@@ -1,17 +1,15 @@
-using System.Net;
 using ImageMagick;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using PhotoLibrary.Core.Assets;
 using PhotoLibrary.Core.Tests;
 using PhotoLibrary.Core.Thumbnails;
-using PhotoLibrary.Data.Entities;
 using PhotoLibrary.Server.Tests.Auth;
 using PhotoLibrary.Server.Thumbnails;
+using static PhotoLibrary.Server.Tests.Thumbnails.ThumbnailTestData;
 
 namespace PhotoLibrary.Server.Tests.Thumbnails;
 
-/// <summary>One batch of the thumbnail job (step 6b). The job that runs it in the background comes in 6c.</summary>
+/// <summary>One batch of the thumbnail job (step 6b). The background job is in ThumbnailJobTests.</summary>
 public sealed class ThumbnailServiceTests
 {
     [Fact]
@@ -156,66 +154,38 @@ public sealed class ThumbnailServiceTests
         Assert.Equal(bytes, await File.ReadAllBytesAsync(Path.Combine(server.StorageRoot, asset.RelativePath)));
     }
 
-    // ---- helpers ----
-
-    /// <summary>A server with the admin user created.</summary>
-    private static async Task<ApiTestServer> StartAsync(IDictionary<string, string?>? extraSettings = null)
+    [Fact]
+    public async Task LeftoverThumbnails_AreOverwrittenOnNextRun()
     {
-        var server = new ApiTestServer(extraSettings: extraSettings);
-        Assert.Equal(HttpStatusCode.Created, (await server.SetupAsync()).StatusCode);
-        return server;
-    }
+        await using var server = await StartAsync();
+        var id = await AddAssetAsync(server, TestImages.Jpeg(800, 600));
 
-    /// <summary>
-    /// Puts a file in the library and a Pending row in the database, as if it had been uploaded.
-    /// With <paramref name="fileBytes"/> null, only the row is made.
-    /// </summary>
-    private static async Task<Guid> AddAssetAsync(
-        ApiTestServer server, byte[]? fileBytes, AssetType type = AssetType.Photo, string? relativePath = null)
-    {
-        var id = Guid.NewGuid();
-        relativePath ??= $"library/admin/2026/12/{id}.{(type == AssetType.Photo ? "jpg" : "mp4")}";
-
-        if (fileBytes is not null)
+        // A batch stopped halfway last time: the thumbnail files (and their .tmp files) are already
+        // there, but the row still says Pending. Here they hold old, wrong bytes.
+        var small = ThumbnailPath(server, id, ThumbnailSize.Small);
+        var preview = ThumbnailPath(server, id, ThumbnailSize.Preview);
+        Directory.CreateDirectory(Path.GetDirectoryName(small)!);
+        foreach (var path in new[] { small, preview, small + ".tmp", preview + ".tmp" })
         {
-            var fullPath = Path.Combine(server.StorageRoot, relativePath);
-            Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
-            await File.WriteAllBytesAsync(fullPath, fileBytes);
+            await File.WriteAllTextAsync(path, "left over from the last run");
         }
 
-        var ownerId = await server.GetUserIdAsync(ApiTestServer.AdminName);
-        var now = DateTime.UtcNow;
-        await server.WithDatabaseAsync(async (db, _) =>
-        {
-            db.Assets.Add(new Asset
-            {
-                Id = id,
-                OwnerId = ownerId,
-                Sha256 = id.ToString("N"), // only has to be different for each asset
-                OriginalFileName = Path.GetFileName(relativePath),
-                RelativePath = relativePath,
-                Type = type,
-                MimeType = type == AssetType.Photo ? "image/jpeg" : "video/mp4",
-                SizeBytes = fileBytes?.Length ?? 0,
-                TakenAtUtc = now,
-                TakenAtLocal = now,
-                TakenAtSource = DateSource.UploadTime,
-                ThumbStatus = ThumbStatus.Pending,
-                UploadedAtUtc = now,
-            });
-            return await db.SaveChangesAsync();
-        });
+        var result = await RunBatchAsync(server);
 
-        return id;
+        Assert.Equal(new ThumbnailBatchResult(Ready: 1, Failed: 0, TryAgainLater: 0), result);
+        Assert.Equal(ThumbStatus.Ready, (await GetAssetAsync(server, id)).ThumbStatus);
+
+        // The old bytes are gone: both files are now real WebP pictures of the right size.
+        Assert.Equal("image/webp", MediaTypeDetector.Detect(await File.ReadAllBytesAsync(small))?.MimeType);
+        Assert.Equal("image/webp", MediaTypeDetector.Detect(await File.ReadAllBytesAsync(preview))?.MimeType);
+        Assert.Equal(400u, new MagickImageInfo(small).Width);
+        Assert.Equal(800u, new MagickImageInfo(preview).Width);
+
+        // And no .tmp files are left.
+        Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(small)!, "*.tmp"));
     }
 
     private static Task<ThumbnailBatchResult> RunBatchAsync(ApiTestServer server) =>
         server.WithDatabaseAsync((_, services) =>
             services.GetRequiredService<ThumbnailService>().ProcessBatchAsync(CancellationToken.None));
-
-    private static Task<Asset> GetAssetAsync(ApiTestServer server, Guid id) =>
-        server.WithDatabaseAsync((db, _) => db.Assets.AsNoTracking().SingleAsync(a => a.Id == id));
-
-    private static string ThumbnailPath(ApiTestServer server, Guid id, ThumbnailSize size) =>
-        server.Factory.Services.GetRequiredService<ThumbnailPaths>().GetPath(id, size);
 }

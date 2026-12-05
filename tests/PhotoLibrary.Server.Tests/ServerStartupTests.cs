@@ -67,6 +67,7 @@ public sealed class ServerStartupTests : IDisposable
         Assert.Equal(512, options.ThumbnailMemoryLimitMb); // from appsettings.json
         Assert.Equal(2, options.ThumbnailWorkers);    // from appsettings.json
         Assert.Equal(50, options.ThumbnailBatchSize); // from appsettings.json
+        Assert.Equal(10, options.ThumbnailCheckIntervalMinutes); // from appsettings.json
         Assert.Equal(100, options.MaxStorageGb);   // overridden by the test
     }
 

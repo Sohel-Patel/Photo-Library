@@ -57,4 +57,10 @@ public sealed class PhotoLibraryOptions
 
     /// <summary>How many waiting photos the thumbnail job takes from the database in one go.</summary>
     public int ThumbnailBatchSize { get; set; }
+
+    /// <summary>
+    /// How often, in minutes, the thumbnail job looks for waiting photos by itself. Normally a new upload
+    /// wakes it at once; this is the safety net (for example, to try again after the disk was full).
+    /// </summary>
+    public int ThumbnailCheckIntervalMinutes { get; set; }
 }

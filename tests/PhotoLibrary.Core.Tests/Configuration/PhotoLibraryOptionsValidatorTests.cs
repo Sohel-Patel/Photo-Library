@@ -22,6 +22,7 @@ public class PhotoLibraryOptionsValidatorTests
         ThumbnailMemoryLimitMb = 512,
         ThumbnailWorkers = 2,
         ThumbnailBatchSize = 50,
+        ThumbnailCheckIntervalMinutes = 10,
     };
 
     [Fact]
@@ -239,11 +240,23 @@ public class PhotoLibraryOptionsValidatorTests
             StorageRoot = "", Port = 0, MaxStorageGb = 0, MinFreeSpaceGb = -1, MaxHashesPerCheck = 0,
             MaxUploadSizeMb = 0, UploadExpirationHours = 0, UploadCleanupIntervalMinutes = 0,
             ThumbnailSmallPx = 0, ThumbnailPreviewPx = -1, ThumbnailQuality = 0, ThumbnailMemoryLimitMb = 0,
-            ThumbnailWorkers = 0, ThumbnailBatchSize = 0,
+            ThumbnailWorkers = 0, ThumbnailBatchSize = 0, ThumbnailCheckIntervalMinutes = 0,
         };
 
         var result = Validator.Validate(null, options);
 
-        Assert.Equal(14, result.Failures!.Count());
+        Assert.Equal(15, result.Failures!.Count());
+    }
+
+    [Fact]
+    public void ThumbnailCheckIntervalMinutes_of_zero_fails()
+    {
+        var options = ValidOptions();
+        options.ThumbnailCheckIntervalMinutes = 0;
+
+        var result = Validator.Validate(null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains("ThumbnailCheckIntervalMinutes", result.FailureMessage);
     }
 }

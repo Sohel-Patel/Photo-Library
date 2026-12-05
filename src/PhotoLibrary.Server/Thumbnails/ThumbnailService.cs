@@ -17,6 +17,10 @@ public sealed record ThumbnailBatchResult(int Ready, int Failed, int TryAgainLat
 {
     /// <summary>How many photos the batch looked at. 0 means: no photo is waiting.</summary>
     public int Total => Ready + Failed + TryAgainLater;
+
+    /// <summary>Both results added together.</summary>
+    public ThumbnailBatchResult Plus(ThumbnailBatchResult other) =>
+        new(Ready + other.Ready, Failed + other.Failed, TryAgainLater + other.TryAgainLater);
 }
 
 /// <summary>
