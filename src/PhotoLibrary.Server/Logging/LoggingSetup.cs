@@ -1,0 +1,89 @@
+using System.Reflection;
+using Microsoft.Extensions.Options;
+using PhotoLibrary.Core.Configuration;
+using PhotoLibrary.Core.Storage;
+using Serilog;
+
+namespace PhotoLibrary.Server.Logging;
+
+public static class LoggingSetup
+{
+    /// <summary>File name pattern; Serilog adds the date, e.g. photolibrary-20261205.log.</summary>
+    public const string LogFileName = "photolibrary-.log";
+
+    private const long MaxLogFileBytes = 50L * 1024 * 1024;
+    private const int KeepLogFiles = 31;
+
+    /// <summary>
+    /// A simple console logger, used only until the host is built and when start-up fails
+    /// (for example a bad config), so those errors are still printed.
+    /// </summary>
+    public static Serilog.ILogger CreateStartupLogger() =>
+        new LoggerConfiguration()
+            .WriteTo.Console()
+            .CreateLogger();
+
+    /// <summary>
+    /// Replaces the default ASP.NET Core logging with Serilog: console plus rolling files
+    /// in &lt;StorageRoot&gt;/logs. Log levels come from the "Serilog" section of the config.
+    /// </summary>
+    public static IServiceCollection AddPhotoLibraryLogging(this IServiceCollection services)
+    {
+        // The logger is built from the service provider, so it uses the final config
+        // (including test overrides) and the validated StorageRoot.
+        services.AddSerilog(
+            (sp, logger) =>
+            {
+                logger
+                    .ReadFrom.Configuration(sp.GetRequiredService<IConfiguration>())
+                    .Enrich.FromLogContext()
+                    .WriteTo.Console();
+
+                var logsFolder = TryGetLogsFolder(sp);
+                if (logsFolder is not null)
+                {
+                    logger.WriteTo.File(
+                        Path.Combine(logsFolder, LogFileName),
+                        rollingInterval: RollingInterval.Day,
+                        retainedFileCountLimit: KeepLogFiles,
+                        fileSizeLimitBytes: MaxLogFileBytes,
+                        rollOnFileSizeLimit: true);
+                }
+            },
+            // Each host keeps its own logger and does not replace the static Log.Logger.
+            // This keeps the start-up logger for fatal errors and lets tests run several servers.
+            preserveStaticLogger: true);
+
+        return services;
+    }
+
+    // ASP.NET Core creates the logger while it builds the host, before the start-up checks run.
+    // If the settings are invalid, we log to the console only and let the start-up check
+    // (ValidateOnStart) report the clear error, instead of failing here.
+    private static string? TryGetLogsFolder(IServiceProvider sp)
+    {
+        try
+        {
+            return sp.GetRequiredService<StorageLayout>().Logs;
+        }
+        catch (OptionsValidationException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Writes one line with the main settings when the server has started.</summary>
+    public static void LogStartupInfo(this WebApplication app)
+    {
+        app.Lifetime.ApplicationStarted.Register(() =>
+        {
+            var options = app.Services.GetRequiredService<IOptions<PhotoLibraryOptions>>().Value;
+            var version = typeof(LoggingSetup).Assembly
+                .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
+
+            app.Logger.LogInformation(
+                "PhotoLibrary {Version} started. StorageRoot: {StorageRoot}, Port: {Port}, Environment: {Environment}",
+                version, options.StorageRoot, options.Port, app.Environment.EnvironmentName);
+        });
+    }
+}

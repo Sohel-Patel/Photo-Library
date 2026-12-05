@@ -4,6 +4,10 @@
     <!-- Core -->
     <PackageVersion Include="Microsoft.Extensions.Options" Version="10.0.15" />
 
+    <!-- Server -->
+    <PackageVersion Include="Serilog.AspNetCore" Version="11.0.1" />
+    <PackageVersion Include="Serilog.Sinks.File" Version="8.0.0" />
+
     <!-- Web and UI -->
     <PackageVersion Include="Microsoft.AspNetCore.Components.Web" Version="10.0.15" />
     <PackageVersion Include="Microsoft.AspNetCore.Components.WebAssembly" Version="10.0.15" />

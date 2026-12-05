@@ -7,7 +7,7 @@
 - The full plan is in `docs/plan.md`. Before a task, read only the sections you need (Storage design, Data model, API and backup flow, Security, Solution structure, Roadmap).
 
 ## Current phase
-Phase 0: Foundations. Do not build anything from a later phase unless I ask.
+Phase 1: Server MVP. Do not build anything from a later phase unless I ask.
 (Update this line when a phase gate passes.)
 
 ## Tech
@@ -22,7 +22,7 @@ Phase 0: Foundations. Do not build anything from a later phase unless I ask.
 - src/PhotoLibrary.Contracts: DTOs shared by server, web and mobile
 - src/PhotoLibrary.UI: Razor Class Library with shared components
 - src/PhotoLibrary.Web: Blazor WebAssembly client
-- src/PhotoLibrary.Mobile: .NET MAUI Blazor Hybrid, Android (Phase 3)
+- src/PhotoLibrary.Mobile: .NET MAUI Blazor Hybrid, Android (Phase 3). Not created yet: it needs the MAUI workload and Android SDK, so it is added in Phase 3
 - tests/: xUnit projects; server tests use WebApplicationFactory and a temp storage root
 
 ## Commands

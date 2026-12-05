@@ -71,6 +71,25 @@ public sealed class ServerStartupTests : IDisposable
     }
 
     [Fact]
+    public async Task Log_file_is_written_in_the_logs_folder()
+    {
+        var factory = TestServerFactory.Create(new Dictionary<string, string?>
+        {
+            ["StorageRoot"] = _storageRoot,
+        });
+        using (var client = factory.CreateClient())
+        {
+            await client.GetAsync("/does-not-exist");
+        }
+        await factory.DisposeAsync(); // stops the server and closes the log file
+
+        var logFile = Assert.Single(Directory.GetFiles(Path.Combine(_storageRoot, "logs"), "photolibrary-*.log"));
+        var text = await File.ReadAllTextAsync(logFile);
+        Assert.Contains($"started. StorageRoot: {_storageRoot}, Port: 5080, Environment: Testing", text);
+        Assert.Contains("HTTP GET /does-not-exist responded 404", text); // request logging
+    }
+
+    [Fact]
     public async Task Server_does_not_start_when_storage_root_is_not_usable()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(_storageRoot)!);

@@ -1,14 +1,36 @@
 using PhotoLibrary.Server.Configuration;
+using PhotoLibrary.Server.Logging;
 using PhotoLibrary.Server.Storage;
+using Serilog;
 
-var builder = WebApplication.CreateBuilder(args);
+Log.Logger = LoggingSetup.CreateStartupLogger();
 
-builder.AddPhotoLibraryConfiguration(args);
-builder.Services.AddPhotoLibraryStorage();
+try
+{
+    var builder = WebApplication.CreateBuilder(args);
 
-var app = builder.Build();
+    builder.AddPhotoLibraryConfiguration(args);
+    builder.Services.AddPhotoLibraryStorage();
+    builder.Services.AddPhotoLibraryLogging();
 
-await app.RunAsync();
+    var app = builder.Build();
+
+    // One log line per HTTP request. Use the host's logger (console + file), not the
+    // static start-up logger, which writes to the console only.
+    app.UseSerilogRequestLogging(options => options.Logger = app.Services.GetRequiredService<Serilog.ILogger>());
+    app.LogStartupInfo();
+
+    await app.RunAsync();
+}
+catch (Exception ex) when (ex is not HostAbortedException) // HostAbortedException is normal in tests
+{
+    Log.Fatal(ex, "PhotoLibrary server stopped because of an error");
+    throw; // keep the error: non-zero exit code for Windows Service / systemd, and tests can see it
+}
+finally
+{
+    await Log.CloseAndFlushAsync();
+}
 
 // Makes the Program class visible to the test project (WebApplicationFactory<Program>).
 public partial class Program;
