@@ -149,30 +149,52 @@ internal sealed class ApiTestServer : IAsyncDisposable
             return await db.SaveChangesAsync();
         });
 
-    /// <summary>Puts a photo row straight into the database, as if it had been uploaded.</summary>
-    public Task AddAssetAsync(Guid ownerId, string sha256, bool inTrash = false, long sizeBytes = 1234) =>
+    /// <summary>Puts a photo row straight into the database, as if it had been uploaded. Returns its id.</summary>
+    /// <param name="takenAtLocal">When it was taken, local clock time. Default: now.</param>
+    /// <param name="takenAtUtc">When it was taken, in UTC. Default: the same as <paramref name="takenAtLocal"/>.</param>
+    public Task<Guid> AddAssetAsync(
+        Guid ownerId,
+        string sha256,
+        bool inTrash = false,
+        long sizeBytes = 1234,
+        DateTime? takenAtLocal = null,
+        DateTime? takenAtUtc = null,
+        AssetType type = AssetType.Photo) =>
         WithDatabaseAsync(async (db, _) =>
         {
             var now = DateTime.UtcNow;
-            db.Assets.Add(new Asset
+            var asset = new Asset
             {
                 Id = Guid.NewGuid(),
                 OwnerId = ownerId,
                 Sha256 = sha256,
-                OriginalFileName = "IMG_0001.jpg",
-                RelativePath = $"library/test/2026/12/{sha256}.jpg",
-                Type = AssetType.Photo,
-                MimeType = "image/jpeg",
+                OriginalFileName = type == AssetType.Photo ? "IMG_0001.jpg" : "VID_0001.mp4",
+                RelativePath = $"library/test/2026/12/{sha256}.{(type == AssetType.Photo ? "jpg" : "mp4")}",
+                Type = type,
+                MimeType = type == AssetType.Photo ? "image/jpeg" : "video/mp4",
                 SizeBytes = sizeBytes,
-                TakenAtUtc = now,
-                TakenAtLocal = now,
+                TakenAtUtc = takenAtUtc ?? takenAtLocal ?? now,
+                TakenAtLocal = takenAtLocal ?? now,
                 TakenAtSource = DateSource.UploadTime,
                 ThumbStatus = ThumbStatus.Pending,
                 UploadedAtUtc = now,
                 DeletedAtUtc = inTrash ? now : null,
-            });
-            return await db.SaveChangesAsync();
+            };
+            db.Assets.Add(asset);
+            await db.SaveChangesAsync();
+            return asset.Id;
         });
+
+    /// <summary>Sends a GET request, with the access token if there is one.</summary>
+    public Task<HttpResponseMessage> GetAsync(string path, string? accessToken)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, path);
+        if (accessToken is not null)
+        {
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        }
+        return Client.SendAsync(request);
+    }
 
     /// <summary>
     /// Reads the server's log file as it is now. Serilog writes each line at once, and FileShare.ReadWrite

@@ -10,6 +10,7 @@ public static class ApiRoutes
     {
         services.AddValidation();
         services.AddScoped<AssetCheckService>();
+        services.AddScoped<TimelineService>();
         return services;
     }
 
@@ -24,6 +25,7 @@ public static class ApiRoutes
         SetupEndpoints.Map(api);
         AuthEndpoints.Map(api.MapGroup("/auth"));
         AssetEndpoints.Map(api.MapGroup("/assets"));
+        TimelineEndpoints.Map(api.MapGroup("/timeline"));
         UploadSetup.Map(api);
 
         return app;

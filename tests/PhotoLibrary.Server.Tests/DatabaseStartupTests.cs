@@ -71,6 +71,18 @@ public sealed class DatabaseStartupTests : IDisposable
         Assert.Equal(tableName, found);
     }
 
+    [Theory]
+    [InlineData("IX_Assets_OwnerId_DeletedAtUtc_TakenAtLocal")] // timeline buckets and pages
+    [InlineData("IX_Assets_ThumbStatus_Type_UploadedAtUtc")]    // thumbnail job
+    public async Task Database_has_index(string indexName)
+    {
+        await using var factory = StartServer();
+
+        var found = await RunSqlAsync(factory, $"SELECT name FROM sqlite_master WHERE type = 'index' AND name = '{indexName}';");
+
+        Assert.Equal(indexName, found);
+    }
+
     [Fact]
     public async Task Restarting_the_server_keeps_the_data()
     {

@@ -307,6 +307,10 @@ namespace PhotoLibrary.Data.Migrations
                     b.HasIndex("OwnerId", "TakenAtUtc")
                         .IsDescending(false, true);
 
+                    b.HasIndex("OwnerId", "DeletedAtUtc", "TakenAtLocal");
+
+                    b.HasIndex("ThumbStatus", "Type", "UploadedAtUtc");
+
                     b.ToTable("Assets");
                 });
 

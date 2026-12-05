@@ -137,9 +137,7 @@ public class Asset
 | AlbumAsset | AlbumId, AssetId | Many-to-many |
 | ServerSetting | Key, Value | Wizard choices and limits |
 
-**Indexes:** unique (OwnerId, Sha256); (OwnerId, TakenAtUtc DESC); (DeletedAtUtc).
-
-**To do in the task 7 migration:** add an index on (ThumbStatus, Type, UploadedAtUtc). The thumbnail job looks for `ThumbStatus = Pending AND Type = Photo`, oldest upload first. Without this index that query reads the whole Assets table each time the job wakes up. That is fine for a few thousand photos, but slow for a big library.
+**Indexes:** unique (OwnerId, Sha256); (OwnerId, TakenAtUtc DESC); (DeletedAtUtc); (OwnerId, DeletedAtUtc, TakenAtLocal) for the timeline months; (ThumbStatus, Type, UploadedAtUtc) for the thumbnail job, so it does not read the whole Assets table each time it wakes up.
 
 ## API and backup flow
 
@@ -216,6 +214,10 @@ Runs once each time the server starts, before it accepts uploads. It repairs wha
 - **(b) Library files without a database row.** A sudden stop between "move into library" and
   "save row" leaves a file that no row points to. For each such file: compute its hash. If the
   owner already has that hash, delete the file (it is a second copy). Otherwise create the missing row.
+
+### Phase 2, first task: Signed URLs
+
+Signed URLs for thumbnails and originals (img tags cannot send a Bearer token): per-asset signature with expiry, for both the web and the phone app.
 
 ### Phase 3 note: when a backup is complete
 
