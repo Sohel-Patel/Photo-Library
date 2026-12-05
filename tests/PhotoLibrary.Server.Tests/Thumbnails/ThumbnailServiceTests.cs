@@ -198,6 +198,73 @@ public sealed class ThumbnailServiceTests
         Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(small)!, "*.tmp"));
     }
 
+    // ----- Thumbnail version (task 2.1a) -----
+
+    [Fact]
+    public async Task NewPhoto_StartsWithThumbVersion0()
+    {
+        await using var server = await StartAsync();
+        var id = await AddAssetAsync(server, TestImages.Jpeg(800, 600));
+
+        Assert.Equal(0, (await GetAssetAsync(server, id)).ThumbVersion);
+    }
+
+    [Fact]
+    public async Task MakingThumbnails_RaisesThumbVersionByOne()
+    {
+        await using var server = await StartAsync();
+        var id = await AddAssetAsync(server, TestImages.Jpeg(800, 600));
+
+        await RunBatchAsync(server);
+
+        Assert.Equal(1, (await GetAssetAsync(server, id)).ThumbVersion);
+    }
+
+    [Fact]
+    public async Task MakingThumbnailsAgain_RaisesThumbVersionAgain()
+    {
+        await using var server = await StartAsync();
+        var id = await AddAssetAsync(server, TestImages.Jpeg(800, 600));
+        await RunBatchAsync(server);
+
+        // Back in the queue, as after "Rebuild all thumbnails" or a deleted thumbs folder.
+        await SetPendingAsync(server, id);
+        await RunBatchAsync(server);
+
+        Assert.Equal(2, (await GetAssetAsync(server, id)).ThumbVersion);
+    }
+
+    [Fact]
+    public async Task FailedThumbnail_DoesNotChangeThumbVersion()
+    {
+        await using var server = await StartAsync();
+        var broken = await AddAssetAsync(server, TestFiles.Jpeg()); // starts like a JPEG, but has no picture
+
+        await RunBatchAsync(server);
+
+        Assert.Equal(0, (await GetAssetAsync(server, broken)).ThumbVersion);
+    }
+
+    [Fact]
+    public async Task ProblemThatMayPass_DoesNotChangeThumbVersion()
+    {
+        await using var server = await StartAsync();
+        var id = await AddAssetAsync(server, TestImages.Jpeg(800, 600));
+        var folder = server.Factory.Services.GetRequiredService<ThumbnailPaths>().GetFolder(id);
+        await File.WriteAllTextAsync(folder, "in the way"); // thumbnails cannot be written
+
+        await RunBatchAsync(server);
+
+        Assert.Equal(0, (await GetAssetAsync(server, id)).ThumbVersion); // nothing new was made
+    }
+
+    private static Task<int> SetPendingAsync(ApiTestServer server, Guid id) =>
+        server.WithDatabaseAsync(async (db, _) =>
+        {
+            (await db.Assets.FindAsync(id))!.ThumbStatus = ThumbStatus.Pending;
+            return await db.SaveChangesAsync();
+        });
+
     private static Task<ThumbnailBatchResult> RunBatchAsync(ApiTestServer server) =>
         server.WithDatabaseAsync((_, services) =>
             services.GetRequiredService<ThumbnailService>().ProcessBatchAsync(CancellationToken.None));

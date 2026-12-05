@@ -85,6 +85,12 @@ public sealed class ThumbnailService(
                 assets[i].Width = size.Width;
                 assets[i].Height = size.Height;
             }
+
+            if (outcomes[i].Status == ThumbStatus.Ready)
+            {
+                // New files: a new version, so the thumbnail links change and browsers fetch the new files.
+                assets[i].ThumbVersion++;
+            }
         }
 
         await db.SaveChangesAsync(cancellationToken);

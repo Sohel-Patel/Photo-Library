@@ -27,6 +27,13 @@ public class Asset
     public string? CameraModel { get; set; }
     public ThumbStatus ThumbStatus { get; set; }
     public string? ThumbError { get; set; }             // why the thumbnails failed; null unless ThumbStatus is Failed
+
+    /// <summary>
+    /// Starts at 0 and goes up by 1 each time the thumbnail job makes this photo's thumbnails.
+    /// It is part of the thumbnail links, so a remade thumbnail gets a new link and the browser
+    /// does not show the old one from its cache.
+    /// </summary>
+    public int ThumbVersion { get; set; }
     public bool IsFavorite { get; set; }
     public Guid? SourceDeviceId { get; set; }
     public DateTime UploadedAtUtc { get; set; }

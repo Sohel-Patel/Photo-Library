@@ -122,6 +122,7 @@ public class Asset
     public string? CameraModel { get; set; }
     public ThumbStatus ThumbStatus { get; set; }        // Pending, Ready, Failed
     public string? ThumbError { get; set; }             // why thumbnails failed (max 500 chars)
+    public int ThumbVersion { get; set; }               // +1 each time thumbnails are made; part of thumbnail links
     public bool IsFavorite { get; set; }
     public Guid? SourceDeviceId { get; set; }
     public DateTime UploadedAtUtc { get; set; }
@@ -155,6 +156,7 @@ public class Asset
 | GET | `/api/v1/assets?month=2026-12&cursor=` | Page of photos for the grid |
 | GET | `/api/v1/assets/{id}/thumbnail?size=small` | Thumbnail (`size=preview` for viewer) |
 | GET | `/api/v1/assets/{id}/original` | Original, with Range support |
+| GET | `/api/v1/files/{id}/{small\|preview\|original}?u=&v=&exp=&sig=` | Signed link, no token (for img and video tags) |
 | DELETE | `/api/v1/assets/{id}` | Move to trash |
 | POST | `/api/v1/assets/{id}/restore` | Restore from trash |
 | GET, POST | `/api/v1/albums` | Albums (Phase 5) |
@@ -235,6 +237,28 @@ then need a lock with uploads).
 ### Phase 2, first task: Signed URLs
 
 Signed URLs for thumbnails and originals (img tags cannot send a Bearer token): per-asset signature with expiry, for both the web and the phone app.
+
+- **Links in the list:** every item of `GET /api/v1/assets` has `urls.small`, `urls.preview` (null unless
+  ThumbStatus is Ready) and `urls.original`. Links are relative (`/api/v1/files/...`); the phone adds its server address.
+- **Signature:** HMAC-SHA256 over `kind|assetId|ownerId|version|exp`. The key is derived (HKDF) from the
+  existing signing key in `data/`; the client never sees it. A link works for one asset and one kind only
+  (a thumbnail link cannot download the original).
+- **Owner check:** the signature is checked first, then the asset must belong to the user in the link (`u`),
+  as for every other file request. Bad or expired signature: 403. Unknown asset, other owner or no file: 404.
+- **Expiry in time blocks:** the browser caches by the full URL, so `exp` is rounded:
+  `exp = (floor(now / L) + 2) × L`. All links of one kind made in the same block are the same, and each works for
+  L to 2L. L = `Auth:ThumbnailUrlHours` (168, 7 days) for small and preview, `Auth:OriginalUrlHours` (6) for originals.
+- **Version:** thumbnail links carry `Asset.ThumbVersion`, so remade thumbnails get new links and the one-year
+  cache never shows an old thumbnail.
+- **Logs:** signatures are never written to the log.
+- The Bearer endpoints `/assets/{id}/thumbnail` and `/original` stay (the phone can use them for downloads).
+
+### Phase 2, admin pages: Rebuild all thumbnails
+
+A "Rebuild all thumbnails" button sets every photo back to Pending, so the thumbnail job makes all
+thumbnails again. Use it after changing the thumbnail settings (`ThumbnailSmallPx`, `ThumbnailPreviewPx`,
+`ThumbnailQuality`). Each remade thumbnail gets a new `ThumbVersion`, so browsers fetch the new files.
+Not part of task 2.1.
 
 ### Phase 3 note: when a backup is complete
 
