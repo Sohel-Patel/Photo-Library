@@ -41,6 +41,11 @@ public sealed class PhotoLibraryOptionsValidator : IValidateOptions<PhotoLibrary
             errors.Add($"MaxHashesPerCheck must be 1 or more, but it is {options.MaxHashesPerCheck}.");
         }
 
+        if (options.AssetPageSize < 1)
+        {
+            errors.Add($"AssetPageSize must be 1 or more, but it is {options.AssetPageSize}.");
+        }
+
         if (options.MaxUploadSizeMb < 1)
         {
             errors.Add($"MaxUploadSizeMb must be 1 or more, but it is {options.MaxUploadSizeMb}.");

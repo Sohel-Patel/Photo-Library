@@ -25,6 +25,9 @@ public sealed class PhotoLibraryOptions
     /// <summary>Most hashes a client may send in one <c>assets/check</c> request.</summary>
     public int MaxHashesPerCheck { get; set; }
 
+    /// <summary>How many photos one page of <c>GET /api/v1/assets</c> has (the grid loads one page at a time).</summary>
+    public int AssetPageSize { get; set; }
+
     /// <summary>The largest file (photo or video) a client may upload, in MB.</summary>
     public int MaxUploadSizeMb { get; set; }
 

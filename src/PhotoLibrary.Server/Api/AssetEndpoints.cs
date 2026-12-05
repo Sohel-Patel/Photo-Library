@@ -13,7 +13,37 @@ internal static class AssetEndpoints
 {
     public static void Map(RouteGroupBuilder assets)
     {
-        assets.MapPost("/check", CheckAsync); // needs a valid access token (the group rule)
+        // All need a valid access token (the group rule).
+        assets.MapGet("", ListAsync);
+        assets.MapPost("/check", CheckAsync);
+    }
+
+    /// <summary>
+    /// 200 with one page of the logged-in user's photos in <paramref name="month"/>, newest first.
+    /// 400 if the month is missing or not like "2026-12", or the cursor is not one the server made.
+    /// </summary>
+    private static async Task<Results<Ok<AssetPageResponse>, ValidationProblem>> ListAsync(
+        string? month,
+        string? cursor,
+        ClaimsPrincipal user,
+        TimelineService timeline,
+        IOptions<PhotoLibraryOptions> options,
+        CancellationToken cancellationToken)
+    {
+        if (!TimelineMonth.TryParse(month, out var timelineMonth))
+        {
+            return Error("month", "Give the month as yyyy-MM, for example ?month=2026-12.");
+        }
+
+        AssetPageCursor? pageCursor = null;
+        if (!string.IsNullOrEmpty(cursor) && !AssetPageCursor.TryParse(cursor, out pageCursor))
+        {
+            return Error("cursor", "This cursor is not valid. Send the nextCursor of the page before, or no cursor for the first page.");
+        }
+
+        var ownerId = Guid.Parse(user.FindFirstValue(AuthClaims.UserId)!);
+        var page = await timeline.GetPageAsync(ownerId, timelineMonth, pageCursor, options.Value.AssetPageSize, cancellationToken);
+        return TypedResults.Ok(page);
     }
 
     /// <summary>
@@ -59,6 +89,9 @@ internal static class AssetEndpoints
         return TypedResults.Ok(new AssetCheckResponse(missing));
     }
 
-    private static ValidationProblem HashesError(string message) =>
-        TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["hashes"] = [message] });
+    private static ValidationProblem HashesError(string message) => Error("hashes", message);
+
+    /// <summary>A 400 answer that says which field is wrong and why.</summary>
+    private static ValidationProblem Error(string field, string message) =>
+        TypedResults.ValidationProblem(new Dictionary<string, string[]> { [field] = [message] });
 }
