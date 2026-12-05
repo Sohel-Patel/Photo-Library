@@ -12,6 +12,14 @@ internal static class AuthEndpoints
         auth.MapPost("/login", LoginAsync).AllowAnonymous();
         auth.MapPost("/refresh", RefreshAsync).AllowAnonymous();
         auth.MapGet("/me", Me); // needs a valid access token (the group rule)
+        auth.MapPost("/logout", LogoutAsync); // needs a valid access token: it says which device logs out
+    }
+
+    /// <summary>204: the device in the access token is logged out (its refresh token no longer works).</summary>
+    private static async Task<NoContent> LogoutAsync(ClaimsPrincipal user, LoginService login, CancellationToken cancellationToken)
+    {
+        await login.LogoutAsync(Guid.Parse(user.FindFirstValue(AuthClaims.DeviceId)!), cancellationToken);
+        return TypedResults.NoContent();
     }
 
     /// <summary>200 with tokens, or 401. Wrong password, unknown user and locked account all look the same.</summary>

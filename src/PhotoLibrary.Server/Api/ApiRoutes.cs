@@ -21,12 +21,13 @@ public static class ApiRoutes
 
     /// <summary>
     /// Maps every endpoint under <c>/api/v1</c>. Safe by default: every endpoint needs a logged-in
-    /// user, unless it says <c>AllowAnonymous()</c> (only setup, login, refresh and the signed file links do).
+    /// user, unless it says <c>AllowAnonymous()</c> (only server info, setup, login, refresh and the signed file links do).
     /// </summary>
     public static WebApplication MapPhotoLibraryApi(this WebApplication app)
     {
         var api = app.MapGroup("/api/v1").RequireAuthorization();
 
+        ServerEndpoints.Map(api.MapGroup("/server"));
         SetupEndpoints.Map(api);
         AuthEndpoints.Map(api.MapGroup("/auth"));
         AssetEndpoints.Map(api.MapGroup("/assets"));

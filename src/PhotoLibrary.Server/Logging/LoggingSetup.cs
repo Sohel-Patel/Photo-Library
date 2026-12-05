@@ -79,12 +79,9 @@ public static class LoggingSetup
         app.Lifetime.ApplicationStarted.Register(() =>
         {
             var options = app.Services.GetRequiredService<IOptions<PhotoLibraryOptions>>().Value;
-            var version = typeof(LoggingSetup).Assembly
-                .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
-
             app.Logger.LogInformation(
                 "PhotoLibrary {Version} started. StorageRoot: {StorageRoot}, Port: {Port}, Environment: {Environment}",
-                version, options.StorageRoot, options.Port, app.Environment.EnvironmentName);
+                AppVersion.Full, options.StorageRoot, options.Port, app.Environment.EnvironmentName);
         });
     }
 }

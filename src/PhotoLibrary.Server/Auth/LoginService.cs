@@ -120,6 +120,17 @@ public sealed class LoginService(
         return tokens;
     }
 
+    /// <summary>
+    /// Logs one device out: its refresh token stops working, so it cannot get new access tokens.
+    /// Its current access token still works until it ends (at most AccessTokenMinutes); it cannot be revoked.
+    /// Other devices of the same user stay logged in.
+    /// </summary>
+    public async Task LogoutAsync(Guid deviceId, CancellationToken cancellationToken)
+    {
+        await RevokeAllTokensOfDeviceAsync(deviceId, time.GetUtcNow().UtcDateTime, cancellationToken);
+        logger.LogInformation("Device {DeviceId} logged out", deviceId);
+    }
+
     private Task RevokeAllTokensOfDeviceAsync(Guid deviceId, DateTime now, CancellationToken cancellationToken) =>
         db.RefreshTokens
             .Where(t => t.DeviceId == deviceId && t.RevokedUtc == null)

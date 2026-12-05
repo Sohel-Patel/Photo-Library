@@ -145,10 +145,11 @@ public class Asset
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| GET | `/api/v1/server/info` | Name, version, free space. Online check |
+| GET | `/api/v1/server/info` | No login. Name, version, setup done? Online check (free space: Phase 3) |
 | POST | `/api/v1/setup` | First run only |
 | POST | `/api/v1/auth/login` | Access + refresh token |
 | POST | `/api/v1/auth/refresh` | New access token |
+| POST | `/api/v1/auth/logout` | Logs this device out (its refresh token stops working) |
 | POST | `/api/v1/devices/pair` | QR pairing code -> device tokens |
 | POST | `/api/v1/assets/check` | Hashes in, missing hashes out |
 | POST, PATCH, HEAD | `/api/v1/uploads` | Resumable upload (tus) |
