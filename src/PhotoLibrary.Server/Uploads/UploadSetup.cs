@@ -41,6 +41,11 @@ public static class UploadSetup
         services.AddScoped<UploadStartChecker>();
         services.AddScoped<UploadIngestService>();
         services.AddSingleton(sp => new ServerStopping(sp.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping));
+
+        // Deletes expired unfinished uploads at start and then regularly. Registered after the storage
+        // set-up, so uploads/tmp already exists when it first runs.
+        services.AddSingleton<UploadCleanup>();
+        services.AddHostedService<UploadCleanupHostedService>();
         return services;
     }
 
@@ -61,17 +66,13 @@ public static class UploadSetup
 
         var config = new DefaultTusConfiguration
         {
-            Store = new TusDiskStore(
-                layout.UploadsTmp,
-                deletePartialFilesOnConcat: true,
-                TusDiskBufferSize.Default,
-                new UploadFileIdProvider(GetUserId(httpContext.User))),
+            Store = UploadStore.Open(layout.UploadsTmp, GetUserId(httpContext.User)),
 
             // tusdotnet answers 413 by itself when a file is bigger than this.
             MaxAllowedUploadSizeInBytesLong = options.MaxUploadSizeMb * 1024L * 1024,
 
             // "Sliding": the timer starts again every time data arrives, so a slow upload of a big
-            // video is not deleted while it is still going. Clean-up of expired uploads: step 5d.
+            // video is not deleted while it is still going. Expired uploads are deleted by UploadCleanup.
             Expiration = new SlidingExpiration(TimeSpan.FromHours(options.UploadExpirationHours)),
 
             // Not allowed: "concatenation" (joining several uploads into one file), which would make

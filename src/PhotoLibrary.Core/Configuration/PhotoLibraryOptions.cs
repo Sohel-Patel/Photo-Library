@@ -33,4 +33,7 @@ public sealed class PhotoLibraryOptions
     /// Long on purpose: a home server is often switched off for days.
     /// </summary>
     public int UploadExpirationHours { get; set; }
+
+    /// <summary>How often, in minutes, the server deletes expired unfinished uploads. It also does this at start.</summary>
+    public int UploadCleanupIntervalMinutes { get; set; }
 }

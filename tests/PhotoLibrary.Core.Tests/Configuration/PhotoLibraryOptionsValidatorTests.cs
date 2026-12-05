@@ -15,6 +15,7 @@ public class PhotoLibraryOptionsValidatorTests
         MaxHashesPerCheck = 500,
         MaxUploadSizeMb = 4096,
         UploadExpirationHours = 168,
+        UploadCleanupIntervalMinutes = 60,
     };
 
     [Fact]
@@ -138,16 +139,28 @@ public class PhotoLibraryOptionsValidatorTests
     }
 
     [Fact]
+    public void UploadCleanupIntervalMinutes_of_zero_fails()
+    {
+        var options = ValidOptions();
+        options.UploadCleanupIntervalMinutes = 0;
+
+        var result = Validator.Validate(null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains("UploadCleanupIntervalMinutes", result.FailureMessage);
+    }
+
+    [Fact]
     public void All_problems_are_reported_together()
     {
         var options = new PhotoLibraryOptions
         {
             StorageRoot = "", Port = 0, MaxStorageGb = 0, MinFreeSpaceGb = -1, MaxHashesPerCheck = 0,
-            MaxUploadSizeMb = 0, UploadExpirationHours = 0,
+            MaxUploadSizeMb = 0, UploadExpirationHours = 0, UploadCleanupIntervalMinutes = 0,
         };
 
         var result = Validator.Validate(null, options);
 
-        Assert.Equal(7, result.Failures!.Count());
+        Assert.Equal(8, result.Failures!.Count());
     }
 }

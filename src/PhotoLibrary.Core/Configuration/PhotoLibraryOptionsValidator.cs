@@ -51,6 +51,11 @@ public sealed class PhotoLibraryOptionsValidator : IValidateOptions<PhotoLibrary
             errors.Add($"UploadExpirationHours must be 1 or more, but it is {options.UploadExpirationHours}.");
         }
 
+        if (options.UploadCleanupIntervalMinutes < 1)
+        {
+            errors.Add($"UploadCleanupIntervalMinutes must be 1 or more, but it is {options.UploadCleanupIntervalMinutes}.");
+        }
+
         return errors.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(errors);
     }
 }
