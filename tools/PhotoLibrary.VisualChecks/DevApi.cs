@@ -1,0 +1,64 @@
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using PhotoLibrary.Contracts.Assets;
+using PhotoLibrary.Contracts.Auth;
+using PhotoLibrary.Contracts.Timeline;
+
+namespace PhotoLibrary.VisualChecks;
+
+/// <summary>A problem the user must fix (login failed, server not running). Shown without a stack trace.</summary>
+public sealed class VisualCheckException(string message) : Exception(message);
+
+/// <summary>Talks to the server's API with an access token, to find things for the checks to open.</summary>
+public sealed class DevApi
+{
+    private readonly HttpClient _http;
+
+    private DevApi(HttpClient http) => _http = http;
+
+    /// <summary>Logs in with the dev login. The error message never contains the user name or password.</summary>
+    public static async Task<DevApi> LoginAsync(HttpClient http, DevCredentials credentials, CancellationToken cancellationToken)
+    {
+        using var response = await http.PostAsJsonAsync(
+            "api/v1/auth/login",
+            new LoginRequest { UserName = credentials.UserName, Password = credentials.Password, DeviceName = "Visual checks" },
+            cancellationToken);
+
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new VisualCheckException(
+                $"Login failed ({(int)response.StatusCode}). Check {DevCredentials.UserVariable} and {DevCredentials.PasswordVariable}.");
+        }
+
+        var tokens = await response.Content.ReadFromJsonAsync<TokenResponse>(cancellationToken)
+            ?? throw new VisualCheckException("The login answer was empty.");
+        http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", tokens.AccessToken);
+        return new DevApi(http);
+    }
+
+    /// <summary>Every month that has photos, newest first.</summary>
+    public async Task<IReadOnlyList<string>> GetMonthsAsync(CancellationToken cancellationToken)
+    {
+        var answer = await _http.GetFromJsonAsync<TimelineBucketsResponse>("api/v1/timeline/buckets", cancellationToken);
+        return answer?.Buckets.Select(bucket => bucket.Month).ToList() ?? [];
+    }
+
+    /// <summary>All photos and videos of one month (every page), newest first.</summary>
+    public async Task<IReadOnlyList<AssetSummary>> GetMonthAsync(string month, CancellationToken cancellationToken)
+    {
+        var all = new List<AssetSummary>();
+        string? cursor = null;
+        do
+        {
+            var url = $"api/v1/assets?month={Uri.EscapeDataString(month)}"
+                + (cursor is null ? "" : $"&cursor={Uri.EscapeDataString(cursor)}");
+            var page = await _http.GetFromJsonAsync<AssetPageResponse>(url, cancellationToken)
+                ?? throw new VisualCheckException($"The asset list for {month} was empty.");
+            all.AddRange(page.Items);
+            cursor = page.NextCursor;
+        }
+        while (cursor is not null);
+
+        return all;
+    }
+}

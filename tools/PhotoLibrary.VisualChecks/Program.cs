@@ -1,0 +1,94 @@
+using Microsoft.Playwright;
+using PhotoLibrary.VisualChecks;
+using PhotoLibrary.VisualChecks.Checks;
+
+// Every check that exists. Add the check of a new task here.
+IVisualCheck[] checks = [new SignedLinksCheck()];
+
+if (args is [] or ["--help"] or ["-h"])
+{
+    Console.WriteLine(VisualCheckOptions.Usage);
+    Console.WriteLine("Checks:");
+    foreach (var check in checks)
+    {
+        Console.WriteLine($"  {check.Name,-8} {check.Description}");
+    }
+
+    return 0;
+}
+
+var pictures = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
+if (!VisualCheckOptions.TryParse(args, checks.Select(check => check.Name).ToList(), pictures, out var options, out var error))
+{
+    Console.Error.WriteLine(error);
+    Console.Error.WriteLine("Run with --help to see all options.");
+    return 2;
+}
+
+if (!DevCredentials.TryRead(DevCredentials.ReadFromEnvironment, out var credentials, out error))
+{
+    Console.Error.WriteLine(error);
+    return 2;
+}
+
+using var stop = new CancellationTokenSource();
+Console.CancelKeyPress += (_, e) =>
+{
+    e.Cancel = true;
+    stop.Cancel();
+};
+
+var selected = checks.Single(check => check.Name == options!.CheckName);
+Directory.CreateDirectory(options!.OutputFolder);
+Console.WriteLine($"Check {selected.Name}: {selected.Description}");
+Console.WriteLine($"Server: {options.Server}  Screenshots: {options.OutputFolder}");
+Console.WriteLine();
+
+using var http = new HttpClient { BaseAddress = options.Server };
+try
+{
+    var api = await DevApi.LoginAsync(http, credentials!, stop.Token);
+
+    using var playwright = await Playwright.CreateAsync();
+    await using var browser = await LaunchChromeAsync(playwright);
+
+    int failures;
+    await using (var run = new CheckRun(browser, options.Server, options.OutputFolder, Console.Out))
+    {
+        await selected.RunAsync(run, api, stop.Token);
+        await run.DisposeAsync(); // deletes the test pages now, so their PASS line is counted below
+        failures = run.Failures;
+    }
+
+    Console.WriteLine();
+    Console.WriteLine(failures == 0 ? "All steps passed." : $"{failures} step(s) failed.");
+    return failures == 0 ? 0 : 1;
+}
+catch (VisualCheckException ex)
+{
+    Console.Error.WriteLine(ex.Message);
+    return 2;
+}
+catch (HttpRequestException ex)
+{
+    Console.Error.WriteLine($"Cannot reach the server at {options.Server}: {ex.Message}. Is it running?");
+    return 2;
+}
+catch (OperationCanceledException) when (stop.IsCancellationRequested)
+{
+    Console.Error.WriteLine("Stopped.");
+    return 2;
+}
+
+// The installed Google Chrome, without a window. Playwright's own Chromium cannot play MP4 (H.264) videos.
+static async Task<IBrowser> LaunchChromeAsync(IPlaywright playwright)
+{
+    try
+    {
+        return await playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions { Channel = "chrome", Headless = true });
+    }
+    catch (PlaywrightException ex)
+    {
+        throw new VisualCheckException($"Cannot start Google Chrome. Is it installed? ({ex.Message.Split('\n')[0]})");
+    }
+}

@@ -10,8 +10,10 @@
   <Folder Name="/tests/">
     <Project Path="tests/PhotoLibrary.Core.Tests/PhotoLibrary.Core.Tests.csproj" />
     <Project Path="tests/PhotoLibrary.Server.Tests/PhotoLibrary.Server.Tests.csproj" />
+    <Project Path="tests/PhotoLibrary.VisualChecks.Tests/PhotoLibrary.VisualChecks.Tests.csproj" />
   </Folder>
   <Folder Name="/tools/">
     <Project Path="tools/PhotoLibrary.UploadTool/PhotoLibrary.UploadTool.csproj" />
+    <Project Path="tools/PhotoLibrary.VisualChecks/PhotoLibrary.VisualChecks.csproj" />
   </Folder>
 </Solution>

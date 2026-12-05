@@ -29,6 +29,7 @@ Phase 2: Web app. Do not build anything from a later phase unless I ask.
 - Build: `dotnet build`
 - Test: `dotnet test`
 - Run the server: `dotnet run --project src/PhotoLibrary.Server`
+- Visual check (server running, login in PL_DEV_USER / PL_DEV_PASSWORD): `dotnet run --project tools/PhotoLibrary.VisualChecks -- --server http://localhost:5080 --check <task>`. Screenshots go to Pictures\PhotoLibrary-visual-checks\<task>. Add each task's check in tools/PhotoLibrary.VisualChecks/Checks
 
 ## Rules (always follow)
 - Never hard-code paths, ports or limits. Read them from config: StorageRoot, Port, MaxStorageGb, MinFreeSpaceGb.

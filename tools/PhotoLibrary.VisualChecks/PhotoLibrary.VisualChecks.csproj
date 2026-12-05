@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Visual checks: opens the running server's pages in headless Chrome (Playwright), checks what it sees,
+    and saves screenshots. Used when the Browser pane and Claude in Chrome are not available.
+    It uses the installed Google Chrome (channel "chrome"), not Playwright's own Chromium:
+    that one cannot play MP4 (H.264) videos. So "playwright install" is not needed.
+  -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Playwright" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\PhotoLibrary.Contracts\PhotoLibrary.Contracts.csproj" />
+  </ItemGroup>
+
+</Project>
