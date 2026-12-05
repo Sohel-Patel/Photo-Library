@@ -279,6 +279,10 @@ namespace PhotoLibrary.Data.Migrations
                     b.Property<DateTime>("TakenAtUtc")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("ThumbError")
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("ThumbStatus")
                         .IsRequired()
                         .HasMaxLength(20)

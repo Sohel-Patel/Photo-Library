@@ -5,6 +5,9 @@ namespace PhotoLibrary.Data.Entities;
 /// <summary>One photo or video in the library. The file itself lives at <see cref="RelativePath"/>.</summary>
 public class Asset
 {
+    /// <summary>The longest <see cref="ThumbError"/> the database keeps. A longer reason is cut.</summary>
+    public const int MaxThumbErrorLength = 500;
+
     public Guid Id { get; set; }
     public Guid OwnerId { get; set; }
     public string Sha256 { get; set; } = "";            // unique per owner: the duplicate check
@@ -23,6 +26,7 @@ public class Asset
     public double? Longitude { get; set; }
     public string? CameraModel { get; set; }
     public ThumbStatus ThumbStatus { get; set; }
+    public string? ThumbError { get; set; }             // why the thumbnails failed; null unless ThumbStatus is Failed
     public bool IsFavorite { get; set; }
     public Guid? SourceDeviceId { get; set; }
     public DateTime UploadedAtUtc { get; set; }

@@ -121,6 +121,7 @@ public class Asset
     public double? Longitude { get; set; }
     public string? CameraModel { get; set; }
     public ThumbStatus ThumbStatus { get; set; }        // Pending, Ready, Failed
+    public string? ThumbError { get; set; }             // why thumbnails failed (max 500 chars)
     public bool IsFavorite { get; set; }
     public Guid? SourceDeviceId { get; set; }
     public DateTime UploadedAtUtc { get; set; }
@@ -157,6 +158,7 @@ public class Asset
 | DELETE | `/api/v1/assets/{id}` | Move to trash |
 | POST | `/api/v1/assets/{id}/restore` | Restore from trash |
 | GET, POST | `/api/v1/albums` | Albums (Phase 5) |
+| GET | `/api/v1/admin/library-report` | Admin only: counts per status, duplicates, DB vs disk, failed list |
 
 **Backup flow:** server/info -> find new photos -> SHA-256 each -> assets/check (batches of 500) -> tus upload of missing files -> server verifies hash, moves file into library, writes DB row, queues thumbnails -> phone calls assets/check again -> phone marks backed up. Backup is one-way.
 

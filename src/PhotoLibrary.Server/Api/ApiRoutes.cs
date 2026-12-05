@@ -1,3 +1,5 @@
+using PhotoLibrary.Contracts.Auth;
+using PhotoLibrary.Server.Admin;
 using PhotoLibrary.Server.Assets;
 using PhotoLibrary.Server.Uploads;
 
@@ -12,6 +14,7 @@ public static class ApiRoutes
         services.AddScoped<AssetCheckService>();
         services.AddScoped<TimelineService>();
         services.AddScoped<AssetFileService>();
+        services.AddScoped<LibraryReportService>();
         return services;
     }
 
@@ -28,6 +31,7 @@ public static class ApiRoutes
         AssetEndpoints.Map(api.MapGroup("/assets"));
         TimelineEndpoints.Map(api.MapGroup("/timeline"));
         UploadSetup.Map(api);
+        AdminEndpoints.Map(api.MapGroup("/admin").RequireAuthorization(policy => policy.RequireRole(Roles.Admin)));
 
         return app;
     }

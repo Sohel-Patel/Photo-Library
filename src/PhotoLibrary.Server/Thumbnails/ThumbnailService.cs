@@ -79,6 +79,7 @@ public sealed class ThumbnailService(
         for (var i = 0; i < assets.Count; i++)
         {
             assets[i].ThumbStatus = outcomes[i].Status;
+            assets[i].ThumbError = ShortReason(outcomes[i].Error);
             if (outcomes[i].Size is { } size)
             {
                 assets[i].Width = size.Width;
@@ -100,8 +101,14 @@ public sealed class ThumbnailService(
         return result;
     }
 
-    /// <summary>The new status of one photo, and its upright size when it worked.</summary>
-    private readonly record struct Outcome(ThumbStatus Status, ThumbnailResult? Size = null);
+    /// <summary>The new status of one photo, its upright size when it worked, and the reason when it failed.</summary>
+    private readonly record struct Outcome(ThumbStatus Status, ThumbnailResult? Size = null, string? Error = null);
+
+    private static Outcome Failed(string reason) => new(ThumbStatus.Failed, Error: reason);
+
+    /// <summary>The reason as the database keeps it: at most MaxThumbErrorLength characters.</summary>
+    private static string? ShortReason(string? reason) =>
+        reason is { Length: > Asset.MaxThumbErrorLength } ? reason[..(Asset.MaxThumbErrorLength - 3)] + "..." : reason;
 
     private Outcome MakeThumbnails(Asset asset, CancellationToken cancellationToken)
     {
@@ -113,7 +120,7 @@ public sealed class ThumbnailService(
         catch (ArgumentException)
         {
             logger.LogError("Asset {AssetId} has a path outside the storage root: '{RelativePath}'", asset.Id, asset.RelativePath);
-            return new Outcome(ThumbStatus.Failed);
+            return Failed("The saved path is outside the storage root.");
         }
 
         try
@@ -130,7 +137,7 @@ public sealed class ThumbnailService(
         {
             // The photo itself is the problem. Trying again will not help.
             logger.LogWarning("No thumbnails for {RelativePath} (asset {AssetId}): {Reason}", asset.RelativePath, asset.Id, ex.Message);
-            return new Outcome(ThumbStatus.Failed);
+            return Failed(ex.Message); // saved in the row, so the library report can show it
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

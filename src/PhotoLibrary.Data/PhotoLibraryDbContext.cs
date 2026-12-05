@@ -28,6 +28,7 @@ public class PhotoLibraryDbContext(DbContextOptions<PhotoLibraryDbContext> optio
             asset.Property(a => a.RelativePath).HasMaxLength(1024);
             asset.Property(a => a.MimeType).HasMaxLength(100);
             asset.Property(a => a.CameraModel).HasMaxLength(200);
+            asset.Property(a => a.ThumbError).HasMaxLength(Asset.MaxThumbErrorLength);
 
             // Enums are saved as text ("Photo", not 0): easy to read, and safe if the enum order changes.
             asset.Property(a => a.Type).HasConversion<string>().HasMaxLength(20);

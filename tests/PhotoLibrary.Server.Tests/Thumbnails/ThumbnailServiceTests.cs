@@ -56,6 +56,19 @@ public sealed class ThumbnailServiceTests
     }
 
     [Fact]
+    public async Task BrokenPhoto_SavesWhyItFailed_GoodPhotoHasNoReason()
+    {
+        await using var server = await StartAsync();
+        var broken = await AddAssetAsync(server, TestFiles.Jpeg());
+        var good = await AddAssetAsync(server, TestImages.Jpeg(800, 600));
+
+        await RunBatchAsync(server);
+
+        Assert.False(string.IsNullOrWhiteSpace((await GetAssetAsync(server, broken)).ThumbError));
+        Assert.Null((await GetAssetAsync(server, good)).ThumbError);
+    }
+
+    [Fact]
     public async Task MissingOriginal_IsFailed()
     {
         await using var server = await StartAsync();
