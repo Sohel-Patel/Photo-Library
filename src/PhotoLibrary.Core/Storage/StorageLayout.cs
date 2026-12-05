@@ -58,6 +58,25 @@ public sealed class StorageLayout
     public string BackupsDb { get; }
     public string Logs { get; }
 
+    /// <summary>
+    /// Turns a path saved in the database (for example "library/suhel/2026/12/IMG.jpg") into a full path.
+    /// Refuses a path that would lead outside the storage root (for example with ".."), so a bad
+    /// database value can never make the server read or write somewhere else on the computer.
+    /// </summary>
+    /// <exception cref="ArgumentException">The path leads outside the storage root.</exception>
+    public string ToFullPath(string relativePath)
+    {
+        var fullPath = Path.GetFullPath(Path.Combine(Root, relativePath));
+        var rootWithSeparator = Path.EndsInDirectorySeparator(Root) ? Root : Root + Path.DirectorySeparatorChar;
+
+        if (!fullPath.StartsWith(rootWithSeparator, StringComparison.Ordinal))
+        {
+            throw new ArgumentException($"The path '{relativePath}' is outside the storage root.", nameof(relativePath));
+        }
+
+        return fullPath;
+    }
+
     /// <summary>Every folder that must exist before the server starts.</summary>
     public IReadOnlyList<string> RequiredFolders => [Library, Thumbs, ThumbsTmp, UploadsTmp, Data, BackupsDb, Logs];
 }

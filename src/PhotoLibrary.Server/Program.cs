@@ -4,6 +4,7 @@ using PhotoLibrary.Server.Configuration;
 using PhotoLibrary.Server.Database;
 using PhotoLibrary.Server.Logging;
 using PhotoLibrary.Server.Storage;
+using PhotoLibrary.Server.Thumbnails;
 using PhotoLibrary.Server.Uploads;
 using Serilog;
 
@@ -19,6 +20,7 @@ try
     builder.Services.AddPhotoLibraryAuth(builder.Configuration); // after storage: the signing key is in the data folder
     builder.Services.AddPhotoLibraryApi();
     builder.Services.AddPhotoLibraryUploads();
+    builder.Services.AddPhotoLibraryThumbnails();
     builder.Services.AddPhotoLibraryLogging();
 
     var app = builder.Build();

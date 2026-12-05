@@ -20,6 +20,8 @@ public class PhotoLibraryOptionsValidatorTests
         ThumbnailPreviewPx = 1920,
         ThumbnailQuality = 80,
         ThumbnailMemoryLimitMb = 512,
+        ThumbnailWorkers = 2,
+        ThumbnailBatchSize = 50,
     };
 
     [Fact]
@@ -206,6 +208,30 @@ public class PhotoLibraryOptionsValidatorTests
     }
 
     [Fact]
+    public void ThumbnailWorkers_of_zero_fails()
+    {
+        var options = ValidOptions();
+        options.ThumbnailWorkers = 0;
+
+        var result = Validator.Validate(null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains("ThumbnailWorkers", result.FailureMessage);
+    }
+
+    [Fact]
+    public void ThumbnailBatchSize_of_zero_fails()
+    {
+        var options = ValidOptions();
+        options.ThumbnailBatchSize = 0;
+
+        var result = Validator.Validate(null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains("ThumbnailBatchSize", result.FailureMessage);
+    }
+
+    [Fact]
     public void All_problems_are_reported_together()
     {
         var options = new PhotoLibraryOptions
@@ -213,10 +239,11 @@ public class PhotoLibraryOptionsValidatorTests
             StorageRoot = "", Port = 0, MaxStorageGb = 0, MinFreeSpaceGb = -1, MaxHashesPerCheck = 0,
             MaxUploadSizeMb = 0, UploadExpirationHours = 0, UploadCleanupIntervalMinutes = 0,
             ThumbnailSmallPx = 0, ThumbnailPreviewPx = -1, ThumbnailQuality = 0, ThumbnailMemoryLimitMb = 0,
+            ThumbnailWorkers = 0, ThumbnailBatchSize = 0,
         };
 
         var result = Validator.Validate(null, options);
 
-        Assert.Equal(12, result.Failures!.Count());
+        Assert.Equal(14, result.Failures!.Count());
     }
 }

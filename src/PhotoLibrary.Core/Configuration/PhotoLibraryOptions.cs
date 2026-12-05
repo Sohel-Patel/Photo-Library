@@ -51,4 +51,10 @@ public sealed class PhotoLibraryOptions
     /// worked on through temporary files in thumbs/tmp: slower, but the computer does not run out of memory.
     /// </summary>
     public int ThumbnailMemoryLimitMb { get; set; }
+
+    /// <summary>How many photos get thumbnails at the same time. Use 1 on a small computer like a Raspberry Pi.</summary>
+    public int ThumbnailWorkers { get; set; }
+
+    /// <summary>How many waiting photos the thumbnail job takes from the database in one go.</summary>
+    public int ThumbnailBatchSize { get; set; }
 }

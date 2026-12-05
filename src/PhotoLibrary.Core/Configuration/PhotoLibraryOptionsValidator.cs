@@ -76,6 +76,16 @@ public sealed class PhotoLibraryOptionsValidator : IValidateOptions<PhotoLibrary
             errors.Add($"ThumbnailMemoryLimitMb must be 1 or more, but it is {options.ThumbnailMemoryLimitMb}.");
         }
 
+        if (options.ThumbnailWorkers < 1)
+        {
+            errors.Add($"ThumbnailWorkers must be 1 or more, but it is {options.ThumbnailWorkers}.");
+        }
+
+        if (options.ThumbnailBatchSize < 1)
+        {
+            errors.Add($"ThumbnailBatchSize must be 1 or more, but it is {options.ThumbnailBatchSize}.");
+        }
+
         return errors.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(errors);
     }
 }

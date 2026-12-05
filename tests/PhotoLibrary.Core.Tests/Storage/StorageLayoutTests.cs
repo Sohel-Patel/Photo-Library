@@ -33,6 +33,36 @@ public class StorageLayoutTests
     }
 
     [Fact]
+    public void SavedPath_BecomesFullPathInsideRoot()
+    {
+        var layout = new StorageLayout(Root);
+
+        var fullPath = layout.ToFullPath("library/suhel/2026/12/IMG_0001.jpg");
+
+        Assert.Equal(Path.Combine(Root, "library", "suhel", "2026", "12", "IMG_0001.jpg"), fullPath);
+    }
+
+    [Theory]
+    [InlineData("../outside.jpg")]
+    [InlineData("library/../../outside.jpg")]
+    [InlineData("")]
+    public void SavedPathLeavingRoot_IsRefused(string relativePath)
+    {
+        var layout = new StorageLayout(Root);
+
+        Assert.Throws<ArgumentException>(() => layout.ToFullPath(relativePath));
+    }
+
+    [Fact]
+    public void AbsoluteSavedPath_IsRefused()
+    {
+        var layout = new StorageLayout(Root);
+        var elsewhere = Path.Combine(Path.GetTempPath(), "SomewhereElse", "secret.txt");
+
+        Assert.Throws<ArgumentException>(() => layout.ToFullPath(elsewhere));
+    }
+
+    [Fact]
     public void Can_be_built_from_options()
     {
         var layout = StorageLayout.FromOptions(new PhotoLibraryOptions { StorageRoot = Root });
