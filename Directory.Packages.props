@@ -4,6 +4,8 @@
     <!-- Core -->
     <PackageVersion Include="Microsoft.Extensions.Options" Version="10.0.15" />
     <PackageVersion Include="MetadataExtractor" Version="2.9.3" />
+    <!-- Q8 = 8 bits per colour: half the memory of Q16, and enough for thumbnails. AnyCPU = one package for Windows, Linux x64 and arm64. -->
+    <PackageVersion Include="Magick.NET-Q8-AnyCPU" Version="15.1.1" />
 
     <!-- Data -->
     <PackageVersion Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.15" />

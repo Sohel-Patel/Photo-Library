@@ -16,6 +16,10 @@ public class PhotoLibraryOptionsValidatorTests
         MaxUploadSizeMb = 4096,
         UploadExpirationHours = 168,
         UploadCleanupIntervalMinutes = 60,
+        ThumbnailSmallPx = 400,
+        ThumbnailPreviewPx = 1920,
+        ThumbnailQuality = 80,
+        ThumbnailMemoryLimitMb = 512,
     };
 
     [Fact]
@@ -151,16 +155,68 @@ public class PhotoLibraryOptionsValidatorTests
     }
 
     [Fact]
+    public void ThumbnailSmallPx_of_zero_fails()
+    {
+        var options = ValidOptions();
+        options.ThumbnailSmallPx = 0;
+
+        var result = Validator.Validate(null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains("ThumbnailSmallPx", result.FailureMessage);
+    }
+
+    [Fact]
+    public void Preview_smaller_than_small_thumbnail_fails()
+    {
+        var options = ValidOptions();
+        options.ThumbnailSmallPx = 400;
+        options.ThumbnailPreviewPx = 300;
+
+        var result = Validator.Validate(null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains("ThumbnailPreviewPx", result.FailureMessage);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(101)]
+    public void ThumbnailQuality_outside_1_to_100_fails(int quality)
+    {
+        var options = ValidOptions();
+        options.ThumbnailQuality = quality;
+
+        var result = Validator.Validate(null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains("ThumbnailQuality", result.FailureMessage);
+    }
+
+    [Fact]
+    public void ThumbnailMemoryLimitMb_of_zero_fails()
+    {
+        var options = ValidOptions();
+        options.ThumbnailMemoryLimitMb = 0;
+
+        var result = Validator.Validate(null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains("ThumbnailMemoryLimitMb", result.FailureMessage);
+    }
+
+    [Fact]
     public void All_problems_are_reported_together()
     {
         var options = new PhotoLibraryOptions
         {
             StorageRoot = "", Port = 0, MaxStorageGb = 0, MinFreeSpaceGb = -1, MaxHashesPerCheck = 0,
             MaxUploadSizeMb = 0, UploadExpirationHours = 0, UploadCleanupIntervalMinutes = 0,
+            ThumbnailSmallPx = 0, ThumbnailPreviewPx = -1, ThumbnailQuality = 0, ThumbnailMemoryLimitMb = 0,
         };
 
         var result = Validator.Validate(null, options);
 
-        Assert.Equal(8, result.Failures!.Count());
+        Assert.Equal(12, result.Failures!.Count());
     }
 }

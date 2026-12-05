@@ -36,4 +36,19 @@ public sealed class PhotoLibraryOptions
 
     /// <summary>How often, in minutes, the server deletes expired unfinished uploads. It also does this at start.</summary>
     public int UploadCleanupIntervalMinutes { get; set; }
+
+    /// <summary>The small thumbnail (for the grid) fits in a square of this many pixels.</summary>
+    public int ThumbnailSmallPx { get; set; }
+
+    /// <summary>The preview (for the full-screen viewer) fits in a square of this many pixels.</summary>
+    public int ThumbnailPreviewPx { get; set; }
+
+    /// <summary>WebP quality of the thumbnails, 1 (small file, ugly) to 100 (big file, best).</summary>
+    public int ThumbnailQuality { get; set; }
+
+    /// <summary>
+    /// Most memory, in MB, the image library may use for pictures. A photo that needs more is
+    /// worked on through temporary files in thumbs/tmp: slower, but the computer does not run out of memory.
+    /// </summary>
+    public int ThumbnailMemoryLimitMb { get; set; }
 }

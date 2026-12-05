@@ -14,6 +14,7 @@ public class StorageLayoutTests
 
         Assert.Equal(Path.Combine(Root, "library"), layout.Library);
         Assert.Equal(Path.Combine(Root, "thumbs"), layout.Thumbs);
+        Assert.Equal(Path.Combine(Root, "thumbs", "tmp"), layout.ThumbsTmp);
         Assert.Equal(Path.Combine(Root, "uploads", "tmp"), layout.UploadsTmp);
         Assert.Equal(Path.Combine(Root, "data"), layout.Data);
         Assert.Equal(Path.Combine(Root, "data", "library.db"), layout.DatabaseFile);
@@ -27,7 +28,7 @@ public class StorageLayoutTests
     {
         var layout = new StorageLayout(Root);
 
-        Assert.Equal(6, layout.RequiredFolders.Count);
+        Assert.Equal(7, layout.RequiredFolders.Count);
         Assert.All(layout.RequiredFolders, folder => Assert.StartsWith(layout.Root, folder));
     }
 

@@ -69,6 +69,8 @@ The phone and the browser never touch files directly. Every read and write goes 
 <StorageRoot>/                  e.g. D:/PhotoLibrary or /srv/photos
 ├── library/<username>/<yyyy>/<MM>/   originals, never changed
 ├── thumbs/                      rebuilt automatically, safe to delete
+│   ├── <ab>/                    <assetId>-small.webp, <assetId>-preview.webp (ab = first 2 characters of the id)
+│   └── tmp/                     image library's temporary files for very big photos
 ├── uploads/tmp/                 resumable uploads in progress
 ├── data/library.db              SQLite database (WAL mode)
 ├── backups/db/                  last 7 kept
@@ -93,6 +95,7 @@ Config file: Windows `%ProgramData%/PhotoLibrary/config.json`, Linux `/etc/photo
 - Uploads stop when a user or server limit is reached, or free space drops below `MinFreeSpaceGb`.
 - The database is copied to `backups/db/` on every start and once a day (SQLite online backup).
 - The gallery reads only thumbnails, never originals.
+- Thumbnails: `-small.webp` fits in `ThumbnailSmallPx` (400) for the grid, `-preview.webp` fits in `ThumbnailPreviewPx` (1920) for the viewer. Made upright (EXIF rotation), sRGB, without metadata. Thumbnail paths are built from the asset id only.
 - One disk is not a backup. Phase 5 adds export to a second drive.
 
 ## Data model

@@ -56,6 +56,26 @@ public sealed class PhotoLibraryOptionsValidator : IValidateOptions<PhotoLibrary
             errors.Add($"UploadCleanupIntervalMinutes must be 1 or more, but it is {options.UploadCleanupIntervalMinutes}.");
         }
 
+        if (options.ThumbnailSmallPx < 1)
+        {
+            errors.Add($"ThumbnailSmallPx must be 1 or more, but it is {options.ThumbnailSmallPx}.");
+        }
+
+        if (options.ThumbnailPreviewPx < options.ThumbnailSmallPx)
+        {
+            errors.Add($"ThumbnailPreviewPx ({options.ThumbnailPreviewPx}) must not be smaller than ThumbnailSmallPx ({options.ThumbnailSmallPx}).");
+        }
+
+        if (options.ThumbnailQuality is < 1 or > 100)
+        {
+            errors.Add($"ThumbnailQuality must be between 1 and 100, but it is {options.ThumbnailQuality}.");
+        }
+
+        if (options.ThumbnailMemoryLimitMb < 1)
+        {
+            errors.Add($"ThumbnailMemoryLimitMb must be 1 or more, but it is {options.ThumbnailMemoryLimitMb}.");
+        }
+
         return errors.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(errors);
     }
 }

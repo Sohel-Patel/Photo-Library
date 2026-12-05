@@ -9,6 +9,8 @@ namespace PhotoLibrary.Core.Storage;
 /// StorageRoot/
 ///   library/        originals, never changed
 ///   thumbs/         rebuilt automatically, safe to delete
+///     ab/           &lt;assetId&gt;-small.webp, &lt;assetId&gt;-preview.webp (ab = first 2 characters of the id)
+///     tmp/          temporary files of the image library while it works on very big photos
 ///   uploads/tmp/    resumable uploads in progress
 ///   data/           library.db (SQLite), jwt-signing.key
 ///   backups/db/     database backups
@@ -27,6 +29,7 @@ public sealed class StorageLayout
         Root = Path.GetFullPath(storageRoot);
         Library = Path.Combine(Root, "library");
         Thumbs = Path.Combine(Root, "thumbs");
+        ThumbsTmp = Path.Combine(Thumbs, "tmp");
         UploadsTmp = Path.Combine(Root, "uploads", "tmp");
         Data = Path.Combine(Root, "data");
         DatabaseFile = Path.Combine(Data, "library.db");
@@ -40,6 +43,12 @@ public sealed class StorageLayout
     public string Root { get; }
     public string Library { get; }
     public string Thumbs { get; }
+
+    /// <summary>
+    /// Where the image library (ImageMagick) puts its temporary files when a photo does not fit in
+    /// its memory limit. Without this it would use the system temp folder, outside the storage root.
+    /// </summary>
+    public string ThumbsTmp { get; }
     public string UploadsTmp { get; }
     public string Data { get; }
     public string DatabaseFile { get; }
@@ -50,5 +59,5 @@ public sealed class StorageLayout
     public string Logs { get; }
 
     /// <summary>Every folder that must exist before the server starts.</summary>
-    public IReadOnlyList<string> RequiredFolders => [Library, Thumbs, UploadsTmp, Data, BackupsDb, Logs];
+    public IReadOnlyList<string> RequiredFolders => [Library, Thumbs, ThumbsTmp, UploadsTmp, Data, BackupsDb, Logs];
 }

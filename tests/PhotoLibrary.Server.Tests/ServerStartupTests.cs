@@ -61,6 +61,10 @@ public sealed class ServerStartupTests : IDisposable
         Assert.Equal(4096, options.MaxUploadSizeMb); // from appsettings.json
         Assert.Equal(168, options.UploadExpirationHours); // from appsettings.json: 7 days
         Assert.Equal(60, options.UploadCleanupIntervalMinutes); // from appsettings.json
+        Assert.Equal(400, options.ThumbnailSmallPx);  // from appsettings.json
+        Assert.Equal(1920, options.ThumbnailPreviewPx); // from appsettings.json
+        Assert.Equal(80, options.ThumbnailQuality);   // from appsettings.json
+        Assert.Equal(512, options.ThumbnailMemoryLimitMb); // from appsettings.json
         Assert.Equal(100, options.MaxStorageGb);   // overridden by the test
     }
 

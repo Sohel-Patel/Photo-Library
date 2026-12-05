@@ -3,8 +3,14 @@
   <!-- Business logic. Rule: no ASP.NET Core or EF Core references in this project. -->
 
   <ItemGroup>
+    <PackageReference Include="Magick.NET-Q8-AnyCPU" />
     <PackageReference Include="MetadataExtractor" />
     <PackageReference Include="Microsoft.Extensions.Options" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Lets the tests look at a few inner steps (for example, how big a huge photo is when we read it). -->
+    <InternalsVisibleTo Include="PhotoLibrary.Core.Tests" />
   </ItemGroup>
 
 </Project>
