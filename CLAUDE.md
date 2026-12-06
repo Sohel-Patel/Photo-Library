@@ -57,3 +57,5 @@ If you change the project structure, update the map.
 - License: not decided
 - Default port: 5080 for now
 - Phase 1 gate passed on 2026-12-05 with 652 files instead of 1,000 (629 photos incl. 43 HEIC all Ready, 23 videos Pending, 0 duplicates, second run uploaded 0). I decided this is enough.
+- Phase 2 gate passed on 2026-12-06 on the full test library (652 items: 629 photos, 23 videos, 32 months; all 629 photo thumbnails Ready, 0 duplicates). Checks 2.2, 2.4, 2.5, 2.6 pass and `dotnet test` passes (954 tests). Release scroll timing 59 frames/s when clean, but 2 of 4 runs had 1-2 single slow frames (117 and 150 ms) while Windows Defender was busy; limits not loosened. My phone test passed (scrolling incl. July 2025, swipe, video playback, trash and restore). Details: "Phase 2 gate result" in `docs/plan.md`.
+- Task 2.7 (video improvements) added to Phase 2 after my phone test: video posters with FFmpeg (moved forward from Phase 5; FFmpeg stays optional) and swipe on videos. "Current phase" stays Phase 2 until 2.7 is done and I confirm.

@@ -41,7 +41,7 @@ The phone and the browser never touch files directly. Every read and write goes 
 | Mobile | .NET MAUI Blazor Hybrid, Android first | Reuses the shared UI, with native access to the photo gallery and background work |
 | Images | Magick.NET | Thumbnails, HEIC/HEIF support, WebP output |
 | Metadata | MetadataExtractor | Date taken, GPS, camera, orientation |
-| Video | FFmpeg via FFMpegCore (optional) | Poster frames and duration. Skipped if FFmpeg is not installed |
+| Video | FFmpeg via FFMpegCore (optional) | Poster frames (task 2.7) and duration. Skipped if FFmpeg is not installed |
 | Large uploads | tusdotnet (tus protocol) | Uploads resume after a Wi-Fi drop or shutdown |
 | Login | ASP.NET Core Identity + JWT access and refresh tokens | Standard password hashing, per-device tokens for phones |
 | Logs | Serilog, rolling files in the storage root | Users can attach a log file to a bug report |
@@ -95,7 +95,7 @@ Config file: Windows `%ProgramData%/PhotoLibrary/config.json`, Linux `/etc/photo
 - Uploads stop when a user or server limit is reached, or free space drops below `MinFreeSpaceGb`.
 - The database is copied to `backups/db/` on every start and once a day (SQLite online backup).
 - The gallery reads only thumbnails, never originals.
-- Thumbnails: `-small.webp` fits in `ThumbnailSmallPx` (400) for the grid, `-preview.webp` fits in `ThumbnailPreviewPx` (1920) for the viewer. Made upright (EXIF rotation), sRGB, without metadata. Thumbnail paths are built from the asset id only.
+- Thumbnails: `-small.webp` fits in `ThumbnailSmallPx` (400) for the grid, `-preview.webp` fits in `ThumbnailPreviewPx` (1920) for the viewer. Made upright (EXIF rotation), sRGB, without metadata. Thumbnail paths are built from the asset id only. A video gets the same two files from one frame of the video (task 2.7, only if FFmpeg is installed).
 - One disk is not a backup. Phase 5 adds export to a second drive.
 
 ## Data model
@@ -221,11 +221,33 @@ Rule: `Core` knows nothing about HTTP or the database provider.
 | --- | --- | --- |
 | 0 Foundations | Git repo, solution, config, storage root, logging | `dotnet build` and `dotnet test` pass on my PC |
 | 1 Server MVP | Setup, login, upload + duplicate check, EXIF, thumbnails, timeline API, startup check (last task) | 1,000 test photos uploaded, no duplicates, all thumbnails ready |
-| 2 Web app | Wizard, login, timeline grid, viewer, download, trash | Whole library scrolls smoothly in a browser |
+| 2 Web app | Wizard, login, timeline grid, viewer, download, trash, video posters and swipe on videos (task 2.7) | Whole library scrolls smoothly in a browser. **Passed 2026-12-06** (see "Phase 2 gate result") |
 | 3 Android app | QR pairing, Backup now, status ("Backup complete" only after assets/check), browse, download | Full phone backs up; shutdown mid-upload resumes |
 | 4 Packaging + v0.1 | Windows installer, Docker, Linux script, README, release | Fresh install on another PC in under 10 minutes |
-| 5 Extras | Albums, favourites, video posters, Wi-Fi auto-backup, export, selection mode (select several items in the timeline and the trash, then act on all of them) | - |
+| 5 Extras | Albums, favourites, Wi-Fi auto-backup, export, selection mode (select several items in the timeline and the trash, then act on all of them) | - |
 | 6 Smart (optional) | Search, face grouping (ONNX) | - |
+
+### Phase 2 gate result
+
+**Passed on 2026-12-06:** "the whole library scrolls smoothly in a browser on the home network".
+
+- **Library used:** all of `C:\TestPhotos` in the dev library: 652 items (629 photos incl. 43 HEIC, 23 videos) in 32 months
+  (2022-01 to 2026-12); the biggest month, July 2025, has about 145 items. 629 photos Ready, 0 Failed, 23 videos Pending
+  (no posters yet: task 2.7), 0 duplicates, 0 rows without a file, 0 files without a row. The upload tool skipped 1 exact
+  copy and 21 items that were already there.
+- **Visual checks on that library** (all passed on the last run): 2.2 web shell; 2.4 photo grid, including the month with
+  several pages (server with `--AssetPageSize 5`); 2.5 viewer over all 652 items, desktop and phone; 2.6 trash on
+  temporary copies (`.devdata` unchanged). `dotnet test`: 954 tests pass.
+- **Release timing** (check 2.4, step 7, limit: at least 55 frames/s and no frame over 100 ms): 59.1 to 59.6 frames/s on every
+  run when it was clean (2 of 4 runs). The other two runs had one or two single slow frames (117 ms and 150 ms) with
+  57 to 60 frames/s. The PC was busy then (Windows Defender scanning the 4.7 GB copy the check makes just before it
+  measures); this is a guess, not proven. The limits were not loosened. If this check fails again on a quiet PC, look at it again.
+- **Phone test on the home network (by the project owner):** scrolling the whole library (July 2025 too), swiping on
+  photos, video playback, move to trash and restore: all worked.
+- **Check changes found by the big library:** a month taller than the screen is loaded only as far as it is near the
+  window (by design). Checks 2.4 and 2.6 expected every cell of such a month at once; they now scroll down through it (2.4)
+  and compare the loaded cells with the start of the server's list (2.6). The app did not change.
+- **Found in the phone test (not blockers):** videos show as grey boxes, and swiping does not work on a video. Both are task 2.7.
 
 ### Phase 1, last task: Startup check
 
@@ -308,6 +330,65 @@ Replaces the "Setup needed" page. Built in task 2.3 (notes in `docs/tasks/2.3-se
 - **Server name:** shown in the top bar and on the login page (the app name stays in the page title).
 - Not in v1 of the wizard: changing or moving the storage folder afterwards, a QR code, changing the port or
   `ListenOnNetwork`. See "Risks" for what happens if the folder changes.
+
+### Phase 2, task 2.7: Video improvements
+
+Found in the phone test of the Phase 2 gate. "Video posters" moves here from Phase 5 (decided 2026-12-06). Two parts, built
+in this order: **2.7a** swipe on videos (small), **2.7b** poster job on the server, **2.7c** posters in the grid, the trash
+page and the viewer, **2.7d** visual check, docs, and a new phone test. One task, one commit each, as in 2.6. Detailed notes
+go to `docs/tasks/2.7-video.md` when 2.7a starts.
+
+**A. Video posters (FFmpeg stays optional)**
+
+- **What:** one frame of the video, made as the same two WebP files as for photos: `<assetId>-small.webp` (grid) and
+  `<assetId>-preview.webp` (poster in the viewer). Same folders, same signed links, same `ThumbVersion` rule. Nothing new in
+  the API: `urls.small` and `urls.preview` of a video are filled when its ThumbStatus is Ready, as for a photo.
+- **FFmpeg is found** in the setting `FfmpegPath` (optional: a folder or the file), otherwise on the PATH. The server looks
+  once at start and writes one log line: "FFmpeg found: <version>" or "FFmpeg not found: video posters are skipped".
+- **Without FFmpeg:** videos stay Pending and keep the grey cell with the play icon, exactly as today. The thumbnail job
+  does not take them (so it still ends and never loops) and nothing is logged as an error. If FFmpeg is installed later,
+  the next start of the server makes the posters of all waiting videos by itself.
+- **A video FFmpeg cannot read** (broken file): ThumbStatus Failed with the reason, grey cell, the job goes on with the next.
+- **Which frame:** at 1 second (the very first frame is often black). A video shorter than 1 second has no frame at 1 second,
+  so its poster comes from the first frame (decided 2026-12-06). The same fallback is used if FFmpeg gives no picture at 1
+  second (for example a video only a little longer than 1 second). The picture must be upright: phone videos carry a
+  rotation flag, so test with a portrait video. Unit tests: a short video asks the frame maker for time 0, a longer one for 1 second.
+- **How:** FFmpeg writes one frame into `thumbs/tmp`, then the existing `ThumbnailGenerator` makes the two WebP sizes (same
+  quality, sRGB, no metadata), then the temporary frame is deleted. FFmpeg gets a time limit (about 30 s) and the
+  cancellation token. It only reads the original; nothing is written inside `library/`. Skipped for videos in the trash.
+- **Grid and Trash page:** a video with a poster is a picture cell like a photo, with a **small play icon on top** (a corner,
+  so it hides little of the picture; the exact place is decided when building, from a screenshot). A video without a poster
+  stays the grey cell with the play icon. The pictures load lazily like those of photos. `AssetCells.KindOf` gets a new kind.
+- **Viewer:** the poster is the `poster` of the `<video>` (small one first, then the preview, as for photos). No poster: as today.
+- **Not in 2.7:** a duration label on the cell, playing videos in the grid, changing which frame is used, "Rebuild all
+  thumbnails" (it will include videos when it is built).
+- **Installing FFmpeg on Windows (for the owner):** open PowerShell and run `winget install Gyan.FFmpeg`, then close it and open a
+  NEW PowerShell (the PATH is read when it starts). `ffmpeg -version` must print a version. Then restart the server. The same
+  download has `ffprobe`. Linux: `sudo apt install ffmpeg`. Docker: the image will install it. If the server runs as a Windows
+  Service later, the service may not see your PATH: set `FfmpegPath` in the config file then.
+- **For Phase 4 (open):** should the Windows installer offer or include FFmpeg? Check its license first. Until then FFmpeg is
+  something the user installs; the README must say how.
+
+**B. Swipe on videos**
+
+- **Today:** `viewer.js` ignores a finger that goes down on the `<video>`, because the browser's controls cover the whole
+  video and dragging the seek bar sideways must not change the photo. The result: you cannot swipe away from a video.
+- **Wanted (like Google Photos):** swipe works on the video picture. Only the control bar at the bottom of the video
+  (play, seek bar, volume) belongs to the video. A finger that goes **down** in the bottom zone of the video is a control; a
+  finger that goes down anywhere else on the video is a swipe (same rule as for photos: at least 50 px sideways and clearly more
+  sideways than up or down). A swipe that starts on the picture and ends over the bar still counts as a swipe. A tap on the picture
+  still plays and pauses (the browser does that).
+- **The bar zone** is one constant in `viewer.js`, about 64 px from the bottom edge of the video (Chrome's bar is roughly
+  48 to 56 px). Browsers differ and the bar hides itself while playing, so the owner must test the number on the real phone.
+- **Unchanged:** keys on a computer (Left and Right on a focused video still jump in the video), the mouse (it does not
+  swipe), the buttons, fullscreen (it has its own controls).
+- **Tests:** the rule is in JavaScript, so visual check 2.5 (phone size, real touch swipes) gets new steps: a swipe on the
+  picture of a video, also while it plays, goes to the next item; a swipe that starts in the bar zone does not change the item;
+  photos still swipe as before. The check for 2.7c shows posters in the grid and in the viewer, and the grey cell when FFmpeg is
+  not found (server started with `FfmpegPath` pointing at nothing). Unit tests (a fake frame maker, no FFmpeg needed): no FFmpeg
+  means videos stay Pending and the job ends; a failing video becomes Failed with a reason; a good one gets both files, Ready and
+  a new version; videos in the trash are skipped; the cell kinds in the grid. One real-FFmpeg test runs only when FFmpeg is installed.
+- **Gate for 2.7:** the owner's phone test: a month full of videos shows pictures with a play icon, and swiping works on a video.
 
 ### Phase 3 note: when a backup is complete
 
