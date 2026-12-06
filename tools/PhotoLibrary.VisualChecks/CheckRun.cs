@@ -58,7 +58,18 @@ public sealed class CheckRun(IBrowser browser, Uri server, string outputFolder, 
         });
         _contexts.Add(context);
 
-        var page = await context.NewPageAsync();
+        return Watch(await context.NewPageAsync());
+    }
+
+    /// <summary>
+    /// A second tab in the SAME browser as <paramref name="page"/>: it shares localStorage and cookies with it,
+    /// like a second tab of the person's browser. Its errors are watched like the first page's.
+    /// </summary>
+    public async Task<IPage> NewTabAsync(IPage page) => Watch(await page.Context.NewPageAsync());
+
+    /// <summary>Starts watching a page for console errors and error answers (judged in <see cref="CheckBrowserErrors"/>).</summary>
+    private IPage Watch(IPage page)
+    {
         page.Console += (_, message) =>
         {
             // "Failed to load resource" repeats an error answer, which is judged below with its address.

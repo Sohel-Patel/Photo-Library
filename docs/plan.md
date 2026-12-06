@@ -174,7 +174,10 @@ public class Asset
 - Every file request checks the owner.
 - Server builds all paths; client file names never choose a folder.
 - Upload size limit; type checked from content.
-- HTTP on the home network; remote access via Tailscale or a reverse proxy with a real certificate.
+- HTTP on the home network; remote access via Tailscale or a reverse proxy with a real certificate. The setting
+  `ListenOnNetwork` (default true) lets phones on the home network open the server; false = this computer only.
+  The startup log says which address to open on the phone. The Windows Firewall must allow the port on Private
+  networks only (see docs/tasks/2.2f-phone-access.md).
 - Signing key generated on first run, never in the repository. No telemetry.
 - Web app: both tokens are kept in the browser's localStorage (shared by all tabs, survives a reload). The app
   refreshes them when 20 % of the access token's life is left (timed with the server's `Date` header), inside a

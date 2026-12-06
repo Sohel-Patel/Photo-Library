@@ -16,6 +16,12 @@ public sealed class PhotoLibraryOptions
     /// <summary>HTTP port the server listens on.</summary>
     public int Port { get; set; }
 
+    /// <summary>
+    /// True: the server listens on the home network, so phones can open it (the setting in appsettings.json).
+    /// False: only this computer can open it (http://localhost:Port).
+    /// </summary>
+    public bool ListenOnNetwork { get; set; }
+
     /// <summary>Total storage limit in GB. Null means no limit.</summary>
     public int? MaxStorageGb { get; set; }
 

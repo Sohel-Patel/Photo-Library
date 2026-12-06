@@ -38,10 +38,21 @@ public static class ConfigurationSetup
             });
         }
 
-        // Kestrel listens on the configured port, on all network interfaces (so phones on the
-        // home network can reach it). Reading the validated options means a bad port is reported clearly.
+        // Kestrel listens on the configured port. ListenOnNetwork true: on all network interfaces (so phones on the
+        // home network can reach it); false: on this computer only. Reading the validated options means a bad port
+        // is reported clearly.
         builder.Services.AddOptions<KestrelServerOptions>()
-            .Configure<IOptions<PhotoLibraryOptions>>((kestrel, options) => kestrel.ListenAnyIP(options.Value.Port));
+            .Configure<IOptions<PhotoLibraryOptions>>((kestrel, options) =>
+            {
+                if (options.Value.ListenOnNetwork)
+                {
+                    kestrel.ListenAnyIP(options.Value.Port);
+                }
+                else
+                {
+                    kestrel.ListenLocalhost(options.Value.Port);
+                }
+            });
 
         return builder;
     }

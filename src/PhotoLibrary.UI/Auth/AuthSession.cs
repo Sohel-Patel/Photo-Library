@@ -26,8 +26,23 @@ public sealed record LoginResult(bool Succeeded, string? ErrorMessage)
 /// If the server refuses the refresh token, the tokens are deleted: the person must log in again.
 /// </summary>
 /// <param name="http">Talks to the server WITHOUT <see cref="AuthorizingHandler"/> (login and refresh need no token).</param>
-public sealed class AuthSession(HttpClient http, ITokenStore store, ICrossTabLock crossTabLock, TimeProvider time) : IDisposable
+/// <param name="random">
+/// A number from 0 up to (not including) 1, used to spread the timers of several tabs (see <see cref="MaxJitterOfLast20Percent"/>).
+/// Default: a real random number. Tests give a fixed number.
+/// </param>
+public sealed class AuthSession(
+    HttpClient http, ITokenStore store, ICrossTabLock crossTabLock, TimeProvider time, Func<double>? random = null) : IDisposable
 {
+    /// <summary>
+    /// The refresh timer waits a random extra part of the last 20 % of the access token's life, at most this much
+    /// (a quarter: 45 s for a 15-minute token). Without navigator.locks (plain http on the home network) two
+    /// tabs would otherwise refresh at the very same moment with the same one-time refresh token, and the
+    /// server would log the browser out. With this spread the first tab refreshes and the other finds the new
+    /// pair in the store. Two tabs that both make a request within a few milliseconds of each other in that
+    /// time can still collide (then the person logs in again): a small risk we accept without a lock.
+    /// </summary>
+    public const double MaxJitterOfLast20Percent = 0.25;
+
     /// <summary>The name of the lock that all tabs share while one of them refreshes.</summary>
     public const string RefreshLockName = "photolibrary-token-refresh";
 
@@ -197,7 +212,14 @@ public sealed class AuthSession(HttpClient http, ITokenStore store, ICrossTabLoc
         var wait = tokens.RefreshAtUtc - time.GetUtcNow();
         if (wait < TimeSpan.Zero)
         {
-            wait = TimeSpan.Zero;
+            wait = TimeSpan.Zero; // overdue: refresh now, no extra waiting
+        }
+        else
+        {
+            // A random part of the last 20 % (never past the end of the access token).
+            var last20Percent = tokens.ExpiresAtUtc - tokens.RefreshAtUtc;
+            var fraction = Math.Clamp((random ?? Random.Shared.NextDouble)(), 0, 1) * MaxJitterOfLast20Percent;
+            wait += last20Percent * fraction;
         }
 
         _timer?.Dispose();

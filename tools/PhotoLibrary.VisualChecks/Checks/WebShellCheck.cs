@@ -29,9 +29,15 @@ public sealed class WebShellCheck : IVisualCheck
 
     public async Task RunAsync(CheckRun run, DevApi? api, CancellationToken cancellationToken)
     {
+        await RunStepsAsync(run);
+        run.CheckBrowserErrors();
+    }
+
+    /// <summary>All steps of this check, without the final console-error judgement (other checks reuse the steps).</summary>
+    internal static async Task RunStepsAsync(CheckRun run)
+    {
         await CheckSizeAsync(run, "desktop", width: 1280, height: 800, isMobile: false, waitForAutoRefresh: true);
         await CheckSizeAsync(run, "phone", width: 390, height: 844, isMobile: true, waitForAutoRefresh: false);
-        run.CheckBrowserErrors();
     }
 
     private static async Task CheckSizeAsync(CheckRun run, string size, int width, int height, bool isMobile, bool waitForAutoRefresh)

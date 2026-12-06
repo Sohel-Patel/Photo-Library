@@ -47,8 +47,12 @@ internal sealed class TestApp : IDisposable
     /// <summary>The HttpClient pages use: with <see cref="AuthorizingHandler"/> in front.</summary>
     public HttpClient Api { get; }
 
-    /// <summary>A second session on the same store and server: like a second browser tab.</summary>
-    public AuthSession NewSession() => new(Server.CreateClient(), Store, new NoCrossTabLock(), Clock);
+    /// <summary>
+    /// A second session on the same store and server: like a second browser tab.
+    /// <paramref name="random"/> is the number that spreads the refresh timers; 0 (no extra waiting) unless a test says otherwise.
+    /// </summary>
+    public AuthSession NewSession(Func<double>? random = null) =>
+        new(Server.CreateClient(), Store, new NoCrossTabLock(), Clock, random ?? (() => 0));
 
     public async Task LoginAsync()
     {

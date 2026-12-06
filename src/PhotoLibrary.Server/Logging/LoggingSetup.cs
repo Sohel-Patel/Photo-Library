@@ -2,6 +2,7 @@ using System.Reflection;
 using Microsoft.Extensions.Options;
 using PhotoLibrary.Core.Configuration;
 using PhotoLibrary.Core.Storage;
+using PhotoLibrary.Server.Networking;
 using Serilog;
 
 namespace PhotoLibrary.Server.Logging;
@@ -73,7 +74,10 @@ public static class LoggingSetup
         }
     }
 
-    /// <summary>Writes one line with the main settings when the server has started.</summary>
+    /// <summary>
+    /// Writes one line with the main settings when the server has started, then where to open it on the phone
+    /// (for example "Open http://192.168.1.20:5080 on your phone").
+    /// </summary>
     public static void LogStartupInfo(this WebApplication app)
     {
         app.Lifetime.ApplicationStarted.Register(() =>
@@ -82,6 +86,14 @@ public static class LoggingSetup
             app.Logger.LogInformation(
                 "PhotoLibrary {Version} started. StorageRoot: {StorageRoot}, Port: {Port}, Environment: {Environment}",
                 AppVersion.Full, options.StorageRoot, options.Port, app.Environment.EnvironmentName);
+
+            // Tests can register their own adapter list; the real server reads the adapters of this computer.
+            var readAdapters = app.Services.GetService<Func<IReadOnlyList<NetworkAdapterInfo>>>()
+                ?? (() => PhoneAddresses.ReadAdapters());
+            foreach (var line in PhoneAddresses.DescribeForLog(readAdapters(), options.Port, options.ListenOnNetwork))
+            {
+                app.Logger.LogInformation("{NetworkInfo}", line);
+            }
         });
     }
 }

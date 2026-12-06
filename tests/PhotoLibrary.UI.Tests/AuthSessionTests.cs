@@ -107,6 +107,39 @@ public sealed class AuthSessionTests : IDisposable
     }
 
     [Fact]
+    public async Task RefreshTimer_WaitsARandomPartOfTheLast20Percent()
+    {
+        using var session = _app.NewSession(random: () => 1.0); // the largest random value
+        await _app.LoginAsync();
+        await session.StartAsync(CancellationToken.None);
+        _app.Session.Dispose(); // only the new session's timer counts
+
+        _app.Clock.Advance(TimeSpan.FromMinutes(12) + TimeSpan.FromSeconds(44)); // 12 min 44 s: the 45 s are not over
+        await Task.Delay(100);
+        Assert.Equal(0, _app.Server.RefreshCalls);
+
+        _app.Clock.Advance(TimeSpan.FromSeconds(1)); // 12 min 45 s = 20 % moment + a quarter of the last 20 %
+        await TestApp.WaitUntilAsync(() => _app.Store.Tokens?.AccessToken == "access-2");
+        Assert.Equal(1, _app.Server.RefreshCalls);
+    }
+
+    [Fact]
+    public async Task TwoTabsWithoutLock_RefreshOnlyOnce()
+    {
+        await _app.LoginAsync(); // tab 1: its timer waits no extra time
+        using var tab2 = _app.NewSession(random: () => 1.0); // tab 2: its timer waits 45 s more
+        await tab2.StartAsync(CancellationToken.None);
+
+        _app.Clock.Advance(TimeSpan.FromMinutes(12)); // tab 1 refreshes
+        await TestApp.WaitUntilAsync(() => _app.Store.Tokens?.AccessToken == "access-2");
+        _app.Clock.Advance(TimeSpan.FromSeconds(45)); // tab 2's timer fires: it finds the new pair in the store
+        await Task.Delay(200);
+
+        Assert.Equal(1, _app.Server.RefreshCalls); // the server saw one refresh, not two
+        Assert.Equal("access-2", await tab2.GetAccessTokenAsync(CancellationToken.None));
+    }
+
+    [Fact]
     public async Task RefreshTimer_KeepsRefreshing_AsLongAsTheAppIsOpen()
     {
         await _app.LoginAsync();
