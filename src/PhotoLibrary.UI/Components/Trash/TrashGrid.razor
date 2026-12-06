@@ -1,0 +1,202 @@
+@using PhotoLibrary.Contracts.Trash
+@using PhotoLibrary.UI.Timeline
+@using PhotoLibrary.UI.Trash
+@implements IDisposable
+@inject TrashClient Client
+
+@* The Trash page: what was moved to the trash, with Restore and Delete forever under each item, and Empty trash.
+   The rules are in TrashState (plain C#, tested); this file only shows them. The two deleting actions ask first. *@
+@if (_state.LoadError is not null)
+{
+    <div class="error-box" role="alert" data-testid="trash-load-error">
+        <p>@_state.LoadError</p>
+        <button type="button" @onclick="LoadAsync">Try again</button>
+    </div>
+}
+else if (!_state.IsLoaded)
+{
+    <p class="status-text" data-testid="trash-loading">Loading the trash...</p>
+}
+else
+{
+    <div class="trash-head">
+        <div>
+            <p class="trash-note" data-testid="trash-note">@TrashTexts.Explanation(_state.TrashDays)</p>
+            <p class="trash-count" data-testid="trash-count">@TrashTexts.ItemCount(_state.TotalCount)</p>
+        </div>
+        <button type="button" class="button-secondary" data-testid="trash-empty" disabled="@(_state.IsEmpty || _state.IsEmptying)"
+                @onclick="AskEmpty">Empty trash</button>
+    </div>
+
+    @if (_state.ActionError is not null)
+    {
+        <div class="error-box" role="alert" data-testid="trash-action-error">@_state.ActionError</div>
+    }
+
+    @if (_state.IsEmpty)
+    {
+        <p class="status-text" data-testid="trash-is-empty">The trash is empty.</p>
+    }
+    else
+    {
+        <div class="trash-grid" data-testid="trash-grid">
+            @foreach (var item in _state.Items)
+            {
+                var busy = _state.IsBusy(item.Asset.Id) || _state.IsEmptying;
+                <div class="trash-item" @key="item.Asset.Id" data-testid="trash-item" data-asset="@item.Asset.Id">
+                    @switch (AssetCells.KindOf(item.Asset))
+                    {
+                        case AssetCellKind.Thumbnail:
+                            <div class="cell" data-testid="trash-cell" aria-label="@AssetCells.LabelFor(item.Asset)" role="img">
+                                <img src="@item.Asset.Urls.Small" alt="" loading="lazy" decoding="async" draggable="false" />
+                            </div>
+                            break;
+                        case AssetCellKind.Video:
+                            <div class="cell cell-video" data-testid="trash-cell-video" aria-label="@AssetCells.LabelFor(item.Asset)" role="img">
+                                <svg class="play-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg>
+                            </div>
+                            break;
+                        default:
+                            <div class="cell cell-empty" data-testid="trash-cell-empty" aria-label="@AssetCells.LabelFor(item.Asset)" role="img"></div>
+                            break;
+                    }
+                    <p class="trash-days" data-testid="trash-days-left">@TrashTexts.DaysLeft(item.DaysLeft)</p>
+                    <div class="trash-actions">
+                        <button type="button" class="button-secondary" data-testid="trash-restore" disabled="@busy"
+                                aria-label="@("Restore " + AssetCells.LabelFor(item.Asset))" @onclick="() => RestoreAsync(item)">Restore</button>
+                        <button type="button" class="button-secondary button-danger-outline" data-testid="trash-delete-forever" disabled="@busy"
+                                aria-label="@("Delete forever " + AssetCells.LabelFor(item.Asset))" @onclick="() => AskDeleteForever(item)">Delete forever</button>
+                    </div>
+                </div>
+            }
+        </div>
+
+        @if (_state.HasMore)
+        {
+            <p class="trash-more">
+                <button type="button" class="button-secondary" data-testid="trash-show-more" disabled="@_state.IsLoading"
+                        @onclick="ShowMoreAsync">@(_state.IsLoading ? "Loading..." : "Show more")</button>
+            </p>
+        }
+    }
+}
+
+@if (_askEmpty)
+{
+    <ConfirmDialog Title="Empty the trash?" Message="@TrashTexts.EmptyQuestion(_state.TotalCount)" ConfirmText="Empty trash"
+                   OnConfirm="ConfirmEmptyAsync" OnCancel="CancelQuestion" />
+}
+else if (_askDelete is not null)
+{
+    <ConfirmDialog Title="Delete forever?" Message="This photo will be deleted from the server. This cannot be undone."
+                   ConfirmText="Delete forever" OnConfirm="ConfirmDeleteForeverAsync" OnCancel="CancelQuestion" />
+}
+
+@code {
+    private readonly CancellationTokenSource _stop = new();
+    private TrashState _state = null!;
+    private TrashItem? _askDelete; // the item the "Delete forever?" question is about
+    private bool _askEmpty;
+    private bool _disposed;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _state = new TrashState(Client);
+        _state.Changed += OnStateChanged;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            await _state.LoadAsync(_stop.Token);
+        }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested)
+        {
+            // The page was closed while the list was loading.
+        }
+    }
+
+    private async Task ShowMoreAsync()
+    {
+        try
+        {
+            await _state.ShowMoreAsync(_stop.Token);
+        }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested)
+        {
+            // The page was closed while the list was loading.
+        }
+    }
+
+    private async Task RestoreAsync(TrashItem item)
+    {
+        try
+        {
+            await _state.RestoreAsync(item.Asset.Id, _stop.Token);
+        }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested)
+        {
+            // The page was closed while the server was working.
+        }
+    }
+
+    private void AskDeleteForever(TrashItem item) => _askDelete = item;
+
+    private void AskEmpty() => _askEmpty = !_state.IsEmpty;
+
+    private void CancelQuestion()
+    {
+        _askDelete = null;
+        _askEmpty = false;
+    }
+
+    private async Task ConfirmDeleteForeverAsync()
+    {
+        var item = _askDelete;
+        CancelQuestion();
+        if (item is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await _state.DeleteForeverAsync(item.Asset.Id, _stop.Token);
+        }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested)
+        {
+            // The page was closed while the server was working.
+        }
+    }
+
+    private async Task ConfirmEmptyAsync()
+    {
+        CancelQuestion();
+        try
+        {
+            await _state.EmptyAsync(_stop.Token);
+        }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested)
+        {
+            // The page was closed while the server was working.
+        }
+    }
+
+    private void OnStateChanged()
+    {
+        if (!_disposed)
+        {
+            _ = InvokeAsync(StateHasChanged);
+        }
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        _state.Changed -= OnStateChanged;
+        _stop.Cancel();
+        _stop.Dispose();
+    }
+}

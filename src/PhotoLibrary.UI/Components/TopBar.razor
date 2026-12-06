@@ -1,5 +1,11 @@
+@using Microsoft.AspNetCore.Components.Routing
+
 <header class="top-bar">
     <span class="app-name" data-testid="server-name">@(string.IsNullOrWhiteSpace(ServerName) ? "PhotoLibrary" : ServerName)</span>
+    <nav class="top-nav" aria-label="Main">
+        <NavLink class="top-link" href="" Match="NavLinkMatch.All" data-testid="nav-photos">Photos</NavLink>
+        <NavLink class="top-link" href="trash" data-testid="nav-trash">Trash</NavLink>
+    </nav>
     <span class="top-bar-user">
         <span class="user-name" data-testid="user-name">@UserName</span>
         <button type="button" class="button-secondary" @onclick="OnLogOut">Log out</button>

@@ -12,13 +12,17 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" /></svg>
         </button>
         <div class="viewer-title" data-testid="viewer-date">@State.DateText</div>
-        <span class="viewer-status" data-testid="viewer-status" role="status">@(State.IsLoading ? "Loading..." : "")</span>
+        <span class="viewer-status" data-testid="viewer-status" role="status">@(State.IsDeleting ? "Moving to trash..." : State.IsLoading ? "Loading..." : "")</span>
         @if (State.DownloadUrl is not null)
         {
             <a class="viewer-button" data-testid="viewer-download" href="@State.DownloadUrl" download="@State.FileName" aria-label="Download original" title="Download original">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20h14v-2H5zM19 9h-4V3H9v6H5l7 7z" /></svg>
             </a>
         }
+        <button type="button" class="viewer-button" data-testid="viewer-delete" aria-label="Move to trash" title="Move to trash (Delete)"
+                disabled="@(State.Current is null || State.IsDeleting)" @onclick="AskDelete">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6zM19 4h-3.5l-1-1h-5l-1 1H5v2h14z" /></svg>
+        </button>
     </div>
 
     @if (State.Current is not null)
@@ -63,6 +67,14 @@
     {
         <div class="viewer-error" role="alert" data-testid="viewer-error">@State.Error</div>
     }
+
+    @* The question before an item goes to the trash. It lies inside the viewer, so the viewer's own keys must stand still
+       while it is open (viewer.js looks for an open dialog). *@
+    @if (_asking)
+    {
+        <ConfirmDialog Title="Move to trash?" Message="You can restore it from the Trash." ConfirmText="Move to trash" Danger="false"
+                       OnConfirm="ConfirmDeleteAsync" OnCancel="CancelDelete" />
+    }
 </div>
 
 @code {
@@ -73,6 +85,7 @@
     private IJSObjectReference? _helper;
     private string _preloaded = "";
     private bool _disposed;
+    private bool _asking; // the "Move to trash?" question is on the screen
 
     /// <summary>The rules and what to show. It must be open.</summary>
     [Parameter, EditorRequired]
@@ -81,6 +94,7 @@
     /// <summary>Called when the person closes the viewer (button or Esc).</summary>
     [Parameter]
     public EventCallback OnClose { get; set; }
+
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -123,7 +137,43 @@
     [JSInvokable]
     public Task OnNext() => _disposed ? Task.CompletedTask : InvokeAsync(NextAsync);
 
+    /// <summary>JS: the Delete key was pressed.</summary>
+    [JSInvokable]
+    public Task OnDeleteRequested() => _disposed ? Task.CompletedTask : InvokeAsync(() =>
+    {
+        AskDelete();
+        StateHasChanged(); // a call from JavaScript does not draw the page again by itself (a button click does)
+    });
+
     private Task CloseAsync() => OnClose.InvokeAsync();
+
+    // The button and the Delete key. Nothing happens while a delete or a page load is running.
+    private void AskDelete()
+    {
+        if (State.Current is not null && !State.IsDeleting && !State.IsLoading)
+        {
+            _asking = true;
+        }
+    }
+
+    private void CancelDelete() => _asking = false;
+
+    private async Task ConfirmDeleteAsync()
+    {
+        _asking = false;
+
+        try
+        {
+            // When the last item is deleted, the viewer closes itself and this component is removed before the call
+            // returns (its token is cancelled by then). The page behind notices that by itself and goes back one step
+            // in the history (TimelineGrid.OnStateChanged), so nothing is needed here.
+            await State.DeleteCurrentAsync(_stop.Token);
+        }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested)
+        {
+            // The viewer was closed while the server was working.
+        }
+    }
 
     private async Task PreviousAsync()
     {

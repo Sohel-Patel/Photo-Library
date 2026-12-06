@@ -1,6 +1,6 @@
 // Helper of the photo viewer (PhotoViewer.razor). It does what only a browser can do, and nothing else:
-//  1. keys: Left / Right = previous / next, Esc = close (Left / Right stay with a video that has the focus: Chrome
-//     uses them to jump 5 seconds);
+//  1. keys: Left / Right = previous / next, Esc = close, Delete = move to trash (Left / Right stay with a video that
+//     has the focus: Chrome uses them to jump 5 seconds). While a question dialog is open, none of the keys work here;
 //  2. swipe left / right on a touch screen = next / previous (not on a video: its seek bar is dragged sideways);
 //  3. keeps the page behind from scrolling, and the keyboard focus inside the viewer;
 //  4. loads the pictures before and after the shown one in the background;
@@ -29,6 +29,11 @@ export function start(dotNet, root) {
         if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) {
             return;
         }
+        // A question ("Move to trash?") is open: its keys are the browser's (Esc = Cancel, Tab stays inside the dialog).
+        // Esc must close only the question, not the viewer.
+        if (document.querySelector('dialog[open]')) {
+            return;
+        }
         const onVideo = event.target instanceof HTMLVideoElement;
         const onControl = onVideo || event.target instanceof HTMLButtonElement || event.target instanceof HTMLAnchorElement;
 
@@ -36,6 +41,10 @@ export function start(dotNet, root) {
             case 'Escape':
                 event.preventDefault();
                 dotNet.invokeMethodAsync('OnCloseRequested');
+                break;
+            case 'Delete':
+                event.preventDefault();
+                dotNet.invokeMethodAsync('OnDeleteRequested');
                 break;
             case 'ArrowLeft':
                 if (!onVideo) {
@@ -88,7 +97,8 @@ export function start(dotNet, root) {
     // Pointer events with touch (and pen). The mouse does not swipe. CSS has touch-action: none on the viewer, so the
     // browser does not scroll or zoom the page while a finger moves.
     const onPointerDown = event => {
-        if (event.pointerType === 'mouse' || !event.isPrimary || event.target instanceof HTMLVideoElement) {
+        // (A finger on the question dialog is not a swipe either.)
+        if (event.pointerType === 'mouse' || !event.isPrimary || event.target instanceof HTMLVideoElement || event.target.closest?.('dialog')) {
             swipe = null;
             return;
         }

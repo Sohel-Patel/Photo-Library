@@ -254,9 +254,35 @@ else if (_state.IsEmpty)
 
     private void OnStateChanged()
     {
-        if (!_disposed)
+        if (_disposed)
         {
-            _ = InvokeAsync(StateHasChanged);
+            return;
+        }
+
+        // The viewer closed by itself while "#viewer" is still in the address: the last item was moved to the trash.
+        // The close button, Esc and Back all clear _historyEntry first, so this is the only way to get here. The
+        // address must still go back one step, or a "#viewer" entry stays behind for the Forward button.
+        if (_historyEntry && !_viewer.IsOpen && !_closing)
+        {
+            _historyEntry = false;
+            _ = GoBackAsync();
+        }
+
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private async Task GoBackAsync()
+    {
+        try
+        {
+            if (_watcher is not null)
+            {
+                await _watcher.InvokeVoidAsync("goBack");
+            }
+        }
+        catch (JSDisconnectedException)
+        {
+            // The browser page is already gone.
         }
     }
 

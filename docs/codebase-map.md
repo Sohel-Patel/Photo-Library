@@ -78,7 +78,7 @@ _Last updated: 2026-12-06 (after Phase 2.5d)_
 - `Server/Api/FileEndpoints.cs` → `Assets/AssetFileService.cs`; links made by `Assets/FileUrlService.cs`
 - `Server/Api/TimelineEndpoints.cs` → `Assets/TimelineService.cs` (+ `Core/Assets/TimelineMonth.cs`)
 
-### Trash (task 2.6, in progress)
+### Trash (task 2.6, in progress: 2.6a-d done, 2.6e visual check + docs left)
 - `Server/Trash/TrashService.cs` — move to trash, restore, trash list (one UPDATE each, no file touched); endpoints `DELETE /assets/{id}`, `POST /assets/{id}/restore` (`Api/AssetEndpoints.cs`), `GET /trash` (`Api/TrashEndpoints.cs`)
 - `Server/Trash/TrashPurger.cs` — the ONLY code that deletes an original: note → safety checks → original → thumbnails → row; `DELETE /trash/{id}`, `POST /trash/empty` (`Api/TrashEndpoints.cs`)
 - `Server/Trash/TrashPurgeHostedService.cs` — first pass in `StartAsync` (before requests), then every `TrashPurgeIntervalMinutes` or when `TrashSignal` rings; `TrashSetup.cs` registers it all (after the startup check in `ServerHost`)
@@ -87,6 +87,8 @@ _Last updated: 2026-12-06 (after Phase 2.5d)_
 - `Asset.PurgeRequestedAtUtc` — the "delete forever has begun" note (see the safety table in `docs/tasks/2.6-trash.md`)
 - `Server/Assets/AssetSummaries.cs` — row → `AssetSummary`, shared by timeline and trash
 - Client (plain C#, tested): `UI/Trash/TrashClient.cs` (move to trash, restore, list, delete forever, empty), `UI/Trash/TrashState.cs` (the Trash page's rules: pages, restore / delete forever / empty, per-item busy, errors); `TimelineState.Remove(id)` takes an item out of the grid (month count, empty month, late pages cannot bring it back); `ViewerState.DeleteCurrentAsync` shows the next / previous item, then removes the deleted one (`DeleteResult.DeletedAndClosed`: the page must go back in the history)
+- Screens (2.6d): `UI/Components/ConfirmDialog.razor` + `wwwroot/js/dialog.js` (one question dialog on the native `<dialog>` + `showModal()`; Cancel has the focus; Esc / click beside it = Cancel; used by the viewer and the Trash page). Viewer: Delete button (`viewer-delete`) and Delete key (`viewer.js` → `PhotoViewer.OnDeleteRequested`) ask "Move to trash?" → `ViewerState.DeleteCurrentAsync`; `viewer.js` ignores all its keys (and swipes on the dialog) while a `dialog[open]` exists. Last item deleted → the viewer closes itself; `TimelineGrid.OnStateChanged` sees "viewer closed while `_historyEntry` is still true" and goes back one step in the history (not the viewer: it is already disposed and its token cancelled by then)
+- Trash page: `Web/Pages/TrashPage.razor` (`/trash`) → `UI/Components/Trash/TrashGrid.razor` (makes its own `TrashState`; Restore, Delete forever (asks), Empty trash (asks with the count), Show more); words with numbers in `UI/Trash/TrashTexts.cs`. Top bar (`UI/Components/TopBar.razor`): "Photos" / "Trash" `NavLink`s (own row under 600 px). Styles: "Question dialog" and "Trash page" in `Web/wwwroot/css/app.css`
 - Tests: `tests/PhotoLibrary.Server.Tests/Trash/`, `tests/PhotoLibrary.Core.Tests/Trash/`, `tests/PhotoLibrary.UI.Tests/Trash/`; the pretend server (`FakeTimeline`) has the trash routes and slow-answer gates
 
 ### Thumbnails (background)
@@ -123,8 +125,9 @@ _Last updated: 2026-12-06 (after Phase 2.5d)_
 
 ### Web app (UI)
 - `Server/WebApp/WebAppSetup.cs` — serves the WASM files; fallback to index.html for non-API paths
-- Pages: `Web/Pages/` (Home = photo grid, Login, SetupPage, NotFound); layouts: `Web/Layout/`
-- Shared components: `UI/Components/` (LoginForm, TopBar — shows the server name); styles: `Web/wwwroot/css/app.css`
+- Pages: `Web/Pages/` (Home = photo grid, TrashPage, Login, SetupPage, NotFound); layouts: `Web/Layout/`
+- Shared components: `UI/Components/` (LoginForm, TopBar — server name + Photos/Trash links, ConfirmDialog); styles: `Web/wwwroot/css/app.css`
+- A method that JavaScript calls (`[JSInvokable]`) does NOT draw the component again by itself (a button click does): call `StateHasChanged()` when it changed something the page shows
 
 ## Conventions
 - New endpoint: `Server/Api/<Area>Endpoints.cs` with a static `Map(group)`, wired in `ApiRoutes.MapPhotoLibraryApi`; service in `Server/<Area>/`, registered in `AddPhotoLibraryApi` or a `<Area>Setup.cs`
