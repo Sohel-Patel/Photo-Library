@@ -1,0 +1,73 @@
+@inject AuthSession Session
+
+@* The login form, shared by the web app and (later) the phone app.
+   Real <label> elements and autocomplete values let browsers and phones save and fill in the password. *@
+<form class="login-form" @onsubmit="SubmitAsync" @onsubmit:preventDefault>
+    <h1>Log in</h1>
+
+    <label for="login-user-name">User name</label>
+    <input id="login-user-name" name="username" type="text" maxlength="50"
+           autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"
+           @bind="_userName" @bind:event="oninput" />
+
+    <label for="login-password">Password</label>
+    <input id="login-password" name="password" type="password" maxlength="128"
+           autocomplete="current-password"
+           @bind="_password" @bind:event="oninput" />
+
+    @if (_error is not null)
+    {
+        <div class="error-box" role="alert">@_error</div>
+    }
+
+    <button type="submit" disabled="@_busy">@(_busy ? "Logging in..." : "Log in")</button>
+</form>
+
+@code {
+    /// <summary>How this device is named in the person's device list, for example "Web: Chrome on Windows".</summary>
+    [Parameter, EditorRequired]
+    public string DeviceName { get; set; } = "";
+
+    /// <summary>Called after a successful login (the tokens are saved by then).</summary>
+    [Parameter]
+    public EventCallback OnLoggedIn { get; set; }
+
+    private string _userName = "";
+    private string _password = "";
+    private string? _error;
+    private bool _busy;
+
+    private async Task SubmitAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_userName) || _password.Length == 0)
+        {
+            _error = "Enter your user name and password.";
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        try
+        {
+            var result = await Session.LoginAsync(_userName.Trim(), _password, DeviceName, CancellationToken.None);
+            if (result.Succeeded)
+            {
+                _password = ""; // do not keep the password in memory longer than needed
+                await OnLoggedIn.InvokeAsync();
+            }
+            else
+            {
+                _error = result.ErrorMessage;
+            }
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

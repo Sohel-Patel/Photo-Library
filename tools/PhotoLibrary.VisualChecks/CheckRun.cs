@@ -7,8 +7,11 @@ namespace PhotoLibrary.VisualChecks;
 /// It also watches every page for console errors and for answers with an error status (400 or more):
 /// those fail the run unless the check said it expects them.
 /// </summary>
-public sealed class CheckRun(IBrowser browser, Uri server, string outputFolder, TextWriter output) : IAsyncDisposable
+public sealed class CheckRun(IBrowser browser, Uri server, string outputFolder, TextWriter output, DevCredentials credentials) : IAsyncDisposable
 {
+    /// <summary>The dev login, for checks that log in through the web page. Never print it or write it to a screenshot.</summary>
+    public DevCredentials Credentials => credentials;
+
     private readonly List<IBrowserContext> _contexts = [];
     private readonly List<string> _tempFolders = [];
     private readonly List<(string PathPart, int Status)> _expectedErrors = [];

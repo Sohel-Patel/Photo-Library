@@ -1,0 +1,45 @@
+@page "/login"
+@layout CenteredLayout
+@inject IJSRuntime JS
+@inject NavigationManager Navigation
+@inject AuthenticationStateProvider AuthState
+
+<PageTitle>Log in - PhotoLibrary</PageTitle>
+
+<p class="brand">PhotoLibrary</p>
+<LoginForm DeviceName="@_deviceName" OnLoggedIn="GoBackAsync" />
+
+@code {
+    private string _deviceName = DeviceNames.Unknown;
+
+    /// <summary>The page the person wanted before they were sent here. Only a path on this server is used.</summary>
+    [SupplyParameterFromQuery(Name = "returnUrl")]
+    public string? ReturnUrlParameter { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Someone who is already logged in has no use for this page.
+        if ((await AuthState.GetAuthenticationStateAsync()).User.Identity?.IsAuthenticated == true)
+        {
+            Navigation.NavigateTo(ReturnUrl.MakeSafe(ReturnUrlParameter), replace: true);
+            return;
+        }
+
+        try
+        {
+            await using var module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/browser-info.js");
+            _deviceName = DeviceNames.FromUserAgent(await module.InvokeAsync<string>("getUserAgent"));
+        }
+        catch (JSException)
+        {
+            // Keep the general name: the login still works.
+        }
+    }
+
+    private async Task GoBackAsync()
+    {
+        // Wait until the pages know who is logged in, or the next page would send the person back here.
+        await AuthState.GetAuthenticationStateAsync();
+        Navigation.NavigateTo(ReturnUrl.MakeSafe(ReturnUrlParameter), replace: true);
+    }
+}

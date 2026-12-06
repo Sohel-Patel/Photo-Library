@@ -1,0 +1,17 @@
+<header class="top-bar">
+    <span class="app-name">PhotoLibrary</span>
+    <span class="top-bar-user">
+        <span class="user-name" data-testid="user-name">@UserName</span>
+        <button type="button" class="button-secondary" @onclick="OnLogOut">Log out</button>
+    </span>
+</header>
+
+@code {
+    /// <summary>The logged-in person's name.</summary>
+    [Parameter]
+    public string? UserName { get; set; }
+
+    /// <summary>Called when the person presses "Log out".</summary>
+    [Parameter]
+    public EventCallback OnLogOut { get; set; }
+}

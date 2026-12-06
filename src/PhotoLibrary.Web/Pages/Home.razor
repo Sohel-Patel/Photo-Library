@@ -1,7 +1,9 @@
 ﻿@page "/"
+@attribute [Authorize]
 
-<PageTitle>Home</PageTitle>
+<PageTitle>PhotoLibrary</PageTitle>
 
-<h1>Hello, world!</h1>
-
-Welcome to your new app.
+<AuthorizeView>
+    <h1>Hello, @context.User.Identity?.Name</h1>
+</AuthorizeView>
+<p>Your photos will appear here.</p>

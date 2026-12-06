@@ -1,0 +1,11 @@
+@inject NavigationManager Navigation
+
+@code {
+    /// <summary>A page that needs a login was opened without one: go to the login page, and come back here afterwards.</summary>
+    protected override void OnInitialized()
+    {
+        var back = ReturnUrl.MakeSafe("/" + Navigation.ToBaseRelativePath(Navigation.Uri));
+        var target = back == ReturnUrl.Home ? "login" : $"login?returnUrl={Uri.EscapeDataString(back)}";
+        Navigation.NavigateTo(target, replace: true);
+    }
+}

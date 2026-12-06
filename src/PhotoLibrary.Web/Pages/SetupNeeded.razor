@@ -1,0 +1,28 @@
+@page "/setup-needed"
+@layout CenteredLayout
+@inject ApiClient Api
+@inject NavigationManager Navigation
+
+<PageTitle>Setup needed - PhotoLibrary</PageTitle>
+
+<p class="brand">PhotoLibrary</p>
+<h1>Setup needed</h1>
+<p>This server has no account yet. The setup page comes in the next version of the app.</p>
+
+@code {
+    protected override async Task OnInitializedAsync()
+    {
+        // Setup was done in the meantime (or this address was opened by hand): there is nothing to wait for.
+        try
+        {
+            if ((await Api.GetServerInfoAsync(CancellationToken.None)).SetupDone)
+            {
+                Navigation.NavigateTo("", replace: true);
+            }
+        }
+        catch (HttpRequestException)
+        {
+            // The start gate shows "Cannot reach the server".
+        }
+    }
+}

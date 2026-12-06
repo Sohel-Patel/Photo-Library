@@ -3,7 +3,7 @@ using PhotoLibrary.VisualChecks;
 using PhotoLibrary.VisualChecks.Checks;
 
 // Every check that exists. Add the check of a new task here.
-IVisualCheck[] checks = [new SignedLinksCheck(), new WebAppLoadsCheck()];
+IVisualCheck[] checks = [new SignedLinksCheck(), new WebAppLoadsCheck(), new WebShellCheck()];
 
 if (args is [] or ["--help"] or ["-h"])
 {
@@ -53,7 +53,7 @@ try
     await using var browser = await LaunchChromeAsync(playwright);
 
     int failures;
-    await using (var run = new CheckRun(browser, options.Server, options.OutputFolder, Console.Out))
+    await using (var run = new CheckRun(browser, options.Server, options.OutputFolder, Console.Out, credentials!))
     {
         await selected.RunAsync(run, api, stop.Token);
         await run.DisposeAsync(); // deletes the test pages now, so their PASS line is counted below
