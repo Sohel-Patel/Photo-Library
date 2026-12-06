@@ -4,17 +4,20 @@ using PhotoLibrary.Core.Configuration;
 using PhotoLibrary.Core.Storage;
 using PhotoLibrary.Core.Uploads;
 using PhotoLibrary.Data;
+using PhotoLibrary.Server.Settings;
 
 namespace PhotoLibrary.Server.Uploads;
 
 /// <summary>
 /// Collects the numbers for <see cref="UploadLimits"/>: what the user and the server already store,
-/// the user's quota and the free disk space.
+/// the user's quota, the server's storage limit and the free disk space.
+/// The server's storage limit is the one in the config file, or else the one chosen in the setup wizard.
 /// </summary>
 public sealed class UploadLimitService(
     PhotoLibraryDbContext db,
     IDiskSpace diskSpace,
     StorageLayout layout,
+    ServerSettingsService serverSettings,
     IOptions<PhotoLibraryOptions> options)
 {
     private const long BytesPerMb = 1024L * 1024;
@@ -39,6 +42,7 @@ public sealed class UploadLimitService(
             .SumAsync(a => a.SizeBytes, cancellationToken);
 
         var serverUsed = await db.Assets.SumAsync(a => a.SizeBytes, cancellationToken);
+        var serverMaxGb = await serverSettings.GetEffectiveMaxStorageGbAsync(cancellationToken);
 
         var input = new UploadLimitInput(
             FileSizeBytes: fileSizeBytes,
@@ -46,7 +50,7 @@ public sealed class UploadLimitService(
             UserUsedBytes: userUsed,
             UserQuotaBytes: quota,
             ServerUsedBytes: serverUsed,
-            ServerMaxBytes: settings.MaxStorageGb * BytesPerGb,
+            ServerMaxBytes: serverMaxGb * BytesPerGb,
             FreeDiskBytes: diskSpace.GetFreeBytes(layout.Root),
             MinFreeDiskBytes: settings.MinFreeSpaceGb * BytesPerGb);
 

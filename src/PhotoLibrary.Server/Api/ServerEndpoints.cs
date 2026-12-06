@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using PhotoLibrary.Contracts.Server;
 using PhotoLibrary.Data.Entities;
+using PhotoLibrary.Server.Settings;
 
 namespace PhotoLibrary.Server.Api;
 
@@ -14,11 +15,16 @@ internal static class ServerEndpoints
         server.MapGet("/info", GetInfoAsync).AllowAnonymous();
     }
 
-    /// <summary>200 with the name, the version and whether setup is done. Nothing private: no user names, no paths.</summary>
-    private static async Task<Ok<ServerInfoResponse>> GetInfoAsync(UserManager<AppUser> users, CancellationToken cancellationToken)
+    /// <summary>
+    /// 200 with the name, the version, the server name the owner chose and whether setup is done.
+    /// Nothing private: no user names, no paths. (In setup mode the answer comes from SetupModeEndpoints.)
+    /// </summary>
+    private static async Task<Ok<ServerInfoResponse>> GetInfoAsync(
+        UserManager<AppUser> users, ServerSettingsService settings, CancellationToken cancellationToken)
     {
         // The same rule as setup: setup is done as soon as any account exists.
         var setupDone = await users.Users.AnyAsync(cancellationToken);
-        return TypedResults.Ok(new ServerInfoResponse(AppVersion.ProductName, AppVersion.Short, setupDone));
+        var serverName = await settings.GetServerNameAsync(cancellationToken);
+        return TypedResults.Ok(new ServerInfoResponse(AppVersion.ProductName, AppVersion.Short, setupDone, ServerName: serverName));
     }
 }

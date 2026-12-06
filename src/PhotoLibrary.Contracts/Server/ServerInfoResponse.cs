@@ -11,4 +11,6 @@ namespace PhotoLibrary.Contracts.Server;
 /// False while the server runs in setup mode (no storage folder chosen yet). The setup wizard waits for
 /// true after it chose the folder, because the server then restarts.
 /// </param>
-public sealed record ServerInfoResponse(string Name, string Version, bool SetupDone, bool StorageReady = true);
+/// <param name="ServerName">The name the owner gave this server in the setup wizard. Null before setup is done.</param>
+public sealed record ServerInfoResponse(
+    string Name, string Version, bool SetupDone, bool StorageReady = true, string? ServerName = null);

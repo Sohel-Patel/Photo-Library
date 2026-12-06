@@ -3,6 +3,8 @@ using PhotoLibrary.Server.Auth;
 using PhotoLibrary.Server.Configuration;
 using PhotoLibrary.Server.Database;
 using PhotoLibrary.Server.Logging;
+using PhotoLibrary.Server.Networking;
+using PhotoLibrary.Server.Settings;
 using PhotoLibrary.Server.Setup;
 using PhotoLibrary.Server.StartupCheck;
 using PhotoLibrary.Server.Storage;
@@ -29,6 +31,7 @@ public static class ServerHost
         builder.AddPhotoLibraryConfiguration(args);
         var mode = ServerMode.From(builder.Configuration);
         builder.Services.AddPhotoLibrarySetupBasics(mode);
+        builder.Services.AddPhotoLibraryNetworking();
 
         // Checks request bodies against their [Required] / [MaxLength] rules before an endpoint runs.
         // Called once only: the source generator behind it fails when it is called in two places.
@@ -42,6 +45,7 @@ public static class ServerHost
         {
             builder.Services.AddPhotoLibraryStorage();
             builder.Services.AddPhotoLibraryDatabase(); // after storage: needs the data folder
+            builder.Services.AddPhotoLibrarySettings(); // after the database: reads the ServerSetting table
             builder.Services.AddPhotoLibraryAuth(builder.Configuration); // after storage: the signing key is in the data folder
             builder.Services.AddPhotoLibraryApi();
             builder.Services.AddPhotoLibraryUploads();

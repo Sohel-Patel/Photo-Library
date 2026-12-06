@@ -70,8 +70,20 @@ internal sealed class ApiTestServer : IAsyncDisposable
 
     public HttpClient Client { get; }
 
-    public Task<HttpResponseMessage> SetupAsync(string userName = AdminName, string password = AdminPassword) =>
-        Client.PostAsJsonAsync("/api/v1/setup", new SetupRequest { UserName = userName, Password = password });
+    /// <param name="serverName">The wizard's server name. Null: not sent (the server uses the computer's name).</param>
+    /// <param name="maxStorageGb">The wizard's storage limit in GB. Null: not sent (no limit).</param>
+    public Task<HttpResponseMessage> SetupAsync(
+        string userName = AdminName,
+        string password = AdminPassword,
+        string? serverName = null,
+        int? maxStorageGb = null) =>
+        Client.PostAsJsonAsync("/api/v1/setup", new SetupRequest
+        {
+            UserName = userName,
+            Password = password,
+            ServerName = serverName,
+            MaxStorageGb = maxStorageGb,
+        });
 
     public Task<HttpResponseMessage> LoginAsync(
         string userName = AdminName, string password = AdminPassword, string deviceName = "Test phone") =>

@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Http.HttpResults;
 using PhotoLibrary.Contracts.Admin;
 using PhotoLibrary.Server.Admin;
+using PhotoLibrary.Server.Networking;
 
 namespace PhotoLibrary.Server.Api;
 
@@ -10,6 +11,9 @@ internal static class AdminEndpoints
     {
         // Only admins (the group rule): this report covers every user's library.
         admin.MapGet("/library-report", LibraryReportAsync);
+
+        // Only admins: the owner sets up the first phone. Also shown at the end of the setup wizard.
+        admin.MapGet("/phone-addresses", (PhoneAddressService addresses) => TypedResults.Ok(addresses.Get()));
     }
 
     /// <summary>200 with counts and problems of the whole library. 401 without a login, 403 for a user who is not an admin.</summary>

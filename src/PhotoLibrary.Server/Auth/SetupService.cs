@@ -1,8 +1,11 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using PhotoLibrary.Contracts.Auth;
+using PhotoLibrary.Core.Configuration;
 using PhotoLibrary.Data;
 using PhotoLibrary.Data.Entities;
+using PhotoLibrary.Server.Settings;
 
 namespace PhotoLibrary.Server.Auth;
 
@@ -24,13 +27,15 @@ public sealed class SetupLock
 }
 
 /// <summary>
-/// First-run setup: creates the first account and makes it an Admin.
-/// Works only while the server has no accounts at all.
+/// First-run setup: creates the first account and makes it an Admin, and saves the server name and the optional
+/// storage limit. Works only while the server has no accounts at all.
 /// </summary>
 public sealed class SetupService(
     UserManager<AppUser> userManager,
     RoleManager<IdentityRole<Guid>> roleManager,
     PhotoLibraryDbContext db,
+    ServerSettingsService serverSettings,
+    IOptions<PhotoLibraryOptions> options,
     SetupLock setupLock,
     ILogger<SetupService> logger)
 {
@@ -42,6 +47,14 @@ public sealed class SetupService(
             if (await userManager.Users.AnyAsync(cancellationToken))
             {
                 return SetupResult.SetupAlreadyDone;
+            }
+
+            // Check the wizard's other choices first: a bad one must save nothing, not even the account.
+            var serverName = ReadServerName(request.ServerName, out var errors);
+            CheckStorageLimit(request.MaxStorageGb, errors);
+            if (errors.Count > 0)
+            {
+                return SetupResult.Invalid(errors);
             }
 
             // A transaction: if any step fails, nothing is saved. Without it, a failed step could
@@ -60,13 +73,66 @@ public sealed class SetupService(
 
             ThrowIfFailed(await userManager.AddToRoleAsync(user, Roles.Admin), "add the first user to the Admin role");
 
+            await serverSettings.SetServerNameAsync(serverName, cancellationToken);
+            await serverSettings.SetMaxStorageGbAsync(request.MaxStorageGb, cancellationToken);
+
             await transaction.CommitAsync(cancellationToken);
-            logger.LogInformation("Setup done. Admin account '{UserName}' created", user.UserName);
+            logger.LogInformation(
+                "Setup done. Admin account '{UserName}' created. Server name: '{ServerName}', storage limit: {StorageLimit}",
+                user.UserName, serverName, request.MaxStorageGb is { } gb ? $"{gb} GB" : "none");
             return SetupResult.Success;
         }
         finally
         {
             setupLock.Semaphore.Release();
+        }
+    }
+
+    /// <summary>
+    /// Not sent (null): the computer's name. Sent: 1 to 50 characters after trimming, and no control characters
+    /// (a line break would break the top bar and the log).
+    /// </summary>
+    private static string ReadServerName(string? requested, out Dictionary<string, string[]> errors)
+    {
+        errors = [];
+        if (requested is null)
+        {
+            var computerName = Environment.MachineName.Trim();
+            if (computerName.Length == 0)
+            {
+                return AppVersion.ProductName;
+            }
+
+            // Linux host names can be longer than a server name may be.
+            return computerName.Length <= SetupRequest.MaxServerNameLength
+                ? computerName
+                : computerName[..SetupRequest.MaxServerNameLength];
+        }
+
+        var name = requested.Trim();
+        if (name.Length == 0 || name.Length > SetupRequest.MaxServerNameLength || name.Any(char.IsControl))
+        {
+            errors["serverName"] = [$"Give the server a name of 1 to {SetupRequest.MaxServerNameLength} characters, without line breaks."];
+        }
+
+        return name;
+    }
+
+    /// <summary>Not sent: no limit. Sent: 1 GB or more, and only when the config file sets no limit of its own.</summary>
+    private void CheckStorageLimit(int? requestedGb, Dictionary<string, string[]> errors)
+    {
+        if (requestedGb is null)
+        {
+            return;
+        }
+
+        if (options.Value.MaxStorageGb is { } fixedGb)
+        {
+            errors["maxStorageGb"] = [$"The storage limit is set in the config file ({fixedGb} GB). It cannot be changed here."];
+        }
+        else if (requestedGb < 1)
+        {
+            errors["maxStorageGb"] = ["The storage limit must be 1 GB or more. Leave it empty for no limit."];
         }
     }
 

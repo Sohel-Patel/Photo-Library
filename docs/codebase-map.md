@@ -1,5 +1,5 @@
 # Codebase Map
-_Last updated: 2026-12-06 (after Phase 2.3b)_
+_Last updated: 2026-12-06 (after Phase 2.3c)_
 
 ## Stack
 - .NET 10 (SDK pinned in `global.json`), C#, nullable on, warnings are errors (`Directory.Build.props`)
@@ -36,11 +36,15 @@ _Last updated: 2026-12-06 (after Phase 2.3b)_
 - `Core/Configuration/ConfigFileWriter.cs` — writes the config file (used by the setup wizard)
 - Defaults: `Server/appsettings.json`; dev StorageRoot `.devdata/` in `appsettings.Development.json`
 
-### Setup wizard (storage step)
-- `Server/Setup/SetupModeSetup.cs` — services + endpoints when no StorageRoot is set (`ServerMode`)
-- `Server/Setup/StorageEndpoints.cs` → `StorageChoiceService.cs` → `Core/Storage/StorageFolderCheck.cs`, `StorageDrives.cs`
-- `Server/Setup/ServerRestart.cs` — flag read by `Program.cs` to restart in normal mode
-- DTOs: `Contracts/Setup/`; web page: `Web/Pages/SetupNeeded.razor`
+### Setup wizard
+- Storage step (setup mode, no StorageRoot yet):
+  - `Server/Setup/SetupModeSetup.cs` — services + endpoints when no StorageRoot is set (`ServerMode`)
+  - `Server/Setup/StorageEndpoints.cs` → `StorageChoiceService.cs` → `Core/Storage/StorageFolderCheck.cs`, `StorageDrives.cs`
+  - `Server/Setup/ServerRestart.cs` — flag read by `Program.cs` to restart in normal mode
+- Admin, server name, storage limit (normal mode): `Server/Api/SetupEndpoints.cs` (`POST /setup`, `GET /setup/state`) → `Server/Auth/SetupService.cs` (checks name + limit, saves all in one transaction)
+- Server name + wizard storage limit live in the `ServerSetting` table: `Server/Settings/ServerSettingsService.cs` (keys in `ServerSettingKeys`; a `MaxStorageGb` in config wins over the wizard's)
+- Last page: `GET /api/v1/admin/phone-addresses` → `Server/Networking/PhoneAddressService.cs`
+- DTOs: `Contracts/Setup/` (storage step), `Contracts/Auth/SetupRequest.cs`, `Contracts/Admin/PhoneAddressesResponse.cs`; web page (placeholder until 2.3d): `Web/Pages/SetupNeeded.razor`
 
 ### Storage
 - `Core/Storage/StorageLayout.cs` — the ONLY place that builds folder paths inside StorageRoot (library, thumbs, uploads/tmp, data, backups, logs)
@@ -61,7 +65,7 @@ _Last updated: 2026-12-06 (after Phase 2.3b)_
 
 ### Uploads (tus)
 - `Server/Uploads/UploadSetup.cs` — tus endpoint `/api/v1/uploads`, owner check, start checks, on-complete hook
-- `UploadStartChecker.cs`, `UploadLimitService.cs` (+ `Core/Uploads/UploadLimits.cs`) — checks before bytes arrive
+- `UploadStartChecker.cs`, `UploadLimitService.cs` (+ `Core/Uploads/UploadLimits.cs`) — checks before bytes arrive; server limit = `ServerSettingsService.GetEffectiveMaxStorageGbAsync`
 - `CompletedUploadSaver.cs` → `UploadIngestService.cs` — hash, EXIF date (`Core/Assets/TakenDateReader.cs`), move into library, DB row
 - `UploadCleanup.cs` — expired uploads; `UploadStore.cs`, `UploadFileId*.cs` — tus file store
 - Dedup before upload: `Api/AssetEndpoints.cs` → `Assets/AssetCheckService.cs` (hashes in `Core/Assets/Sha256Hash.cs`)
@@ -79,10 +83,10 @@ _Last updated: 2026-12-06 (after Phase 2.3b)_
 - `Server/StartupCheck/StartupCheckHostedService.cs` → `LeftoverUploadFinisher.cs`, `MissingRowRepair.cs` (fix state after a crash)
 
 ### Admin, server info, logging, network
-- `Server/Api/AdminEndpoints.cs` → `Admin/LibraryReportService.cs` (admin role only)
-- `Server/Api/ServerEndpoints.cs` — server info (anonymous); `Server/AppVersion.cs`
+- `Server/Api/AdminEndpoints.cs` → `Admin/LibraryReportService.cs`, `Networking/PhoneAddressService.cs` (admin role only)
+- `Server/Api/ServerEndpoints.cs` — server info (anonymous; setup mode has its own in `Setup/StorageEndpoints.cs`); `Server/AppVersion.cs`
 - `Server/Logging/LoggingSetup.cs`, `RequestLogLevel.cs`, `SignatureRedactor.cs` (hides link signatures in logs)
-- `Server/Networking/PhoneAddresses.cs` — LAN addresses printed at start for phone access
+- `Server/Networking/PhoneAddresses.cs` — LAN addresses (start log + `PhoneAddressService`); the adapter list is a DI `Func` that tests replace with a fake network
 
 ### Web app (UI)
 - `Server/WebApp/WebAppSetup.cs` — serves the WASM files; fallback to index.html for non-API paths
@@ -107,7 +111,8 @@ _Last updated: 2026-12-06 (after Phase 2.3b)_
 
 ## Gotchas
 - Two server modes: endpoints/services differ in setup mode; check `ServerHost.cs` before assuming a service exists
-- Registration order in `ServerHost.cs` matters (storage → database → auth → api → uploads → startup check → thumbnails)
+- Registration order in `ServerHost.cs` matters (storage → database → settings → auth → api → uploads → startup check → thumbnails)
+- Test helper `ApiTestServer.SetupAsync(serverName:, maxStorageGb:)` sends the wizard's choices; `Settings/SetupChoicesTests.cs`, `Networking/PhoneAddressEndpointTests.cs`
 - `AddValidation()` must be called only once (source generator)
 - Tests run the real `Program.cs`; `RestartInProcess=false` in tests. Server tests use `TestServerFactory.cs` (env "Testing", temp config file) — never touch the real `%ProgramData%` config (`RealConfigFileGuard.cs`)
 - Auth helpers for tests: `tests/PhotoLibrary.Server.Tests/Auth/ApiTestServer.cs`; tus client: `Uploads/TusTestClient.cs`; setup mode: `Setup/SetupModeServer.cs`
