@@ -19,6 +19,38 @@ public sealed class FrameStatsTests
     }
 
     [Fact]
+    public void SmoothScroll_IsSmooth()
+    {
+        // 60 frames per second, the slowest frame 33 ms.
+        Assert.True(new FrameStats(480, 8, 60, 33, 0).IsSmooth);
+    }
+
+    [Fact]
+    public void SmoothScroll_ExactlyOnTheLimits_IsStillSmooth()
+    {
+        Assert.True(new FrameStats(440, 8, 55, 100, 3).IsSmooth);
+    }
+
+    [Fact]
+    public void TooFewFramesPerSecond_IsNotSmooth()
+    {
+        Assert.False(new FrameStats(430, 8, 54.9, 33, 0).IsSmooth);
+    }
+
+    [Fact]
+    public void OneVerySlowFrame_IsNotSmooth()
+    {
+        // Almost 60 frames per second, but the page stood still for 101 ms once.
+        Assert.False(new FrameStats(480, 8, 59.9, 101, 1).IsSmooth);
+    }
+
+    [Fact]
+    public void NoFramesMeasured_IsNotSmooth()
+    {
+        Assert.False(FrameStats.From([5]).IsSmooth);
+    }
+
+    [Fact]
     public void FrameStats_NoFrames_IsAllZero()
     {
         Assert.Equal(new FrameStats(0, 0, 0, 0, 0), FrameStats.From([5]));

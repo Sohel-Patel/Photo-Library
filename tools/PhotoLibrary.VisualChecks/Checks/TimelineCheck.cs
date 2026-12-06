@@ -129,7 +129,7 @@ public sealed class TimelineCheck : IVisualCheck
     private static void PrintTimings(CheckRun run, IReadOnlyList<BigLibraryStep.Timing> timings)
     {
         run.Note("");
-        run.Note("Scroll timing, big library (the Phase 2 gate is judged on the Release lines):");
+        run.Note("Scroll timing, big library (Debug is only printed; Release is judged, the Phase 2 gate):");
         foreach (var timing in timings)
         {
             run.Note($"[{timing.Label}] steady scroll: {timing.Steady}");
@@ -137,6 +137,14 @@ public sealed class TimelineCheck : IVisualCheck
         }
 
         run.Note("");
+
+        // The gate: only the Release build is judged (Debug Blazor is slower and not what people will run).
+        var limit = $"at least {FrameStats.MinSmoothFramesPerSecond:0} frames/s and no frame over {FrameStats.MaxSmoothFrameMs:0} ms";
+        foreach (var timing in timings.Where(t => t.Label.EndsWith("Release", StringComparison.Ordinal)))
+        {
+            run.Check(timing.Steady.IsSmooth, $"[{timing.Label}] steady scroll is smooth: {timing.Steady.FramesPerSecond:0.0} frames/s, slowest {timing.Steady.SlowestMs:0} ms ({limit})");
+            run.Check(timing.Jumps.IsSmooth, $"[{timing.Label}] fast jumps are smooth: {timing.Jumps.FramesPerSecond:0.0} frames/s, slowest {timing.Jumps.SlowestMs:0} ms ({limit})");
+        }
     }
 
     private static async Task CheckSizeAsync(

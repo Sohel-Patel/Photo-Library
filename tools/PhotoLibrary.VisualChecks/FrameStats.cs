@@ -17,6 +17,18 @@ public sealed record FrameStats(int Frames, double Seconds, double FramesPerSeco
     /// <summary>A frame that takes longer than this (3 frames at 60 per second) counts as slow.</summary>
     public const double SlowFrameMs = 50;
 
+    /// <summary>The Phase 2 gate ("scrolls smoothly"): a Release build must draw at least this many frames per second...</summary>
+    public const double MinSmoothFramesPerSecond = 55;
+
+    /// <summary>...and no frame may take longer than this many milliseconds.</summary>
+    public const double MaxSmoothFrameMs = 100;
+
+    /// <summary>
+    /// True when the scroll was smooth enough for the Phase 2 gate: at least <see cref="MinSmoothFramesPerSecond"/>
+    /// frames per second and no frame slower than <see cref="MaxSmoothFrameMs"/>. A measurement without frames is not smooth.
+    /// </summary>
+    public bool IsSmooth => Frames > 0 && FramesPerSecond >= MinSmoothFramesPerSecond && SlowestMs <= MaxSmoothFrameMs;
+
     /// <summary>The numbers for frames drawn at these times (milliseconds, in order).</summary>
     public static FrameStats From(IReadOnlyList<double> frameTimes)
     {
