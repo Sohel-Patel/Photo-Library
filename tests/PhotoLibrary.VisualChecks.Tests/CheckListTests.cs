@@ -10,7 +10,7 @@ public sealed class CheckListTests
     {
         var withoutLogin = CheckList.All.Where(check => !check.NeedsLogin).Select(check => check.Name);
 
-        Assert.Equal(["2.3d"], withoutLogin);
+        Assert.Equal(["2.3"], withoutLogin);
     }
 
     [Fact]
@@ -24,6 +24,6 @@ public sealed class CheckListTests
     [Fact]
     public void ChecksThatLogIn_AreTheDefault()
     {
-        Assert.All(CheckList.All.Where(check => check.Name != "2.3d"), check => Assert.True(check.NeedsLogin));
+        Assert.All(CheckList.All.Where(check => check.Name != "2.3"), check => Assert.True(check.NeedsLogin));
     }
 }

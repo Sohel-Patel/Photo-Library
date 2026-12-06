@@ -1,22 +1,33 @@
+using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.Playwright;
+using PhotoLibrary.Contracts.Auth;
+using PhotoLibrary.Contracts.Server;
+using PhotoLibrary.Contracts.Setup;
 
 namespace PhotoLibrary.VisualChecks.Checks;
 
 /// <summary>
-/// Task 2.3d (quick check): the setup wizard on a temporary EMPTY server, at desktop and phone size.
+/// Task 2.3: the setup wizard, from an EMPTY server to the home page, at desktop and phone size.
 /// For each size a new server is started on an empty temp folder (see <see cref="TempServer"/>; run
-/// <c>dotnet build</c> first). Every step must show, Back and Next must work, and each error message must sit
-/// directly under its own field. No login is needed: there is no account yet.
-/// The full check (restart of the server, the API after setup) is the next task (2.3e).
+/// <c>dotnet build</c> first, and keep the port of <c>--server</c> free). It never touches the real config file.
+/// <list type="bullet">
+/// <item>every step shows, Back and Next work, and each error message sits directly under its own field;</item>
+/// <item>the server restarts after the storage folder is chosen, and the wizard goes on by itself;</item>
+/// <item>after setup: reload, /setup, and the API (a second setup is refused);</item>
+/// <item>desktop only: the server PROCESS is stopped and started again, and the login page shows the server name.</item>
+/// </list>
+/// No login is needed: there is no account yet.
 /// </summary>
-public sealed class SetupWizardQuickCheck : IVisualCheck
+public sealed class SetupWizardCheck : IVisualCheck
 {
     private const string Password = "correct horse battery";
 
-    public string Name => "2.3d";
+    public string Name => "2.3";
 
-    public string Description => "Setup wizard on a temporary empty server: every step shows, Back and Next work, messages sit under their field";
+    public string Description => "Setup wizard on a temporary empty server: all steps, messages, restart, API after setup (starts its own server)";
 
     public bool NeedsLogin => false;
 
@@ -39,7 +50,20 @@ public sealed class SetupWizardQuickCheck : IVisualCheck
             await page.EvaluateAsync<bool>("() => document.documentElement.scrollWidth <= window.innerWidth");
 
         // ---------- Step 1: the storage folder ----------
-        var ok = await StepAsync(run, $"[{size}] / goes to the wizard: step 1 of 5, \"Where should your photos be kept?\"", async () =>
+        var ok = await StepAsync(run, $"[{size}] /login goes to the wizard too (nobody can log in before setup)", async () =>
+        {
+            await page.GotoAsync(run.Url("/login"));
+            await page.WaitForURLAsync("**/setup", new PageWaitForURLOptions { Timeout = 60_000 }); // the first load of the app is slow
+            await WaitForStepAsync(page, 1, 60_000);
+            return true;
+        });
+        if (!ok)
+        {
+            await ShotAsync("fail");
+            return;
+        }
+
+        ok = await StepAsync(run, $"[{size}] / goes to the wizard: step 1 of 5, \"Where should your photos be kept?\"", async () =>
         {
             await page.GotoAsync(run.Url("/"));
             await page.WaitForURLAsync("**/setup", new PageWaitForURLOptions { Timeout = 60_000 }); // the first load of the app is slow
@@ -158,6 +182,17 @@ public sealed class SetupWizardQuickCheck : IVisualCheck
             return await StepTextAsync(page) == "Step 2 of 5";
         });
 
+        await page.GetByLabel("Password", new PageGetByLabelOptions { Exact = true }).FillAsync("short");
+        await page.GetByLabel("Password again").FillAsync("short");
+        await Button(page, "Next").ClickAsync();
+        await StepAsync(run, $"[{size}] a password that is too short: the message sits under the password box and names the minimum", async () =>
+        {
+            var error = page.Locator("#setup-password ~ [data-testid=error-password]");
+            await error.WaitForAsync();
+            return (await error.InnerTextAsync()).Contains("at least 8");
+        });
+        await page.GetByLabel("Password", new PageGetByLabelOptions { Exact = true }).FillAsync(Password);
+
         await page.GetByLabel("Password again").FillAsync(Password);
         await Button(page, "Next").ClickAsync();
         ok = await StepAsync(run, $"[{size}] good admin details: step 3 of 5, \"How much space may it use?\"", async () =>
@@ -267,6 +302,77 @@ public sealed class SetupWizardQuickCheck : IVisualCheck
             return (await page.Locator("[data-testid=server-name]").InnerTextAsync()).Trim() == "Check server";
         });
         await ShotAsync("home");
+
+        // ---------- After setup ----------
+        await page.ReloadAsync();
+        await StepAsync(run, $"[{size}] reload: still logged in, the home page greets the admin", async () =>
+        {
+            await page.GetByRole(AriaRole.Heading, new PageGetByRoleOptions { Name = "Hello, admin" }).WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
+            return true;
+        });
+
+        // The wizard asks setup/state, gets 409 ("setup is done") and goes to the home page: that answer is expected.
+        run.ExpectErrorAnswer("/api/v1/setup/state", 409);
+        await page.GotoAsync(run.Url("/setup"));
+        await StepAsync(run, $"[{size}] /setup after setup goes to the home page", async () =>
+        {
+            await page.WaitForURLAsync(run.Url("/"), new PageWaitForURLOptions { Timeout = 30_000 });
+            await page.GetByRole(AriaRole.Heading, new PageGetByRoleOptions { Name = "Hello, admin" }).WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
+            return true;
+        });
+
+        await CheckApiAfterSetupAsync(run, server, size, cancellationToken);
+
+        // ---------- The server process is stopped and started again (desktop only: it takes a while) ----------
+        if (isMobile)
+        {
+            run.Skip($"[{size}] restart of the server process (checked at desktop size only)");
+            return;
+        }
+
+        await server.RestartAsync(cancellationToken);
+        var fresh = await run.NewPageAsync(width, height, isMobile); // a new browser: nobody is logged in
+        ok = await StepAsync(run, $"[{size}] after a restart of the server process: / goes to the login page, which shows the server name", async () =>
+        {
+            await fresh.GotoAsync(run.Url("/"));
+            await fresh.WaitForURLAsync(new Regex("/login"), new PageWaitForURLOptions { Timeout = 60_000 });
+            await fresh.Locator("[data-testid=server-name]").WaitForAsync();
+            // TextContent, not InnerText: the login page draws the name in capital letters (CSS), but the text is "Check server".
+            return (await fresh.Locator("[data-testid=server-name]").TextContentAsync())?.Trim() == "Check server";
+        });
+        if (!ok)
+        {
+            await run.ScreenshotAsync(fresh, $"{++step}-fail-{size}.png");
+            return;
+        }
+
+        await run.ScreenshotAsync(fresh, $"{++step}-login-{size}.png");
+        await fresh.GetByLabel("User name", new PageGetByLabelOptions { Exact = true }).FillAsync("admin");
+        await fresh.GetByLabel("Password", new PageGetByLabelOptions { Exact = true }).FillAsync(Password);
+        await Button(fresh, "Log in").ClickAsync();
+        await StepAsync(run, $"[{size}] logging in with the account from the wizard works", async () =>
+        {
+            await fresh.GetByRole(AriaRole.Heading, new PageGetByRoleOptions { Name = "Hello, admin" }).WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
+            return true;
+        });
+    }
+
+    /// <summary>The API after setup: it knows the server name, and refuses a second setup and a second storage choice.</summary>
+    private static async Task CheckApiAfterSetupAsync(CheckRun run, TempServer server, string size, CancellationToken cancellationToken)
+    {
+        using var http = new HttpClient { BaseAddress = server.Address };
+
+        var info = await http.GetFromJsonAsync<ServerInfoResponse>("api/v1/server/info", cancellationToken);
+        run.Check(info is { SetupDone: true, StorageReady: true, ServerName: "Check server" },
+            $"[{size}] server/info: setup done, storage ready, server name \"Check server\"");
+
+        using var secondSetup = await http.PostAsJsonAsync(
+            "api/v1/setup", new SetupRequest { UserName = "intruder", Password = "another long password" }, cancellationToken);
+        run.Check(secondSetup.StatusCode == HttpStatusCode.Conflict, $"[{size}] a second setup is refused (409)");
+
+        using var secondStorage = await http.PostAsJsonAsync(
+            "api/v1/setup/storage", new ChooseStorageRequest { Path = server.StorageFolder }, cancellationToken);
+        run.Check(secondStorage.StatusCode == HttpStatusCode.Conflict, $"[{size}] choosing the storage folder again is refused (409)");
     }
 
     // ----- Small helpers -----

@@ -1,5 +1,5 @@
 # Codebase Map
-_Last updated: 2026-12-06 (after Phase 2.3d)_
+_Last updated: 2026-12-06 (after Phase 2.3e)_
 
 ## Stack
 - .NET 10 (SDK pinned in `global.json`), C#, nullable on, warnings are errors (`Directory.Build.props`)
@@ -17,7 +17,7 @@ _Last updated: 2026-12-06 (after Phase 2.3d)_
 - `src/PhotoLibrary.Web` — Blazor WASM app: pages, layouts, browser-only services
 - `tests/` — Core.Tests, Server.Tests (WebApplicationFactory), UI.Tests, VisualChecks.Tests
 - `tools/PhotoLibrary.UploadTool` — CLI that uploads a folder over tus (used for the Phase 1 gate)
-- `tools/PhotoLibrary.VisualChecks` — Playwright screenshot checks, one class per task in `Checks/`; `TempServer.cs` starts a real server on an empty temp folder for wizard checks
+- `tools/PhotoLibrary.VisualChecks` — Playwright screenshot checks, one class per task in `Checks/`; `TempServer.cs` starts (and can restart) a real server on an empty temp folder with its own config file, for wizard checks
 - `docs/plan.md` — full plan; `docs/tasks/` — detailed notes for bigger tasks (2.2f, 2.3)
 
 ## Entry points
@@ -47,7 +47,7 @@ _Last updated: 2026-12-06 (after Phase 2.3d)_
 - DTOs: `Contracts/Setup/` (storage step), `Contracts/Auth/SetupRequest.cs`, `Contracts/Admin/PhoneAddressesResponse.cs`
 - Web, rules in plain C# (testable): `UI/Setup/SetupWizard.cs` (5 steps, validation, restart wait, login at the end) ← `SetupClient.cs` (API calls, results as `ApiOutcome`); `UI/Auth/ServerInfoState.cs` (last server/info, shared with `StartGate`)
 - Web, screens: `Web/Pages/SetupPage.razor` (`/setup`, shows the wizard state) + `Web/Pages/Setup/` (`StorageStep`, `AdminStep`, `LimitStep`, `NameStep`, `DoneStep`, `FolderReport`, `FieldError`); layout `Web/Layout/WideCenteredLayout.razor`
-- Visual check `2.3d` (`Checks/SetupWizardQuickCheck.cs`): whole wizard at desktop + phone size on a `TempServer` (run `dotnet build` first)
+- Visual check `2.3` (`Checks/SetupWizardCheck.cs`, no login): whole wizard at desktop + phone size, each on a fresh `TempServer`; also the API after setup and (desktop) a real restart of the server process. Run `dotnet build` first; it needs the port of `--server` free
 
 ### Storage
 - `Core/Storage/StorageLayout.cs` — the ONLY place that builds folder paths inside StorageRoot (library, thumbs, uploads/tmp, data, backups, logs)
@@ -103,7 +103,7 @@ _Last updated: 2026-12-06 (after Phase 2.3d)_
 - New entity: `Data/Entities/` + DbSet in `PhotoLibraryDbContext`; then a migration (see Commands)
 - Shared Razor component: `UI/Components/`; page: `Web/Pages/`
 - Tests mirror the source folder: `tests/PhotoLibrary.<Project>.Tests/<Area>/<Thing>Tests.cs`
-- Visual check per task: `tools/PhotoLibrary.VisualChecks/Checks/<Name>Check.cs` (implements `IVisualCheck`, listed in `CheckList.cs`)
+- Visual check per task (wizard checks that need an empty server use `TempServer`): `tools/PhotoLibrary.VisualChecks/Checks/<Name>Check.cs` (implements `IVisualCheck`, listed in `CheckList.cs`)
 - Task notes for multi-step work: `docs/tasks/<phase.task>-<name>.md`
 
 ## Commands

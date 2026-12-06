@@ -57,7 +57,7 @@ The phone and the browser never touch files directly. Every read and write goes 
 | Any OS with Docker | Docker image + docker-compose.yml | Container, restart unless stopped | Storage root mounted as a volume |
 | macOS | Self-contained binary (later) | launchd | Low priority |
 
-**First-run setup wizard:** create admin, pick storage folder, optional storage limit, name the server, show QR code for the first phone.
+**First-run setup wizard** (built in Phase 2, task 2.3; details in "Phase 2, setup wizard" below): pick the storage folder (free space shown; warnings for the system drive, network drives and USB drives), create the admin account, optional storage limit, name the server, then show the address to open on the phone. The QR code comes with phone pairing in Phase 3.
 
 **Connecting a phone:** scan the QR code (server address + one-time pairing code) or type the address. Later: mDNS discovery.
 
@@ -77,7 +77,7 @@ The phone and the browser never touch files directly. Every read and write goes 
 └── logs/
 ```
 
-Config file: Windows `%ProgramData%/PhotoLibrary/config.json`, Linux `/etc/photolibrary/config.json`, Docker env vars.
+Config file: Windows `%ProgramData%/PhotoLibrary/config.json`, Linux `/etc/photolibrary/config.json`, Docker env vars. Another file can be given with the setting `ConfigFile` (`--ConfigFile <path>`) or the variable `PHOTOLIBRARY_CONFIG_FILE`; tests and visual checks always do this, so they never touch the real file. The setup wizard writes `StorageRoot` into this file (the only time the app writes its own config); every other key in the file is kept.
 
 ```json
 {
@@ -137,7 +137,7 @@ public class Asset
 | RefreshToken | TokenHash, DeviceId, ExpiresUtc, RevokedUtc | Phone sessions; revoke a lost phone |
 | Album | Id, OwnerId, Name, CoverAssetId | Phase 5 |
 | AlbumAsset | AlbumId, AssetId | Many-to-many |
-| ServerSetting | Key, Value | Wizard choices and limits |
+| ServerSetting | Key, Value | Wizard choices: `ServerName`, and `MaxStorageGb` (only if a limit was chosen). A `MaxStorageGb` in the config file wins |
 
 **Indexes:** unique (OwnerId, Sha256); (OwnerId, TakenAtUtc DESC); (DeletedAtUtc); (OwnerId, DeletedAtUtc, TakenAtLocal) for the timeline months; (ThumbStatus, Type, UploadedAtUtc) for the thumbnail job, so it does not read the whole Assets table each time it wakes up.
 
@@ -145,8 +145,13 @@ public class Asset
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| GET | `/api/v1/server/info` | No login. Name, version, setup done? Online check (free space: Phase 3) |
-| POST | `/api/v1/setup` | First run only |
+| GET | `/api/v1/server/info` | No login. Name, version, `SetupDone`, `StorageReady` (false in setup mode), `ServerName` (null before setup). Online check (free space: Phase 3) |
+| GET | `/api/v1/setup/state` | No login, before setup only (409 after). Storage folder + its free space and messages (null in setup mode), a limit fixed in the config file, minimum password length, suggested server name |
+| GET | `/api/v1/setup/drives` | Setup mode only. Drives with free space and a suggested folder (409 once the folder is chosen) |
+| POST | `/api/v1/setup/check-folder` | Setup mode only. Checks a folder (errors, warnings, existing library), writes nothing |
+| POST | `/api/v1/setup/storage` | Setup mode only. Makes the storage folders, writes `StorageRoot` into the config file, answers 202, then the server restarts in normal mode |
+| POST | `/api/v1/setup` | First run only (409 after). Admin account plus optional `ServerName` and `MaxStorageGb`; all or nothing |
+| GET | `/api/v1/admin/phone-addresses` | Admin only. Addresses a phone on the home network can open (empty if `ListenOnNetwork` is false or there is no home network) |
 | POST | `/api/v1/auth/login` | Access + refresh token |
 | POST | `/api/v1/auth/refresh` | New access token |
 | POST | `/api/v1/auth/logout` | Logs this device out (its refresh token stops working) |
@@ -176,6 +181,9 @@ public class Asset
 - Upload size limit; type checked from content.
 - HTTP on the home network; remote access via Tailscale or a reverse proxy with a real certificate. The setting
   `ListenOnNetwork` (default true) lets phones on the home network open the server; false = this computer only.
+  Until setup is done, the setup endpoints need no login (nobody can log in yet), so anyone on the home network could
+  finish the setup first. Accepted for a home server; do the setup soon after the first start, and the startup log in
+  setup mode says which address to open.
   The startup log says which address to open on the phone. The Windows Firewall must allow the port on Private
   networks only (see docs/tasks/2.2f-phone-access.md).
 - Signing key generated on first run, never in the repository. No telemetry.
@@ -268,6 +276,35 @@ thumbnails again. Use it after changing the thumbnail settings (`ThumbnailSmallP
 `ThumbnailQuality`). Each remade thumbnail gets a new `ThumbVersion`, so browsers fetch the new files.
 Not part of task 2.1.
 
+### Phase 2, setup wizard
+
+Replaces the "Setup needed" page. Built in task 2.3 (notes in `docs/tasks/2.3-setup-wizard.md`).
+
+- **Two server modes.** With no `StorageRoot` the server starts in **setup mode**: only the web app, `server/info` and
+  the storage step of the wizard work; every other `/api` address answers 503 "Setup is not finished: choose a storage
+  folder first". There is no database, login or background job, and the log goes to the console only. With a
+  `StorageRoot` the server runs in **normal mode**. A relative `StorageRoot` is still an error that stops the start.
+- **The storage folder is step 1**, because the admin account lives in the database inside that folder. When the
+  folder is chosen, the server makes its folders, writes `StorageRoot` into the config file and **restarts itself
+  inside the same process** (`Program.cs` runs build, run, restart in a loop). The page asks `server/info` every
+  second (up to 60 s) until `StorageReady` is true. The setting `RestartInProcess` (default true) can be false: the
+  process then ends, and a service manager (Windows Service, systemd, Docker) must start it again.
+- If `StorageRoot` already comes from elsewhere (Docker variable, command line, an existing config), step 1 only shows
+  the folder and its free space. If the config file does not decide `StorageRoot` (a variable or the command line wins),
+  the wizard cannot change it and says where it is set. If the chosen folder already holds a library (`data/library.db`),
+  its accounts are used and the wizard ends at the login page.
+- **Folder warnings** (the person must tick "Use this folder anyway"): system drive, network drive (mapped), USB
+  drive, top of a drive, folder not empty. **Errors** (cannot be used): not a full path, a `\\server\share` path
+  (free space cannot be read there), drive missing or not ready, CD/DVD or memory disk, a file with that name, no
+  permission, free space below `MinFreeSpaceGb`.
+- **Steps:** 1 storage folder, 2 admin account, 3 storage limit (optional, 1 GB up to the disk size), 4 server name
+  (1 to 50 characters, default the computer's name), 5 done. Steps 2 to 4 are sent together in one `POST /setup`, so
+  nothing is half saved. The admin is logged in at once, and the last page shows the phone address.
+- **Rules live in `SetupWizard`** (plain C# in `PhotoLibrary.UI`, tested without a browser); the pages only show its state.
+- **Server name:** shown in the top bar and on the login page (the app name stays in the page title).
+- Not in v1 of the wizard: changing or moving the storage folder afterwards, a QR code, changing the port or
+  `ListenOnNetwork`. See "Risks" for what happens if the folder changes.
+
 ### Phase 3 note: when a backup is complete
 
 The last tus PATCH does not say whether the server kept the file (see "Confirming an upload").
@@ -283,6 +320,15 @@ backup. If any hash is still missing, the phone shows how many photos are not ba
   users and Blazor escapes all text; add a Content-Security-Policy header later (Phase 4, packaging).
 - SQLite on HDD during big import -> WAL, batched inserts, background thumbnails.
 - Single disk -> export to second drive (Phase 5).
+- Storage folder changes after setup (the wizard cannot do it; not built):
+  - Moving the whole folder and editing `StorageRoot` (server stopped) should work: database paths are relative, and the
+    database and signing key move with the folder. Not tested yet.
+  - `StorageRoot` changed to a new empty folder: the server starts with an empty library and the wizard appears again.
+    The old photos stay untouched in the old folder. Confusing, but nothing is lost.
+  - Drive missing at start: on Windows a missing drive letter stops the server (safe). On Linux an unmounted disk leaves
+    an empty mount folder, so a new empty library is made on the system disk. A real risk for Raspberry Pi users.
+  - Proposal for Phase 4 (packaging): a "storage marker" (a library id in the folder and in the config) so the server
+    refuses to start on a wrong or empty folder, and a guided "Move library" for admins.
 - Android developer verification (global 2027) -> register before public release.
 
 Open: app name, license (MIT or AGPL-3.0), iOS scope, public or private repo, default port.

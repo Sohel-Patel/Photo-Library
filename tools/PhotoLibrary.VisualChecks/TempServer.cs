@@ -19,13 +19,15 @@ namespace PhotoLibrary.VisualChecks;
 /// </summary>
 public sealed class TempServer : IAsyncDisposable
 {
-    private readonly Process _process;
-    private readonly StreamWriter _log;
+    private readonly string _repoRoot;
+    private Process _process;
+    private StreamWriter _log;
 
-    private TempServer(string folder, Uri address, Process process, StreamWriter log)
+    private TempServer(string folder, Uri address, string repoRoot, Process process, StreamWriter log)
     {
         Folder = folder;
         Address = address;
+        _repoRoot = repoRoot;
         _process = process;
         _log = log;
     }
@@ -76,6 +78,23 @@ public sealed class TempServer : IAsyncDisposable
         var configFile = Path.Combine(folder, "config.json");
         await File.WriteAllTextAsync(configFile, BuildConfigJson(address.Port), cancellationToken);
 
+        var (process, log) = StartProcess(repoRoot, configFile, Path.Combine(folder, "server.log"), append: false);
+        var server = new TempServer(folder, address, repoRoot, process, log);
+        try
+        {
+            await server.WaitUntilAnswersAsync(cancellationToken);
+            return server;
+        }
+        catch
+        {
+            await server.DisposeAsync();
+            throw;
+        }
+    }
+
+    /// <summary>Starts the built server with its own config file, and writes what it prints to the log file.</summary>
+    private static (Process Process, StreamWriter Log) StartProcess(string repoRoot, string configFile, string logFile, bool append)
+    {
         var startInfo = new ProcessStartInfo("dotnet")
         {
             WorkingDirectory = repoRoot,
@@ -101,25 +120,25 @@ public sealed class TempServer : IAsyncDisposable
             startInfo.Environment.Remove(name);
         }
 
-        var log = new StreamWriter(Path.Combine(folder, "server.log")) { AutoFlush = true };
+        var log = new StreamWriter(logFile, append) { AutoFlush = true };
         var process = new Process { StartInfo = startInfo };
         process.OutputDataReceived += (_, e) => WriteLine(log, e.Data);
         process.ErrorDataReceived += (_, e) => WriteLine(log, e.Data);
         process.Start();
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
+        return (process, log);
+    }
 
-        var server = new TempServer(folder, address, process, log);
-        try
-        {
-            await server.WaitUntilAnswersAsync(cancellationToken);
-            return server;
-        }
-        catch
-        {
-            await server.DisposeAsync();
-            throw;
-        }
+    /// <summary>
+    /// Stops the server process and starts a new one with the same config file and folder: like switching the
+    /// computer off and on. The new process finds a storage folder in the config file and starts in normal mode.
+    /// </summary>
+    public async Task RestartAsync(CancellationToken cancellationToken)
+    {
+        await StopProcessAsync();
+        (_process, _log) = StartProcess(_repoRoot, ConfigFile, LogFile, append: true);
+        await WaitUntilAnswersAsync(cancellationToken);
     }
 
     private static void WriteLine(StreamWriter log, string? line)
@@ -205,6 +224,12 @@ public sealed class TempServer : IAsyncDisposable
     /// <summary>Stops the server (and the 'dotnet run' that started it) and deletes the temp folder.</summary>
     public async ValueTask DisposeAsync()
     {
+        await StopProcessAsync();
+        DeleteFolder();
+    }
+
+    private async Task StopProcessAsync()
+    {
         try
         {
             if (!_process.HasExited)
@@ -225,7 +250,6 @@ public sealed class TempServer : IAsyncDisposable
         }
 
         _process.Dispose();
-        DeleteFolder();
     }
 
     // Only ever deletes a folder this class made: inside the temp folder, in the PhotoLibrary.VisualChecks folder, named 2.3-<id>.

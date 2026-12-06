@@ -35,6 +35,7 @@ If you change the project structure, update the map.
 - Test: `dotnet test`
 - Run the server: `dotnet run --project src/PhotoLibrary.Server`
 - Visual check (server running, login in PL_DEV_USER / PL_DEV_PASSWORD): `dotnet run --project tools/PhotoLibrary.VisualChecks -- --server http://localhost:5080 --check <task>`. Screenshots go to Pictures\PhotoLibrary-visual-checks\<task>. Add each task's check in tools/PhotoLibrary.VisualChecks/Checks
+- Visual check of the setup wizard (`--check 2.3`) needs no login and no running server: it starts and stops its own temporary empty server (`TempServer`) on the port of `--server`, so run `dotnet build` first and keep that port free (use `--server http://localhost:5091`). It uses its own temp config file and never touches the real `%ProgramData%\PhotoLibrary\config.json`
 
 ## Rules (always follow)
 - Never hard-code paths, ports or limits. Read them from config: StorageRoot, Port, MaxStorageGb, MinFreeSpaceGb.
