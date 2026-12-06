@@ -47,6 +47,9 @@ public class PhotoLibraryDbContext(DbContextOptions<PhotoLibraryDbContext> optio
             asset.HasIndex(a => new { a.ThumbStatus, a.Type, a.UploadedAtUtc });
             // The trash purge: rows whose "delete forever" has begun. Almost always none, so this stays tiny.
             asset.HasIndex(a => a.PurgeRequestedAtUtc);
+            // The trash purge asks "does another row use this file?" before it deletes one. Not unique on purpose:
+            // the purge must keep working (and keep the file) even if two rows ever point at the same file.
+            asset.HasIndex(a => a.RelativePath);
 
             // Restrict: a user who still has photos cannot be deleted by accident.
             asset.HasOne<AppUser>().WithMany().HasForeignKey(a => a.OwnerId).OnDelete(DeleteBehavior.Restrict);

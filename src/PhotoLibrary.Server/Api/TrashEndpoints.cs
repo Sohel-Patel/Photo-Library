@@ -19,7 +19,40 @@ internal static class TrashEndpoints
     {
         // All need a valid access token (the group rule).
         trash.MapGet("", ListAsync);
+        trash.MapDelete("/{id:guid}", DeleteForeverAsync);
+        trash.MapPost("/empty", EmptyAsync);
     }
+
+    /// <summary>
+    /// Delete forever: 204 when the item is marked (and, normally, already completely gone).
+    /// 404 if the user has no such item IN THE TRASH: a photo in the timeline is never deleted forever by this.
+    /// </summary>
+    private static async Task<Results<NoContent, NotFound>> DeleteForeverAsync(
+        Guid id, ClaimsPrincipal user, TrashPurger purger, CancellationToken cancellationToken)
+    {
+        if (!await purger.MarkOneAsync(UserId(user), id, cancellationToken))
+        {
+            return TypedResults.NotFound();
+        }
+
+        // The note is saved. If a file is in use now, the background pass finishes it later; for the user it is gone.
+        await purger.TryFinishNowAsync(id, cancellationToken);
+        return TypedResults.NoContent();
+    }
+
+    /// <summary>
+    /// Empty trash: 202 with the number of items. They are marked at once (one database UPDATE) and the background
+    /// pass deletes their files: thousands of files can take a while on a slow disk, and the page need not wait.
+    /// </summary>
+    private static async Task<Accepted<EmptyTrashResponse>> EmptyAsync(
+        ClaimsPrincipal user, TrashPurger purger, TrashSignal signal, CancellationToken cancellationToken)
+    {
+        var count = await purger.MarkAllAsync(UserId(user), cancellationToken);
+        signal.Notify();
+        return TypedResults.Accepted((string?)null, new EmptyTrashResponse(count));
+    }
+
+    private static Guid UserId(ClaimsPrincipal user) => Guid.Parse(user.FindFirstValue(AuthClaims.UserId)!);
 
     /// <summary>
     /// 200 with one page of the user's trash (the item moved there last first), the total count and the trash days.
@@ -41,8 +74,7 @@ internal static class TrashEndpoints
             });
         }
 
-        var ownerId = Guid.Parse(user.FindFirstValue(AuthClaims.UserId)!);
-        var page = await trashService.GetPageAsync(ownerId, pageCursor, options.Value.AssetPageSize, cancellationToken);
+        var page = await trashService.GetPageAsync(UserId(user), pageCursor, options.Value.AssetPageSize, cancellationToken);
         return TypedResults.Ok(page);
     }
 }

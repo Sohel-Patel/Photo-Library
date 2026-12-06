@@ -311,6 +311,8 @@ namespace PhotoLibrary.Data.Migrations
 
                     b.HasIndex("PurgeRequestedAtUtc");
 
+                    b.HasIndex("RelativePath");
+
                     b.HasIndex("SourceDeviceId");
 
                     b.HasIndex("OwnerId", "Sha256")

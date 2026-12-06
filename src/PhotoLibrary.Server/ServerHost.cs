@@ -9,6 +9,7 @@ using PhotoLibrary.Server.Setup;
 using PhotoLibrary.Server.StartupCheck;
 using PhotoLibrary.Server.Storage;
 using PhotoLibrary.Server.Thumbnails;
+using PhotoLibrary.Server.Trash;
 using PhotoLibrary.Server.Uploads;
 using PhotoLibrary.Server.WebApp;
 using Serilog;
@@ -50,6 +51,7 @@ public static class ServerHost
             builder.Services.AddPhotoLibraryApi();
             builder.Services.AddPhotoLibraryUploads();
             builder.Services.AddPhotoLibraryStartupCheck(); // after uploads, before thumbnails: runs before the thumbnail job
+            builder.Services.AddPhotoLibraryTrash(); // after the startup check: its first purge sees the repaired library
             builder.Services.AddPhotoLibraryThumbnails();
         }
 

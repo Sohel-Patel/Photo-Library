@@ -1,7 +1,6 @@
 using PhotoLibrary.Contracts.Auth;
 using PhotoLibrary.Server.Admin;
 using PhotoLibrary.Server.Assets;
-using PhotoLibrary.Server.Trash;
 using PhotoLibrary.Server.Uploads;
 
 namespace PhotoLibrary.Server.Api;
@@ -16,7 +15,6 @@ public static class ApiRoutes
         services.AddScoped<AssetFileService>();
         services.AddSingleton<FileUrlService>();
         services.AddScoped<LibraryReportService>();
-        services.AddScoped<TrashService>();
         return services;
     }
 

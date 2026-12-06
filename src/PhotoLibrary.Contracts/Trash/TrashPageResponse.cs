@@ -21,3 +21,10 @@ public sealed record TrashPageResponse(
     string? NextCursor,
     int TotalCount,
     int TrashDays);
+
+/// <summary>
+/// Answer of <c>POST /api/v1/trash/empty</c>. The items are marked at once (they are gone from the trash list);
+/// the server deletes their files in the background.
+/// </summary>
+/// <param name="Count">How many items will be deleted forever.</param>
+public sealed record EmptyTrashResponse(int Count);

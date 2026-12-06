@@ -80,6 +80,9 @@ _Last updated: 2026-12-06 (after Phase 2.5d)_
 
 ### Trash (task 2.6, in progress)
 - `Server/Trash/TrashService.cs` — move to trash, restore, trash list (one UPDATE each, no file touched); endpoints `DELETE /assets/{id}`, `POST /assets/{id}/restore` (`Api/AssetEndpoints.cs`), `GET /trash` (`Api/TrashEndpoints.cs`)
+- `Server/Trash/TrashPurger.cs` — the ONLY code that deletes an original: note → safety checks → original → thumbnails → row; `DELETE /trash/{id}`, `POST /trash/empty` (`Api/TrashEndpoints.cs`)
+- `Server/Trash/TrashPurgeHostedService.cs` — first pass in `StartAsync` (before requests), then every `TrashPurgeIntervalMinutes` or when `TrashSignal` rings; `TrashSetup.cs` registers it all (after the startup check in `ServerHost`)
+- `Server/Background/WakeSignal.cs` — shared "wake up" bell (`ThumbnailSignal`, `TrashSignal`)
 - `Core/Trash/TrashRules.cs` — due date, days left; settings `TrashDays`, `TrashPurgeIntervalMinutes`
 - `Asset.PurgeRequestedAtUtc` — the "delete forever has begun" note (see the safety table in `docs/tasks/2.6-trash.md`)
 - `Server/Assets/AssetSummaries.cs` — row → `AssetSummary`, shared by timeline and trash
@@ -140,7 +143,8 @@ _Last updated: 2026-12-06 (after Phase 2.5d)_
 
 ## Gotchas
 - Two server modes: endpoints/services differ in setup mode; check `ServerHost.cs` before assuming a service exists
-- Registration order in `ServerHost.cs` matters (storage → database → settings → auth → api → uploads → startup check → thumbnails)
+- Registration order in `ServerHost.cs` matters (storage → database → settings → auth → api → uploads → startup check → trash → thumbnails)
+- Test servers run the trash purge (its first pass at start, then on the fake clock): moving `Clock` forward 30+ days deletes trashed items forever
 - Test helper `ApiTestServer.SetupAsync(serverName:, maxStorageGb:)` sends the wizard's choices; `Settings/SetupChoicesTests.cs`, `Networking/PhoneAddressEndpointTests.cs`
 - `AddValidation()` must be called only once (source generator)
 - Tests run the real `Program.cs`; `RestartInProcess=false` in tests. Server tests use `TestServerFactory.cs` (env "Testing", temp config file) — never touch the real `%ProgramData%` config (`RealConfigFileGuard.cs`)
