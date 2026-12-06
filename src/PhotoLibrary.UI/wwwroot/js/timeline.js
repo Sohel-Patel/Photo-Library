@@ -90,6 +90,12 @@ export function start(dotNet, root) {
     root.addEventListener('keydown', onKeyDown);
 
     return {
+        // One step back in the browser history. The viewer added "#viewer" to the address when it opened, so this removes
+        // it again, and .NET closes the viewer when it hears that the address changed.
+        goBack() {
+            history.back();
+        },
+
         // After the viewer closed: puts the keyboard focus on the cell of the photo that was shown last. If that cell is
         // not completely on the screen, the page scrolls just enough to show it (in the middle). If it is on the screen,
         // nothing moves.

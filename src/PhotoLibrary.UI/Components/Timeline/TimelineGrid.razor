@@ -1,3 +1,4 @@
+@using Microsoft.AspNetCore.Components.Routing
 @using Microsoft.JSInterop
 @using PhotoLibrary.UI.Components.Viewer
 @using PhotoLibrary.UI.Timeline
@@ -5,6 +6,7 @@
 @implements IAsyncDisposable
 @inject TimelineClient Client
 @inject IJSRuntime Js
+@inject NavigationManager Nav
 
 @* The photo grid: every month of the library, newest first. Only the months near the screen have photos in them
    (see TimelineState); the other months are empty blocks of the right height. *@
@@ -39,7 +41,7 @@ else if (_state.IsEmpty)
    to the same place. *@
 @if (_viewer.IsOpen)
 {
-    <PhotoViewer State="_viewer" OnClose="CloseViewer" />
+    <PhotoViewer State="_viewer" OnClose="RequestCloseAsync" />
 }
 
 @code {
@@ -54,6 +56,11 @@ else if (_state.IsEmpty)
     private IJSObjectReference? _watcher;
     private bool _disposed;
 
+    // The Back button closes the viewer: opening adds "#viewer" to the address (one history entry), and Back removes it.
+    private const string ViewerFragment = "#viewer";
+    private bool _historyEntry; // true while the address ends with #viewer because WE added it
+    private bool _closing;      // a "back" is on its way: a second press must not go back twice
+
     // A new state each time the grid is shown: photos of one person are never kept for the next person on this tab.
     protected override async Task OnInitializedAsync()
     {
@@ -61,7 +68,52 @@ else if (_state.IsEmpty)
         _state.Changed += OnStateChanged;
         _viewer = new ViewerState(_state);
         _viewer.Changed += OnStateChanged;
+        Nav.LocationChanged += OnLocationChanged;
+
+        // A page loaded with #viewer (reload, or a copied address): the viewer cannot open on its own, so the
+        // address is cleaned (replace: no extra history entry).
+        if (HasViewerFragment())
+        {
+            Nav.NavigateTo(AddressWithoutFragment(), replace: true);
+        }
+
         await LoadMonthsAsync();
+    }
+
+    private bool HasViewerFragment() => Nav.Uri.EndsWith(ViewerFragment, StringComparison.Ordinal);
+
+    private string AddressWithoutFragment()
+    {
+        var uri = Nav.Uri;
+        var hash = uri.IndexOf('#');
+        return hash < 0 ? uri : uri[..hash];
+    }
+
+    // The address changed: by our own push when opening (nothing to do), by Back (close), or by Forward onto a
+    // "#viewer" entry while the viewer is closed (clean the address, do not open a view with nothing in it).
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _ = InvokeAsync(() =>
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            if (_viewer.IsOpen && !HasViewerFragment())
+            {
+                CloseViewer();
+            }
+            else if (!_viewer.IsOpen && HasViewerFragment())
+            {
+                Nav.NavigateTo(AddressWithoutFragment(), replace: true);
+            }
+        });
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -98,11 +150,45 @@ else if (_state.IsEmpty)
         if (!_disposed && Guid.TryParse(assetId, out var id))
         {
             _viewer.Open(id);
+            if (_viewer.IsOpen && !_historyEntry)
+            {
+                _historyEntry = true;
+                Nav.NavigateTo(AddressWithoutFragment() + ViewerFragment);
+            }
+        }
+    }
+
+    // Close button and Esc. When we added a history entry, the way to close is to go back, so that no "#viewer" entry
+    // is left behind for the Forward button.
+    private async Task RequestCloseAsync()
+    {
+        if (!_historyEntry || _watcher is null)
+        {
+            CloseViewer();
+            return;
+        }
+
+        if (_closing)
+        {
+            return;
+        }
+
+        _closing = true;
+        await _watcher.InvokeVoidAsync("goBack");
+
+        // Safety net: if the browser never tells us the address changed, the viewer must not stay stuck.
+        await Task.Delay(1000);
+        if (!_disposed && _viewer.IsOpen && _closing)
+        {
+            CloseViewer();
         }
     }
 
     private void CloseViewer()
     {
+        _historyEntry = false;
+        _closing = false;
+
         // Noted BEFORE closing: closing already draws the page again, and that render must find the id.
         _revealAfterRender = _viewer.Current?.Id;
         _viewer.Close();
@@ -199,6 +285,7 @@ else if (_state.IsEmpty)
     public async ValueTask DisposeAsync()
     {
         _disposed = true;
+        Nav.LocationChanged -= OnLocationChanged;
         _state.Changed -= OnStateChanged;
         _viewer.Changed -= OnStateChanged;
         await _stop.CancelAsync();
