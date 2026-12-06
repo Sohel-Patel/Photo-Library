@@ -11,11 +11,15 @@ public sealed class SetupRequest
     /// <summary>The longest server name the server accepts.</summary>
     public const int MaxServerNameLength = 50;
 
-    [Required, MaxLength(50)]
+    public const int MaxUserNameLength = 50;
+
+    public const int MaxPasswordLength = 128;
+
+    [Required, MaxLength(MaxUserNameLength)]
     public string UserName { get; init; } = "";
 
     /// <summary>The minimum length comes from the server config (Auth:MinPasswordLength).</summary>
-    [Required, MaxLength(128)]
+    [Required, MaxLength(MaxPasswordLength)]
     public string Password { get; init; } = "";
 
     /// <summary>

@@ -1,5 +1,5 @@
 # Codebase Map
-_Last updated: 2026-12-06 (after Phase 2.3c)_
+_Last updated: 2026-12-06 (after Phase 2.3d)_
 
 ## Stack
 - .NET 10 (SDK pinned in `global.json`), C#, nullable on, warnings are errors (`Directory.Build.props`)
@@ -17,7 +17,7 @@ _Last updated: 2026-12-06 (after Phase 2.3c)_
 - `src/PhotoLibrary.Web` — Blazor WASM app: pages, layouts, browser-only services
 - `tests/` — Core.Tests, Server.Tests (WebApplicationFactory), UI.Tests, VisualChecks.Tests
 - `tools/PhotoLibrary.UploadTool` — CLI that uploads a folder over tus (used for the Phase 1 gate)
-- `tools/PhotoLibrary.VisualChecks` — Playwright screenshot checks, one class per task in `Checks/`
+- `tools/PhotoLibrary.VisualChecks` — Playwright screenshot checks, one class per task in `Checks/`; `TempServer.cs` starts a real server on an empty temp folder for wizard checks
 - `docs/plan.md` — full plan; `docs/tasks/` — detailed notes for bigger tasks (2.2f, 2.3)
 
 ## Entry points
@@ -25,7 +25,7 @@ _Last updated: 2026-12-06 (after Phase 2.3c)_
 - `src/PhotoLibrary.Server/ServerHost.cs` — builds the app in **setup mode** (no StorageRoot) or **normal mode**; registration order matters
 - `src/PhotoLibrary.Server/Api/ApiRoutes.cs` — maps every endpoint group under `/api/v1` (auth required by default)
 - `src/PhotoLibrary.Web/Program.cs` — WASM startup: token store, AuthSession, ApiClient, auth state provider
-- `src/PhotoLibrary.Web/App.razor` + `StartGate.razor` — router; gate sends user to setup-needed / login / app
+- `src/PhotoLibrary.Web/App.razor` + `StartGate.razor` — router; gate (reads `ServerInfoState`) sends user to the setup wizard (`/setup`) / login / app
 
 ## Feature areas
 
@@ -44,7 +44,10 @@ _Last updated: 2026-12-06 (after Phase 2.3c)_
 - Admin, server name, storage limit (normal mode): `Server/Api/SetupEndpoints.cs` (`POST /setup`, `GET /setup/state`) → `Server/Auth/SetupService.cs` (checks name + limit, saves all in one transaction)
 - Server name + wizard storage limit live in the `ServerSetting` table: `Server/Settings/ServerSettingsService.cs` (keys in `ServerSettingKeys`; a `MaxStorageGb` in config wins over the wizard's)
 - Last page: `GET /api/v1/admin/phone-addresses` → `Server/Networking/PhoneAddressService.cs`
-- DTOs: `Contracts/Setup/` (storage step), `Contracts/Auth/SetupRequest.cs`, `Contracts/Admin/PhoneAddressesResponse.cs`; web page (placeholder until 2.3d): `Web/Pages/SetupNeeded.razor`
+- DTOs: `Contracts/Setup/` (storage step), `Contracts/Auth/SetupRequest.cs`, `Contracts/Admin/PhoneAddressesResponse.cs`
+- Web, rules in plain C# (testable): `UI/Setup/SetupWizard.cs` (5 steps, validation, restart wait, login at the end) ← `SetupClient.cs` (API calls, results as `ApiOutcome`); `UI/Auth/ServerInfoState.cs` (last server/info, shared with `StartGate`)
+- Web, screens: `Web/Pages/SetupPage.razor` (`/setup`, shows the wizard state) + `Web/Pages/Setup/` (`StorageStep`, `AdminStep`, `LimitStep`, `NameStep`, `DoneStep`, `FolderReport`, `FieldError`); layout `Web/Layout/WideCenteredLayout.razor`
+- Visual check `2.3d` (`Checks/SetupWizardQuickCheck.cs`): whole wizard at desktop + phone size on a `TempServer` (run `dotnet build` first)
 
 ### Storage
 - `Core/Storage/StorageLayout.cs` — the ONLY place that builds folder paths inside StorageRoot (library, thumbs, uploads/tmp, data, backups, logs)
@@ -90,8 +93,8 @@ _Last updated: 2026-12-06 (after Phase 2.3c)_
 
 ### Web app (UI)
 - `Server/WebApp/WebAppSetup.cs` — serves the WASM files; fallback to index.html for non-API paths
-- Pages: `Web/Pages/` (Home, Login, SetupNeeded, NotFound); layouts: `Web/Layout/`
-- Shared components: `UI/Components/` (LoginForm, TopBar); styles: `Web/wwwroot/css/app.css`
+- Pages: `Web/Pages/` (Home, Login, SetupPage, NotFound); layouts: `Web/Layout/`
+- Shared components: `UI/Components/` (LoginForm, TopBar — shows the server name); styles: `Web/wwwroot/css/app.css`
 
 ## Conventions
 - New endpoint: `Server/Api/<Area>Endpoints.cs` with a static `Map(group)`, wired in `ApiRoutes.MapPhotoLibraryApi`; service in `Server/<Area>/`, registered in `AddPhotoLibraryApi` or a `<Area>Setup.cs`
@@ -117,6 +120,8 @@ _Last updated: 2026-12-06 (after Phase 2.3c)_
 - Tests run the real `Program.cs`; `RestartInProcess=false` in tests. Server tests use `TestServerFactory.cs` (env "Testing", temp config file) — never touch the real `%ProgramData%` config (`RealConfigFileGuard.cs`)
 - Auth helpers for tests: `tests/PhotoLibrary.Server.Tests/Auth/ApiTestServer.cs`; tus client: `Uploads/TusTestClient.cs`; setup mode: `Setup/SetupModeServer.cs`
 - `/api/v1/files` is anonymous on purpose: signed links are the proof
+- Blazor builds a page AGAIN when the login state changes (e.g. the wizard logs in at its last step): a page that loads data in `OnInitializedAsync` runs twice. `SetupWizard.LoadAsync` guards this (`_accountCreated`)
+- `UI` must not reference `Core` (it holds the image library): `UI/Setup/ByteFormat.cs` repeats the size formatting of `Core/Storage/StorageFolderCheck.cs`
 - `.devdata/` is the dev storage root (git-ignored)
 - Skip `src/PhotoLibrary.Data/Migrations/` contents (generated)
 - `PhotoLibrary.Mobile` does not exist yet (Phase 3)

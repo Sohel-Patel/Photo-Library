@@ -1,0 +1,26 @@
+@* Step 2: the first account. It becomes the admin. *@
+<h1>Create the admin account</h1>
+<p>This is the account you use to log in. You can add accounts for your family later.</p>
+
+<label for="setup-user-name">User name</label>
+<input id="setup-user-name" name="username" type="text" maxlength="50"
+       autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"
+       @bind="Wizard.UserName" @bind:event="oninput" />
+<FieldError Field="userName" Message="@Wizard.ErrorFor(SetupFields.UserName)" />
+
+<label for="setup-password">Password</label>
+<input id="setup-password" name="new-password" type="password" maxlength="128" autocomplete="new-password"
+       aria-describedby="setup-password-hint"
+       @bind="Wizard.Password" @bind:event="oninput" />
+<p id="setup-password-hint" class="hint">At least @Wizard.MinPasswordLength characters. A few words in a row make a strong password.</p>
+<FieldError Field="password" Message="@Wizard.ErrorFor(SetupFields.Password)" />
+
+<label for="setup-password-again">Password again</label>
+<input id="setup-password-again" name="new-password-again" type="password" maxlength="128" autocomplete="new-password"
+       @bind="Wizard.PasswordAgain" @bind:event="oninput" />
+<FieldError Field="passwordAgain" Message="@Wizard.ErrorFor(SetupFields.PasswordAgain)" />
+
+@code {
+    [Parameter, EditorRequired]
+    public SetupWizard Wizard { get; set; } = default!;
+}

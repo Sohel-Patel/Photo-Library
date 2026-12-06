@@ -1,0 +1,259 @@
+using System.Diagnostics;
+using System.Net.Http.Json;
+using System.Net.Sockets;
+using PhotoLibrary.Contracts.Server;
+
+namespace PhotoLibrary.VisualChecks;
+
+/// <summary>
+/// A real server on an EMPTY temporary folder, for checks that need a server with no storage folder and no account
+/// (the setup wizard). It starts the server that is already built (<c>dotnet build</c> first), with its OWN temp
+/// config file, so it never reads or writes the real %ProgramData%\PhotoLibrary\config.json. When it is disposed,
+/// the server process is stopped and the whole temp folder is deleted.
+/// <code>
+/// %TEMP%\PhotoLibrary.VisualChecks\2.3-&lt;id&gt;\
+///   config.json    { "StorageRoot": "", "Port": 5091 }   (the wizard writes the folder here)
+///   storage\       does not exist yet: the wizard makes it
+///   server.log     what the server printed
+/// </code>
+/// </summary>
+public sealed class TempServer : IAsyncDisposable
+{
+    private readonly Process _process;
+    private readonly StreamWriter _log;
+
+    private TempServer(string folder, Uri address, Process process, StreamWriter log)
+    {
+        Folder = folder;
+        Address = address;
+        _process = process;
+        _log = log;
+    }
+
+    public string Folder { get; }
+
+    public Uri Address { get; }
+
+    public string ConfigFile => Path.Combine(Folder, "config.json");
+
+    /// <summary>The folder a wizard test chooses as storage. It does not exist until the wizard makes it.</summary>
+    public string StorageFolder => Path.Combine(Folder, "storage");
+
+    public string LogFile => Path.Combine(Folder, "server.log");
+
+    /// <summary>The content of the temp config file: no StorageRoot (the wizard chooses it) and the port of the check.</summary>
+    public static string BuildConfigJson(int port) => $$"""{ "StorageRoot": "", "Port": {{port}} }""";
+
+    /// <summary>The folder with PhotoLibrary.slnx, searched upwards from <paramref name="startFolder"/>.</summary>
+    public static string FindRepoRoot(string startFolder)
+    {
+        for (var folder = new DirectoryInfo(startFolder); folder is not null; folder = folder.Parent)
+        {
+            if (File.Exists(Path.Combine(folder.FullName, "PhotoLibrary.slnx")))
+            {
+                return folder.FullName;
+            }
+        }
+
+        throw new VisualCheckException("Cannot find PhotoLibrary.slnx above the check tool. Run the tool from inside the repository.");
+    }
+
+    /// <summary>Starts the server on <paramref name="address"/>'s port and waits until it answers.</summary>
+    /// <exception cref="VisualCheckException">The port is in use, the server is not built, or it did not start.</exception>
+    public static async Task<TempServer> StartAsync(Uri address, CancellationToken cancellationToken)
+    {
+        await EnsurePortIsFreeAsync(address.Port, cancellationToken);
+
+        var repoRoot = FindRepoRoot(AppContext.BaseDirectory);
+        var serverDll = Path.Combine(repoRoot, "src", "PhotoLibrary.Server", "bin", "Debug", "net10.0", "PhotoLibrary.Server.dll");
+        if (!File.Exists(serverDll))
+        {
+            throw new VisualCheckException("The server is not built. Run 'dotnet build' first, then run this check again.");
+        }
+
+        var folder = Path.Combine(Path.GetTempPath(), "PhotoLibrary.VisualChecks", "2.3-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        var configFile = Path.Combine(folder, "config.json");
+        await File.WriteAllTextAsync(configFile, BuildConfigJson(address.Port), cancellationToken);
+
+        var startInfo = new ProcessStartInfo("dotnet")
+        {
+            WorkingDirectory = repoRoot,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        foreach (var argument in new[]
+        {
+            "run", "--project", Path.Combine("src", "PhotoLibrary.Server"), "--no-build", "--no-launch-profile", "--",
+            "--ConfigFile", configFile,
+        })
+        {
+            startInfo.ArgumentList.Add(argument);
+        }
+
+        // Development: the server finds the web app's files next to its build. And nothing of this developer's own
+        // settings (PHOTOLIBRARY_StorageRoot, ...) may reach the temp server: that would be a real library.
+        startInfo.Environment["ASPNETCORE_ENVIRONMENT"] = "Development";
+        foreach (var name in startInfo.Environment.Keys.Where(key => key.StartsWith("PHOTOLIBRARY_", StringComparison.OrdinalIgnoreCase)).ToList())
+        {
+            startInfo.Environment.Remove(name);
+        }
+
+        var log = new StreamWriter(Path.Combine(folder, "server.log")) { AutoFlush = true };
+        var process = new Process { StartInfo = startInfo };
+        process.OutputDataReceived += (_, e) => WriteLine(log, e.Data);
+        process.ErrorDataReceived += (_, e) => WriteLine(log, e.Data);
+        process.Start();
+        process.BeginOutputReadLine();
+        process.BeginErrorReadLine();
+
+        var server = new TempServer(folder, address, process, log);
+        try
+        {
+            await server.WaitUntilAnswersAsync(cancellationToken);
+            return server;
+        }
+        catch
+        {
+            await server.DisposeAsync();
+            throw;
+        }
+    }
+
+    private static void WriteLine(StreamWriter log, string? line)
+    {
+        if (line is null)
+        {
+            return;
+        }
+
+        lock (log)
+        {
+            try
+            {
+                log.WriteLine(line);
+            }
+            catch (ObjectDisposedException)
+            {
+                // The check is over and the log is closed: nobody needs the last lines.
+            }
+        }
+    }
+
+    private static async Task EnsurePortIsFreeAsync(int port, CancellationToken cancellationToken)
+    {
+        using var tcp = new TcpClient();
+        try
+        {
+            await tcp.ConnectAsync("localhost", port, cancellationToken);
+        }
+        catch (SocketException)
+        {
+            return; // nothing answers: the port is free
+        }
+
+        throw new VisualCheckException(
+            $"Something already answers on port {port}. Stop it, or use another port: --server http://localhost:<port>");
+    }
+
+    private async Task WaitUntilAnswersAsync(CancellationToken cancellationToken)
+    {
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(2) };
+        var giveUpAt = DateTime.UtcNow.AddSeconds(90);
+        while (DateTime.UtcNow < giveUpAt)
+        {
+            if (_process.HasExited)
+            {
+                throw new VisualCheckException($"The temp server stopped at once (exit code {_process.ExitCode}). {LastLogLines()}");
+            }
+
+            try
+            {
+                var info = await http.GetFromJsonAsync<ServerInfoResponse>(new Uri(Address, "api/v1/server/info"), cancellationToken);
+                if (info is not null)
+                {
+                    return;
+                }
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
+            {
+                // Not up yet.
+            }
+
+            await Task.Delay(250, cancellationToken);
+        }
+
+        throw new VisualCheckException($"The temp server did not answer within 90 seconds. {LastLogLines()}");
+    }
+
+    private string LastLogLines()
+    {
+        try
+        {
+            using var stream = new FileStream(LogFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using var reader = new StreamReader(stream);
+            return "Last log lines: " + string.Join(" | ", reader.ReadToEnd().Split('\n').TakeLast(5).Select(line => line.Trim()));
+        }
+        catch (IOException)
+        {
+            return "";
+        }
+    }
+
+    /// <summary>Stops the server (and the 'dotnet run' that started it) and deletes the temp folder.</summary>
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (!_process.HasExited)
+            {
+                _process.Kill(entireProcessTree: true);
+            }
+
+            await _process.WaitForExitAsync(new CancellationTokenSource(TimeSpan.FromSeconds(15)).Token);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or OperationCanceledException)
+        {
+            // Already gone.
+        }
+
+        lock (_log)
+        {
+            _log.Dispose();
+        }
+
+        _process.Dispose();
+        DeleteFolder();
+    }
+
+    // Only ever deletes a folder this class made: inside the temp folder, in the PhotoLibrary.VisualChecks folder, named 2.3-<id>.
+    private void DeleteFolder()
+    {
+        var full = Path.GetFullPath(Folder);
+        var safeParent = Path.Combine(Path.GetFullPath(Path.GetTempPath()), "PhotoLibrary.VisualChecks");
+        if (!full.StartsWith(safeParent + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+            || !Path.GetFileName(full).StartsWith("2.3-", StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        // The database file may be released a moment after the process ended.
+        for (var attempt = 1; attempt <= 10 && Directory.Exists(full); attempt++)
+        {
+            try
+            {
+                Directory.Delete(full, recursive: true);
+            }
+            catch (IOException) when (attempt < 10)
+            {
+                Thread.Sleep(300);
+            }
+            catch (UnauthorizedAccessException) when (attempt < 10)
+            {
+                Thread.Sleep(300);
+            }
+        }
+    }
+}

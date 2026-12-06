@@ -1,0 +1,79 @@
+@* Step 1: where the photos are kept. *@
+<h1>Where should your photos be kept?</h1>
+
+@if (Wizard.StorageFixed)
+{
+    <p>Your photos, thumbnails and database are kept in this folder. It is already set, so it cannot be changed here.</p>
+    <p class="fixed-folder" data-testid="fixed-folder"><code>@Wizard.FolderPath</code></p>
+    @if (Wizard.Report is not null)
+    {
+        <FolderReport Report="Wizard.Report" />
+    }
+}
+else
+{
+    <p>Choose a folder on a disk with plenty of free space. Your photos stay there, untouched, in plain folders.</p>
+
+    @if (Wizard.Drives.Count > 0)
+    {
+        <div class="drive-list" role="group" aria-label="Drives of this computer">
+            @foreach (var drive in Wizard.Drives)
+            {
+                var current = drive;
+                <button type="button" class="@($"drive-option{(IsSelected(current) ? " drive-selected" : "")}")"
+                        aria-pressed="@(IsSelected(current) ? "true" : "false")"
+                        @onclick="() => Wizard.SelectDriveAsync(current, CancellationToken.None)">
+                    <span class="drive-name">@current.RootPath</span>
+                    <span class="drive-space">@ByteFormat.Gigabytes(current.FreeBytes) free of @ByteFormat.Gigabytes(current.TotalBytes)</span>
+                    <span class="drive-tags">
+                        @if (current.IsRecommended) { <span class="badge badge-good">Recommended</span> }
+                        @if (current.IsSystemDrive) { <span class="badge">System drive</span> }
+                        @if (current.Kind == "Removable") { <span class="badge">USB</span> }
+                        @if (current.Kind == "Network") { <span class="badge">Network</span> }
+                    </span>
+                </button>
+            }
+        </div>
+    }
+
+    <label for="storage-folder">Folder</label>
+    <input id="storage-folder" type="text" maxlength="1000" autocomplete="off" autocapitalize="none" spellcheck="false"
+           @bind="Wizard.FolderPath" @bind:event="oninput" />
+    <FieldError Field="path" Message="@Wizard.ErrorFor(SetupFields.Path)" />
+
+    <button type="button" class="button-secondary check-button" @onclick="() => Wizard.CheckFolderAsync(CancellationToken.None)">
+        Check this folder
+    </button>
+
+    @if (Wizard.Report is not null)
+    {
+        <FolderReport Report="Wizard.Report" />
+
+        @if (Wizard.Report.SuggestedPath is not null)
+        {
+            <button type="button" class="button-secondary" @onclick="UseSuggestedAsync">Use @Wizard.Report.SuggestedPath instead</button>
+        }
+
+        @if (Wizard.Report.CanUse && Wizard.Report.NeedsConfirmation)
+        {
+            <label class="checkbox-label" for="confirm-warnings">
+                <input id="confirm-warnings" type="checkbox" @bind="Wizard.ConfirmWarnings" />
+                Use this folder anyway
+            </label>
+        }
+    }
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public SetupWizard Wizard { get; set; } = default!;
+
+    private bool IsSelected(DriveResponse drive) =>
+        Wizard.FolderPath.StartsWith(drive.RootPath, StringComparison.OrdinalIgnoreCase);
+
+    private async Task UseSuggestedAsync()
+    {
+        Wizard.FolderPath = Wizard.Report!.SuggestedPath!;
+        await Wizard.CheckFolderAsync(CancellationToken.None);
+    }
+}

@@ -3,10 +3,12 @@
 @inject IJSRuntime JS
 @inject NavigationManager Navigation
 @inject AuthenticationStateProvider AuthState
+@inject ServerInfoState ServerInfo
 
 <PageTitle>Log in - PhotoLibrary</PageTitle>
 
-<p class="brand">PhotoLibrary</p>
+@* The name the owner gave this server in the setup wizard (or the app's name if it has none). *@
+<p class="brand" data-testid="server-name">@(ServerInfo.ServerName ?? "PhotoLibrary")</p>
 <LoginForm DeviceName="@_deviceName" OnLoggedIn="GoBackAsync" />
 
 @code {
@@ -25,15 +27,7 @@
             return;
         }
 
-        try
-        {
-            await using var module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/browser-info.js");
-            _deviceName = DeviceNames.FromUserAgent(await module.InvokeAsync<string>("getUserAgent"));
-        }
-        catch (JSException)
-        {
-            // Keep the general name: the login still works.
-        }
+        _deviceName = await BrowserDeviceName.GetAsync(JS);
     }
 
     private async Task GoBackAsync()

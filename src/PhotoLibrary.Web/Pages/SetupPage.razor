@@ -1,0 +1,119 @@
+@page "/setup"
+@layout WideCenteredLayout
+@implements IDisposable
+@inject SetupWizard Wizard
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@inject AuthenticationStateProvider AuthState
+
+<PageTitle>Set up - PhotoLibrary</PageTitle>
+
+@* The setup wizard: five steps. All the rules are in SetupWizard (PhotoLibrary.UI); this page only shows its state.
+   Every message sits under the field it belongs to (see FieldError). *@
+<p class="brand">PhotoLibrary setup</p>
+
+@if (Wizard.Loading)
+{
+    <p class="status-text">Loading...</p>
+}
+else if (Wizard.LoadError is not null)
+{
+    <h1>The setup cannot start</h1>
+    <div class="error-box" role="alert" data-testid="error-load">@Wizard.LoadError</div>
+    <button type="button" class="retry-button" @onclick="LoadAsync">Try again</button>
+}
+else
+{
+    <p class="step-counter" data-testid="step-counter">Step @Wizard.Step of @SetupWizard.StepCount</p>
+
+    @if (Wizard.Step == SetupWizard.DoneStep)
+    {
+        <DoneStep Wizard="Wizard" OnOpenApp="OpenAppAsync" OnGoToLogin="GoToLogin" />
+    }
+    else
+    {
+        <form class="wizard-form" @onsubmit="NextAsync" @onsubmit:preventDefault>
+            @* While the wizard works (checks a folder, waits for the restart), nothing inside can be pressed or typed in. *@
+            <fieldset class="wizard-fieldset" disabled="@Wizard.Busy">
+                @switch (Wizard.Step)
+                {
+                    case SetupWizard.StorageStep:
+                        <StorageStep Wizard="Wizard" />
+                        break;
+                    case SetupWizard.AdminStep:
+                        <AdminStep Wizard="Wizard" />
+                        break;
+                    case SetupWizard.LimitStep:
+                        <LimitStep Wizard="Wizard" />
+                        break;
+                    case SetupWizard.NameStep:
+                        <NameStep Wizard="Wizard" />
+                        break;
+                }
+
+                <FieldError Field="general" Message="@Wizard.ErrorFor(SetupFields.General)" />
+
+                <div class="wizard-nav">
+                    @if (Wizard.Step > SetupWizard.StorageStep)
+                    {
+                        <button type="button" class="button-secondary" @onclick="Wizard.Back">Back</button>
+                    }
+                    <button type="submit" class="wizard-next">@NextLabel</button>
+                </div>
+            </fieldset>
+
+            @if (Wizard.Busy && Wizard.BusyMessage is not null)
+            {
+                <p class="busy-message" role="status" data-testid="busy-message">@Wizard.BusyMessage</p>
+            }
+        </form>
+    }
+}
+
+@code {
+    private string NextLabel => Wizard.Step switch
+    {
+        SetupWizard.StorageStep when !Wizard.StorageFixed => "Use this folder",
+        SetupWizard.NameStep => "Finish",
+        _ => "Next",
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        Wizard.Changed += OnWizardChanged;
+        Wizard.DeviceName = await BrowserDeviceName.GetAsync(JS);
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var load = await Wizard.LoadAsync(CancellationToken.None);
+        if (load == WizardLoad.AlreadyDone)
+        {
+            // Setup is finished (this address was opened by hand, or in another tab): nothing to do here.
+            Navigation.NavigateTo("", replace: true);
+        }
+    }
+
+    private async Task NextAsync()
+    {
+        var move = await Wizard.NextAsync(CancellationToken.None);
+        if (move == WizardMove.GoToLogin)
+        {
+            GoToLogin();
+        }
+    }
+
+    private void GoToLogin() => Navigation.NavigateTo("login", replace: true);
+
+    private async Task OpenAppAsync()
+    {
+        // Wait until the pages know who is logged in, or the home page would send the person to the login page.
+        await AuthState.GetAuthenticationStateAsync();
+        Navigation.NavigateTo("", replace: true);
+    }
+
+    private void OnWizardChanged() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Wizard.Changed -= OnWizardChanged;
+}

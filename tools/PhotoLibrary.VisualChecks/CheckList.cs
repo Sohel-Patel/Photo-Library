@@ -10,7 +10,7 @@ public static class CheckList
         new SignedLinksCheck(),
         new WebAppLoadsCheck(),
         new WebShellCheck(),
-        new SetupNeededCheck(),
+        new SetupWizardQuickCheck(),
         new NetworkAccessCheck(),
     ];
 }

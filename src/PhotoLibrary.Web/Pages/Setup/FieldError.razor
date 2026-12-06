@@ -1,0 +1,15 @@
+@* A message under the field it belongs to. Nothing is drawn when there is no message.
+   "alert": screen readers read it out at once; data-testid lets the visual check find the right message. *@
+@if (!string.IsNullOrEmpty(Message))
+{
+    <div class="field-error" role="alert" data-testid="@($"error-{Field}")">@Message</div>
+}
+
+@code {
+    /// <summary>The field's name (see SetupFields), for example "password".</summary>
+    [Parameter, EditorRequired]
+    public string Field { get; set; } = "";
+
+    [Parameter]
+    public string? Message { get; set; }
+}

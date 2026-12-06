@@ -1,0 +1,13 @@
+@* Step 4: the name of this server. *@
+<h1>Name your server</h1>
+<p>The name is shown on the login page and at the top of the app, so you can tell servers apart.</p>
+
+<label for="setup-server-name">Server name</label>
+<input id="setup-server-name" type="text" maxlength="50" autocomplete="off"
+       @bind="Wizard.ServerName" @bind:event="oninput" />
+<FieldError Field="serverName" Message="@Wizard.ErrorFor(SetupFields.ServerName)" />
+
+@code {
+    [Parameter, EditorRequired]
+    public SetupWizard Wizard { get; set; } = default!;
+}

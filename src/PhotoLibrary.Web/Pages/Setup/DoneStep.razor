@@ -1,0 +1,70 @@
+@* Step 5: done. The admin is logged in already; this page says where to open the server on the phone. *@
+<h1>@Wizard.FinalServerName is ready</h1>
+
+@if (Wizard.LoginProblem is null)
+{
+    <p data-testid="done-text">The admin account <strong>@Wizard.AdminName</strong> is created and you are logged in.</p>
+}
+else
+{
+    <p data-testid="done-text">The admin account <strong>@Wizard.AdminName</strong> is created.</p>
+    <div class="error-box" role="alert" data-testid="error-login">
+        Logging in did not work: @Wizard.LoginProblem Please log in on the login page.
+    </div>
+}
+
+<h2 class="phone-heading">Open it on your phone</h2>
+@if (Wizard.PhoneAddresses is { Addresses.Count: > 0 } phone)
+{
+    <p>On your phone, connect to the same Wi-Fi as this computer and open:</p>
+    @foreach (var address in phone.Addresses)
+    {
+        <p class="phone-address" data-testid="phone-address"><strong>@address</strong></p>
+    }
+    <p class="hint">
+        If the phone cannot open it, the computer's firewall may block the port @phone.Port.
+        Allow it for private networks only.
+    </p>
+}
+else if (Wizard.PhoneAddresses is { ListenOnNetwork: false })
+{
+    <p data-testid="phone-message">
+        The server is set to answer on this computer only, so a phone cannot open it.
+        To change that, set ListenOnNetwork to true in the server's settings.
+    </p>
+}
+else if (Wizard.PhoneAddresses is not null)
+{
+    <p data-testid="phone-message">
+        No home network was found, so only this computer can open the server for now.
+        Connect this computer to your Wi-Fi or router, then restart the server.
+    </p>
+}
+else
+{
+    <p data-testid="phone-message">The server could not tell its phone address now. You can find it in the server's log.</p>
+}
+
+<div class="wizard-nav">
+    @if (Wizard.LoginProblem is null)
+    {
+        <button type="button" class="wizard-next" @onclick="OnOpenApp">Open my photos</button>
+    }
+    else
+    {
+        <button type="button" class="wizard-next" @onclick="OnGoToLogin">Go to the login page</button>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public SetupWizard Wizard { get; set; } = default!;
+
+    /// <summary>"Open my photos": the person is logged in, go to the home page.</summary>
+    [Parameter]
+    public EventCallback OnOpenApp { get; set; }
+
+    /// <summary>Logging in after setup did not work: go to the login page.</summary>
+    [Parameter]
+    public EventCallback OnGoToLogin { get; set; }
+}

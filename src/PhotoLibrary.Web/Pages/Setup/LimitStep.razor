@@ -1,0 +1,43 @@
+@* Step 3: how much space PhotoLibrary may use. Optional. *@
+<h1>How much space may it use?</h1>
+
+@if (Wizard.StorageFreeBytes is not null && Wizard.StorageTotalBytes is not null)
+{
+    <p data-testid="limit-disk-space">
+        The disk has <strong>@ByteFormat.Gigabytes(Wizard.StorageFreeBytes.Value) free</strong>
+        of @ByteFormat.Gigabytes(Wizard.StorageTotalBytes.Value).
+    </p>
+}
+
+@if (Wizard.FixedMaxStorageGb is not null)
+{
+    <p data-testid="fixed-limit">
+        The limit is set in the server's settings: <strong>@Wizard.FixedMaxStorageGb GB</strong>. It cannot be changed here.
+    </p>
+}
+else
+{
+    <p>You can stop PhotoLibrary from using the whole disk. Uploads stop when the limit is reached. You can leave this empty.</p>
+
+    <label class="checkbox-label" for="setup-limit-enabled">
+        <input id="setup-limit-enabled" type="checkbox" @bind="Wizard.LimitEnabled" />
+        Set a limit
+    </label>
+
+    @if (Wizard.LimitEnabled)
+    {
+        <label for="setup-limit-gb">Limit in GB</label>
+        <input id="setup-limit-gb" type="text" inputmode="numeric" maxlength="9" autocomplete="off"
+               @bind="Wizard.LimitGbText" @bind:event="oninput" />
+        <FieldError Field="maxStorageGb" Message="@Wizard.ErrorFor(SetupFields.MaxStorageGb)" />
+    }
+    else
+    {
+        <p class="hint" data-testid="no-limit">No limit: PhotoLibrary may use the free space of the disk.</p>
+    }
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public SetupWizard Wizard { get; set; } = default!;
+}

@@ -1,5 +1,5 @@
 <header class="top-bar">
-    <span class="app-name">PhotoLibrary</span>
+    <span class="app-name" data-testid="server-name">@(string.IsNullOrWhiteSpace(ServerName) ? "PhotoLibrary" : ServerName)</span>
     <span class="top-bar-user">
         <span class="user-name" data-testid="user-name">@UserName</span>
         <button type="button" class="button-secondary" @onclick="OnLogOut">Log out</button>
@@ -7,6 +7,10 @@
 </header>
 
 @code {
+    /// <summary>The name the owner gave this server. Empty: the app's own name is shown.</summary>
+    [Parameter]
+    public string? ServerName { get; set; }
+
     /// <summary>The logged-in person's name.</summary>
     [Parameter]
     public string? UserName { get; set; }

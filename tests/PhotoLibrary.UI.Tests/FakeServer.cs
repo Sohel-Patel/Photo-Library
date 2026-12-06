@@ -2,7 +2,10 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using Microsoft.Extensions.Time.Testing;
+using PhotoLibrary.Contracts.Admin;
 using PhotoLibrary.Contracts.Auth;
+using PhotoLibrary.Contracts.Server;
+using PhotoLibrary.Contracts.Setup;
 
 namespace PhotoLibrary.UI.Tests;
 
@@ -10,6 +13,7 @@ namespace PhotoLibrary.UI.Tests;
 /// A pretend server in memory. It answers login, refresh, logout, me and one test endpoint like the
 /// real server does: a refresh token works once, access tokens end after <see cref="AccessTokenLifetime"/>,
 /// and every token answer has a Date header with the server's clock.
+/// It also plays the setup wizard's part of the server (server/info and the setup endpoints, see "Setup wizard" below).
 /// </summary>
 internal sealed class FakeServer(FakeTimeProvider deviceClock) : HttpMessageHandler
 {
@@ -43,6 +47,81 @@ internal sealed class FakeServer(FakeTimeProvider deviceClock) : HttpMessageHand
 
     public DateTimeOffset ServerNow => deviceClock.GetUtcNow() + ServerClockAhead;
 
+    // ----- Setup wizard -----
+    // Starts as a server in normal mode with setup done (all the older tests use it like that).
+    // A wizard test calls StartInSetupMode() or StartBeforeSetup().
+
+    /// <summary>True once an account exists (the same rule as the real server).</summary>
+    public bool SetupDone { get; set; } = true;
+
+    /// <summary>The storage folder; null while the server runs in setup mode.</summary>
+    public string? StorageFolder { get; set; } = @"D:\PhotoLibrary";
+
+    public string? ServerName { get; set; }
+
+    public int? FixedMaxStorageGb { get; set; }
+
+    /// <summary>What <c>check-folder</c> answers. Default: a good folder on a big disk (1000 GB, 800 GB free).</summary>
+    public Func<string, FolderCheckResponse> CheckFolderAnswer { get; set; } = path => GoodFolder(path);
+
+    public List<DriveResponse> Drives { get; } =
+    [
+        new(@"C:\", "Fixed", 500L * Gb, 100L * Gb, IsSystemDrive: true, @"C:\PhotoLibrary", IsRecommended: false),
+        new(@"D:\", "Fixed", 1000L * Gb, 800L * Gb, IsSystemDrive: false, @"D:\PhotoLibrary", IsRecommended: true),
+    ];
+
+    /// <summary>When set, <c>setup/storage</c> answers 400 with this message under "path".</summary>
+    public string? RefuseStorageWith { get; set; }
+
+    /// <summary>The folder that already holds a library: choosing it ends the setup (accounts exist).</summary>
+    public bool ChosenFolderHasLibrary { get; set; }
+
+    /// <summary>After a folder was chosen, this many <c>server/info</c> calls fail (the restart) before the server is back.</summary>
+    public int RestartInfoFailures { get; set; } = 2;
+
+    /// <summary>The server never comes back after the restart.</summary>
+    public bool NeverComesBack { get; set; }
+
+    /// <summary>When set, <c>POST setup</c> answers 400 with these errors (field name to messages).</summary>
+    public Dictionary<string, string[]>? SetupErrors { get; set; }
+
+    /// <summary>When true, <c>POST setup</c> answers 409: someone else finished the setup first.</summary>
+    public bool SetupAlreadyDoneByOther { get; set; }
+
+    public List<string> PhoneAddresses { get; } = ["http://192.168.1.20:5080"];
+
+    public List<(string Path, bool ConfirmWarnings)> ChosenFolders { get; } = [];
+
+    public List<SetupRequest> SetupRequests { get; } = [];
+
+    private bool _restarting;
+    private int _restartFailuresLeft;
+    private string? _chosenFolder;
+
+    private const long Gb = 1024L * 1024 * 1024;
+
+    /// <summary>No storage folder yet: the server runs in setup mode and the wizard chooses one.</summary>
+    public void StartInSetupMode()
+    {
+        StorageFolder = null;
+        SetupDone = false;
+    }
+
+    /// <summary>The storage folder is known (config file), but there is no account yet.</summary>
+    public void StartBeforeSetup() => SetupDone = false;
+
+    public static FolderCheckResponse GoodFolder(string path) =>
+        new(path, CanUse: true, NeedsConfirmation: false, IsExistingLibrary: false, 800L * Gb, 1000L * Gb,
+            "Fixed", IsSystemDrive: false, SuggestedPath: null, []);
+
+    public static FolderCheckResponse WithIssue(FolderCheckResponse report, string code, string severity, string message) =>
+        report with
+        {
+            CanUse = report.CanUse && severity != "Error",
+            NeedsConfirmation = report.NeedsConfirmation || severity == "Warning",
+            Issues = [.. report.Issues, new FolderIssueResponse(code, severity, message)],
+        };
+
     /// <summary>An HttpClient that talks to this server (as the app's own HttpClient does).</summary>
     public HttpClient CreateClient(HttpMessageHandler? handlerInFront = null) =>
         new(handlerInFront ?? this, disposeHandler: false) { BaseAddress = new Uri("http://server/") };
@@ -59,6 +138,65 @@ internal sealed class FakeServer(FakeTimeProvider deviceClock) : HttpMessageHand
 
         switch (request.RequestUri!.AbsolutePath)
         {
+            case "/api/v1/server/info":
+                if (_restarting && (NeverComesBack || _restartFailuresLeft-- > 0))
+                {
+                    throw new HttpRequestException("The fake server is restarting.");
+                }
+
+                FinishRestart();
+                return Json(new ServerInfoResponse("PhotoLibrary", "1.0.0", SetupDone, StorageReady: StorageFolder is not null, ServerName));
+
+            case "/api/v1/setup/state":
+                return SetupDone ? Conflict("Setup is already done.") : Json(new SetupStateResponse(
+                    StorageFolder,
+                    StorageFolder is null ? null : CheckFolderAnswer(StorageFolder),
+                    FixedMaxStorageGb,
+                    MinPasswordLength: 8,
+                    SuggestedServerName: "MY-PC"));
+
+            case "/api/v1/setup/drives":
+                return Json(new DrivesResponse(Drives));
+
+            case "/api/v1/setup/check-folder":
+                var checkRequest = await request.Content!.ReadFromJsonAsync<FolderCheckRequest>(cancellationToken);
+                return Json(CheckFolderAnswer(checkRequest!.Path));
+
+            case "/api/v1/setup/storage":
+                var choose = await request.Content!.ReadFromJsonAsync<ChooseStorageRequest>(cancellationToken);
+                if (RefuseStorageWith is not null)
+                {
+                    return ValidationProblem(new() { ["path"] = [RefuseStorageWith] });
+                }
+
+                ChosenFolders.Add((choose!.Path, choose.ConfirmWarnings));
+                _chosenFolder = choose.Path;
+                _restarting = true;
+                _restartFailuresLeft = RestartInfoFailures;
+                return new HttpResponseMessage(HttpStatusCode.Accepted) { Content = JsonContent.Create(CheckFolderAnswer(choose.Path)) };
+
+            case "/api/v1/setup":
+                var setup = await request.Content!.ReadFromJsonAsync<SetupRequest>(cancellationToken);
+                SetupRequests.Add(setup!);
+                if (SetupAlreadyDoneByOther)
+                {
+                    return Conflict("Setup is already done.");
+                }
+
+                if (SetupErrors is not null)
+                {
+                    return ValidationProblem(SetupErrors);
+                }
+
+                SetupDone = true;
+                ServerName = setup!.ServerName;
+                return new HttpResponseMessage(HttpStatusCode.Created);
+
+            case "/api/v1/admin/phone-addresses":
+                return IsAuthorized(request)
+                    ? Json(new PhoneAddressesResponse(PhoneAddresses, ListenOnNetwork: true, Port: 5080))
+                    : Problem("Not logged in.");
+
             case "/api/v1/auth/login":
                 var login = await request.Content!.ReadFromJsonAsync<LoginRequest>(cancellationToken);
                 return login!.Password == Password ? IssueTokens() : Problem(WrongPasswordMessage);
@@ -102,6 +240,38 @@ internal sealed class FakeServer(FakeTimeProvider deviceClock) : HttpMessageHand
                 return new HttpResponseMessage(HttpStatusCode.NotFound);
         }
     }
+
+    // The restart is over: the chosen folder is now the storage folder (and holds accounts, if it held a library).
+    private void FinishRestart()
+    {
+        if (!_restarting)
+        {
+            return;
+        }
+
+        _restarting = false;
+        StorageFolder = _chosenFolder;
+        SetupDone = ChosenFolderHasLibrary;
+    }
+
+    private static HttpResponseMessage Conflict(string title) =>
+        new(HttpStatusCode.Conflict)
+        {
+            Content = new StringContent($$"""{"title":"{{title}}","status":409}""", new MediaTypeHeaderValue("application/problem+json")),
+        };
+
+    private static HttpResponseMessage ValidationProblem(Dictionary<string, string[]> errors) =>
+        new(HttpStatusCode.BadRequest)
+        {
+            Content = new StringContent(
+                System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    title = "One or more validation errors occurred.",
+                    status = 400,
+                    errors,
+                }),
+                new MediaTypeHeaderValue("application/problem+json")),
+        };
 
     private bool IsAuthorized(HttpRequestMessage request) =>
         request.Headers.Authorization is { Scheme: "Bearer", Parameter: { } token }

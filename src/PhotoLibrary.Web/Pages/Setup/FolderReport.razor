@@ -1,0 +1,29 @@
+@* What the server found out about a folder: how much room the disk has, and the messages (errors, warnings, notes). *@
+<div class="folder-report" data-testid="folder-report">
+    @if (Report.FreeBytes is not null && Report.TotalBytes is not null)
+    {
+        <p class="folder-space" data-testid="folder-space">
+            <strong>@ByteFormat.Gigabytes(Report.FreeBytes.Value) free</strong> of @ByteFormat.Gigabytes(Report.TotalBytes.Value) on this disk
+        </p>
+    }
+
+    @foreach (var issue in Report.Issues)
+    {
+        <div class="@($"issue issue-{issue.Severity.ToLowerInvariant()}")" role="@(issue.Severity == "Error" ? "alert" : "status")"
+             data-testid="@($"issue-{issue.Code}")">
+            <strong>@Label(issue.Severity)</strong> @issue.Message
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public FolderCheckResponse Report { get; set; } = default!;
+
+    private static string Label(string severity) => severity switch
+    {
+        "Error" => "Cannot use:",
+        "Warning" => "Careful:",
+        _ => "Note:",
+    };
+}

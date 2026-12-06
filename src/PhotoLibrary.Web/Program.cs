@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Components.WebAssembly.Hosting;
 using PhotoLibrary.UI.Auth;
+using PhotoLibrary.UI.Setup;
 using PhotoLibrary.Web;
 using PhotoLibrary.Web.Auth;
 
@@ -23,11 +24,20 @@ builder.Services.AddScoped(services => new AuthSession(
     services.GetRequiredService<TimeProvider>()));
 
 // The HttpClient for pages: adds the access token and refreshes it when needed.
-builder.Services.AddScoped(services => new ApiClient(
-    new HttpClient(new AuthorizingHandler(services.GetRequiredService<AuthSession>()) { InnerHandler = new HttpClientHandler() })
+HttpClient CreatePageHttpClient(IServiceProvider services) =>
+    new(new AuthorizingHandler(services.GetRequiredService<AuthSession>()) { InnerHandler = new HttpClientHandler() })
     {
         BaseAddress = serverAddress,
-    }));
+    };
+
+builder.Services.AddScoped(services => new ApiClient(CreatePageHttpClient(services)));
+
+// What the server says about itself (name, setup done?), shared by the start gate, the pages and the setup wizard.
+builder.Services.AddScoped<ServerInfoState>();
+
+// The setup wizard: its API calls, and the wizard itself (one per tab, it keeps what the person typed).
+builder.Services.AddScoped(services => new SetupClient(CreatePageHttpClient(services)));
+builder.Services.AddScoped<SetupWizard>();
 
 builder.Services.AddAuthorizationCore();
 builder.Services.AddScoped<PhotoLibraryAuthStateProvider>();

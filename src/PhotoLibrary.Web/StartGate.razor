@@ -1,11 +1,12 @@
 @implements IDisposable
-@inject ApiClient Api
+@inject ServerInfoState ServerInfo
 @inject NavigationManager Navigation
 
 @* The first thing the app does: asks the server (server/info) whether it is reachable and whether setup is done.
    - not reachable: a message with a "Try again" button
-   - setup not done: every address goes to /setup-needed
-   - otherwise: the app (ChildContent) *@
+   - setup not done: every address goes to /setup (the setup wizard)
+   - otherwise: the app (ChildContent)
+   The answer lives in ServerInfoState. When the wizard finishes setup it asks again, and this gate lets the person in. *@
 @if (_state == GateState.Loading)
 {
     <main class="center-page">
@@ -28,7 +29,7 @@ else if (_state == GateState.Ready || IsSetupPage)
 }
 
 @code {
-    private const string SetupPath = "setup-needed";
+    private const string SetupPath = "setup";
 
     private enum GateState { Loading, Unreachable, SetupNeeded, Ready }
 
@@ -42,6 +43,7 @@ else if (_state == GateState.Ready || IsSetupPage)
 
     protected override async Task OnInitializedAsync()
     {
+        ServerInfo.Changed += OnServerInfoChanged;
         Navigation.LocationChanged += OnLocationChanged;
         await LoadAsync();
     }
@@ -51,9 +53,7 @@ else if (_state == GateState.Ready || IsSetupPage)
         _state = GateState.Loading;
         try
         {
-            var info = await Api.GetServerInfoAsync(CancellationToken.None);
-            _state = info.SetupDone ? GateState.Ready : GateState.SetupNeeded;
-            GoToSetupIfNeeded();
+            await ServerInfo.RefreshAsync(CancellationToken.None); // OnServerInfoChanged sets the state
         }
         catch (HttpRequestException)
         {
@@ -61,10 +61,17 @@ else if (_state == GateState.Ready || IsSetupPage)
         }
     }
 
+    private void OnServerInfoChanged()
+    {
+        _state = ServerInfo.Info!.SetupDone ? GateState.Ready : GateState.SetupNeeded;
+        GoToSetupIfNeeded();
+        _ = InvokeAsync(StateHasChanged);
+    }
+
     private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e) =>
         GoToSetupIfNeeded();
 
-    /// <summary>While setup is not done, no other page makes sense: go to the "Setup needed" page.</summary>
+    /// <summary>While setup is not done, no other page makes sense: go to the setup wizard.</summary>
     private void GoToSetupIfNeeded()
     {
         if (_state == GateState.SetupNeeded && !IsSetupPage)
@@ -73,5 +80,9 @@ else if (_state == GateState.Ready || IsSetupPage)
         }
     }
 
-    public void Dispose() => Navigation.LocationChanged -= OnLocationChanged;
+    public void Dispose()
+    {
+        ServerInfo.Changed -= OnServerInfoChanged;
+        Navigation.LocationChanged -= OnLocationChanged;
+    }
 }

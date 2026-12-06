@@ -1,10 +1,11 @@
-﻿@inherits LayoutComponentBase
+@inherits LayoutComponentBase
 @inject AuthSession Session
+@inject ServerInfoState ServerInfo
 @inject NavigationManager Navigation
 
 @* The layout of the pages for logged-in people: the top bar (name + Log out), then the page. *@
 <AuthorizeView>
-    <TopBar UserName="@context.User.Identity?.Name" OnLogOut="LogOutAsync" />
+    <TopBar ServerName="@ServerInfo.ServerName" UserName="@context.User.Identity?.Name" OnLogOut="LogOutAsync" />
 </AuthorizeView>
 <main class="page">
     @Body
