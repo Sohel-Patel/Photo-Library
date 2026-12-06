@@ -1,0 +1,117 @@
+# Codebase Map
+_Last updated: 2026-12-06 (after Phase 2.3b)_
+
+## Stack
+- .NET 10 (SDK pinned in `global.json`), C#, nullable on, warnings are errors (`Directory.Build.props`)
+- Package versions in one place: `Directory.Packages.props` (central package management)
+- ASP.NET Core minimal APIs, Blazor WebAssembly, EF Core + SQLite, tusdotnet, Magick.NET, MetadataExtractor, Serilog, xUnit
+- Local tool: `dotnet-ef` (`dotnet-tools.json`)
+- Solution file: `PhotoLibrary.slnx` (new XML format)
+
+## Structure
+- `src/PhotoLibrary.Server` — host, REST API `/api/v1`, tus uploads, background jobs, serves the web app
+- `src/PhotoLibrary.Core` — business logic with no ASP.NET Core / EF Core refs (guarded by `tests/PhotoLibrary.Core.Tests/ArchitectureTests.cs`)
+- `src/PhotoLibrary.Data` — `PhotoLibraryDbContext`, entities, migrations
+- `src/PhotoLibrary.Contracts` — DTOs shared by server and clients, one folder per API area
+- `src/PhotoLibrary.UI` — Razor Class Library: shared components + login/token logic (reused by mobile later)
+- `src/PhotoLibrary.Web` — Blazor WASM app: pages, layouts, browser-only services
+- `tests/` — Core.Tests, Server.Tests (WebApplicationFactory), UI.Tests, VisualChecks.Tests
+- `tools/PhotoLibrary.UploadTool` — CLI that uploads a folder over tus (used for the Phase 1 gate)
+- `tools/PhotoLibrary.VisualChecks` — Playwright screenshot checks, one class per task in `Checks/`
+- `docs/plan.md` — full plan; `docs/tasks/` — detailed notes for bigger tasks (2.2f, 2.3)
+
+## Entry points
+- `src/PhotoLibrary.Server/Program.cs` — loop: build host, run, restart in-process after the setup wizard picks storage
+- `src/PhotoLibrary.Server/ServerHost.cs` — builds the app in **setup mode** (no StorageRoot) or **normal mode**; registration order matters
+- `src/PhotoLibrary.Server/Api/ApiRoutes.cs` — maps every endpoint group under `/api/v1` (auth required by default)
+- `src/PhotoLibrary.Web/Program.cs` — WASM startup: token store, AuthSession, ApiClient, auth state provider
+- `src/PhotoLibrary.Web/App.razor` + `StartGate.razor` — router; gate sends user to setup-needed / login / app
+
+## Feature areas
+
+### Configuration
+- `Server/Configuration/ConfigurationSetup.cs` — source order: appsettings → appsettings.{Env} → OS config file → `PHOTOLIBRARY_` env vars → command line
+- `Core/Configuration/PhotoLibraryOptions.cs` (+ `...Validator.cs`) — StorageRoot, Port, limits; `AuthOptions.cs` for `Auth:*`
+- `Core/Configuration/ConfigFileLocator.cs` — `%ProgramData%\PhotoLibrary\config.json` or `/etc/photolibrary/config.json`
+- `Core/Configuration/ConfigFileWriter.cs` — writes the config file (used by the setup wizard)
+- Defaults: `Server/appsettings.json`; dev StorageRoot `.devdata/` in `appsettings.Development.json`
+
+### Setup wizard (storage step)
+- `Server/Setup/SetupModeSetup.cs` — services + endpoints when no StorageRoot is set (`ServerMode`)
+- `Server/Setup/StorageEndpoints.cs` → `StorageChoiceService.cs` → `Core/Storage/StorageFolderCheck.cs`, `StorageDrives.cs`
+- `Server/Setup/ServerRestart.cs` — flag read by `Program.cs` to restart in normal mode
+- DTOs: `Contracts/Setup/`; web page: `Web/Pages/SetupNeeded.razor`
+
+### Storage
+- `Core/Storage/StorageLayout.cs` — the ONLY place that builds folder paths inside StorageRoot (library, thumbs, uploads/tmp, data, backups, logs)
+- `Core/Storage/LibraryPathBuilder.cs`, `SafeName.cs`, `LibraryRelativePath.cs` — server-built original paths
+- `Core/Storage/StorageInitializer.cs`, `DiskSpace.cs` / `IDiskSpace.cs` — create folders, free-space checks
+- `Server/Storage/StorageSetup.cs` — DI registration
+
+### Database
+- `Data/PhotoLibraryDbContext.cs`, `Data/Entities/` (AppUser, Asset, Device, RefreshToken, ServerSetting)
+- `Data/DatabaseConnection.cs` (WAL), `DatabaseInitializer.cs` (migrate on start), `Server/Database/DatabaseSetup.cs`
+
+### Auth
+- `Server/Api/AuthEndpoints.cs`, `SetupEndpoints.cs` (first admin account) → `Server/Auth/LoginService.cs`, `SetupService.cs`, `TokenIssuer.cs`
+- `Server/Auth/AuthSetup.cs` — JWT bearer config; key from `Core/Auth/SigningKeyStore.cs`
+- `Core/Auth/RefreshTokenGenerator.cs`; `Core/Auth/FileUrlSigner.cs` — signed file links (no token in URL)
+- Client side: `UI/Auth/AuthSession.cs` (login/refresh, cross-tab lock) → `AuthorizingHandler.cs` → `ApiClient.cs`; `PhotoLibraryAuthStateProvider.cs`
+- Browser bits: `Web/Auth/LocalStorageTokenStore.cs`, `BrowserCrossTabLock.cs`, `wwwroot/js/cross-tab-lock.js`
+
+### Uploads (tus)
+- `Server/Uploads/UploadSetup.cs` — tus endpoint `/api/v1/uploads`, owner check, start checks, on-complete hook
+- `UploadStartChecker.cs`, `UploadLimitService.cs` (+ `Core/Uploads/UploadLimits.cs`) — checks before bytes arrive
+- `CompletedUploadSaver.cs` → `UploadIngestService.cs` — hash, EXIF date (`Core/Assets/TakenDateReader.cs`), move into library, DB row
+- `UploadCleanup.cs` — expired uploads; `UploadStore.cs`, `UploadFileId*.cs` — tus file store
+- Dedup before upload: `Api/AssetEndpoints.cs` → `Assets/AssetCheckService.cs` (hashes in `Core/Assets/Sha256Hash.cs`)
+
+### Assets, files, timeline
+- `Server/Api/AssetEndpoints.cs` → `Assets/AssetCheckService.cs`; paging via `Core/Assets/AssetPageCursor.cs`
+- `Server/Api/FileEndpoints.cs` → `Assets/AssetFileService.cs`; links made by `Assets/FileUrlService.cs`
+- `Server/Api/TimelineEndpoints.cs` → `Assets/TimelineService.cs` (+ `Core/Assets/TimelineMonth.cs`)
+
+### Thumbnails (background)
+- `Server/Thumbnails/ThumbnailHostedService.cs` → `ThumbnailJob.cs` → `ThumbnailService.cs` → `Core/Thumbnails/ThumbnailGenerator.cs`
+- `ThumbnailSignal.cs` — wakes the job after an upload; `Core/Thumbnails/ThumbnailPaths.cs`, `ImageEngine.cs` (Magick.NET setup)
+
+### Startup check
+- `Server/StartupCheck/StartupCheckHostedService.cs` → `LeftoverUploadFinisher.cs`, `MissingRowRepair.cs` (fix state after a crash)
+
+### Admin, server info, logging, network
+- `Server/Api/AdminEndpoints.cs` → `Admin/LibraryReportService.cs` (admin role only)
+- `Server/Api/ServerEndpoints.cs` — server info (anonymous); `Server/AppVersion.cs`
+- `Server/Logging/LoggingSetup.cs`, `RequestLogLevel.cs`, `SignatureRedactor.cs` (hides link signatures in logs)
+- `Server/Networking/PhoneAddresses.cs` — LAN addresses printed at start for phone access
+
+### Web app (UI)
+- `Server/WebApp/WebAppSetup.cs` — serves the WASM files; fallback to index.html for non-API paths
+- Pages: `Web/Pages/` (Home, Login, SetupNeeded, NotFound); layouts: `Web/Layout/`
+- Shared components: `UI/Components/` (LoginForm, TopBar); styles: `Web/wwwroot/css/app.css`
+
+## Conventions
+- New endpoint: `Server/Api/<Area>Endpoints.cs` with a static `Map(group)`, wired in `ApiRoutes.MapPhotoLibraryApi`; service in `Server/<Area>/`, registered in `AddPhotoLibraryApi` or a `<Area>Setup.cs`
+- New DTO: `Contracts/<Area>/`
+- Pure logic (no ASP.NET/EF): `Core/<Area>/`
+- New entity: `Data/Entities/` + DbSet in `PhotoLibraryDbContext`; then a migration (see Commands)
+- Shared Razor component: `UI/Components/`; page: `Web/Pages/`
+- Tests mirror the source folder: `tests/PhotoLibrary.<Project>.Tests/<Area>/<Thing>Tests.cs`
+- Visual check per task: `tools/PhotoLibrary.VisualChecks/Checks/<Name>Check.cs` (implements `IVisualCheck`, listed in `CheckList.cs`)
+- Task notes for multi-step work: `docs/tasks/<phase.task>-<name>.md`
+
+## Commands
+- Build: `dotnet build` — Test: `dotnet test`
+- Run: `dotnet run --project src/PhotoLibrary.Server` (port 5080)
+- Migration: `dotnet ef migrations add <Name> --project src/PhotoLibrary.Data` (the design-time factory lives in Data, so no startup project is needed)
+- Visual check: `dotnet run --project tools/PhotoLibrary.VisualChecks -- --server http://localhost:5080 --check <task>`
+
+## Gotchas
+- Two server modes: endpoints/services differ in setup mode; check `ServerHost.cs` before assuming a service exists
+- Registration order in `ServerHost.cs` matters (storage → database → auth → api → uploads → startup check → thumbnails)
+- `AddValidation()` must be called only once (source generator)
+- Tests run the real `Program.cs`; `RestartInProcess=false` in tests. Server tests use `TestServerFactory.cs` (env "Testing", temp config file) — never touch the real `%ProgramData%` config (`RealConfigFileGuard.cs`)
+- Auth helpers for tests: `tests/PhotoLibrary.Server.Tests/Auth/ApiTestServer.cs`; tus client: `Uploads/TusTestClient.cs`; setup mode: `Setup/SetupModeServer.cs`
+- `/api/v1/files` is anonymous on purpose: signed links are the proof
+- `.devdata/` is the dev storage root (git-ignored)
+- Skip `src/PhotoLibrary.Data/Migrations/` contents (generated)
+- `PhotoLibrary.Mobile` does not exist yet (Phase 3)

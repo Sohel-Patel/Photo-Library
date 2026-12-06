@@ -10,6 +10,11 @@
 Phase 2: Web app. Do not build anything from a later phase unless I ask.
 (Update this line when a phase gate passes.)
 
+## Navigation
+Before searching the codebase, read docs/codebase-map.md.
+Open only the files it points to. Grep the repo only if the map has no answer.
+If you change the project structure, update the map.
+
 ## Tech
 - .NET 10 (LTS), C#, nullable reference types on, file-scoped namespaces
 - SQLite via EF Core, WAL mode; migrations live in PhotoLibrary.Data
