@@ -7,10 +7,11 @@ namespace PhotoLibrary.VisualChecks;
 /// It also watches every page for console errors and for answers with an error status (400 or more):
 /// those fail the run unless the check said it expects them.
 /// </summary>
-public sealed class CheckRun(IBrowser browser, Uri server, string outputFolder, TextWriter output, DevCredentials credentials) : IAsyncDisposable
+public sealed class CheckRun(IBrowser browser, Uri server, string outputFolder, TextWriter output, DevCredentials? credentials) : IAsyncDisposable
 {
     /// <summary>The dev login, for checks that log in through the web page. Never print it or write it to a screenshot.</summary>
-    public DevCredentials Credentials => credentials;
+    public DevCredentials Credentials =>
+        credentials ?? throw new InvalidOperationException("This check was started without the dev login.");
 
     private readonly List<IBrowserContext> _contexts = [];
     private readonly List<string> _tempFolders = [];
@@ -36,6 +37,9 @@ public sealed class CheckRun(IBrowser browser, Uri server, string outputFolder, 
             Failures++;
         }
     }
+
+    /// <summary>Writes SKIP for a step that cannot run now (and says what is needed). It does not count as a failure.</summary>
+    public void Skip(string step) => output.WriteLine($"SKIP   {step}");
 
     /// <summary>An error answer the check causes on purpose (for example a 403 for a changed link).</summary>
     public void ExpectErrorAnswer(string pathPart, int status) => _expectedErrors.Add((pathPart, status));

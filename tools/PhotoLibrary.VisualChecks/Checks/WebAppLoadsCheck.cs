@@ -12,7 +12,7 @@ public sealed class WebAppLoadsCheck : IVisualCheck
 
     public string Description => "The server serves the web app: it starts at / and /login, desktop and phone size, no errors";
 
-    public async Task RunAsync(CheckRun run, DevApi api, CancellationToken cancellationToken)
+    public async Task RunAsync(CheckRun run, DevApi? api, CancellationToken cancellationToken)
     {
         await CheckSizeAsync(run, "desktop", width: 1280, height: 800, isMobile: false);
         await CheckSizeAsync(run, "phone", width: 390, height: 844, isMobile: true);

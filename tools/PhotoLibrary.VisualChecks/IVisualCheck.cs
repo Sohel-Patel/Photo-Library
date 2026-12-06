@@ -1,6 +1,6 @@
 namespace PhotoLibrary.VisualChecks;
 
-/// <summary>One visual check, usually for one task (for example "2.1d"). Add new checks to the list in Program.cs.</summary>
+/// <summary>One visual check, usually for one task (for example "2.1d"). Add new checks to the list in CheckList.cs.</summary>
 public interface IVisualCheck
 {
     /// <summary>The name used with --check, for example "2.1d".</summary>
@@ -9,5 +9,12 @@ public interface IVisualCheck
     /// <summary>One line that says what is checked.</summary>
     string Description { get; }
 
-    Task RunAsync(CheckRun run, DevApi api, CancellationToken cancellationToken);
+    /// <summary>
+    /// True (the usual case): the check needs the dev login (PL_DEV_USER and PL_DEV_PASSWORD) and gets a logged-in
+    /// <see cref="DevApi"/>. False for a check against an empty server, where no account exists yet.
+    /// </summary>
+    bool NeedsLogin => true;
+
+    /// <param name="api">Logged in; null when <see cref="NeedsLogin"/> is false.</param>
+    Task RunAsync(CheckRun run, DevApi? api, CancellationToken cancellationToken);
 }

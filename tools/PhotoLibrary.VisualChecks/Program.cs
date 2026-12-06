@@ -1,9 +1,7 @@
 using Microsoft.Playwright;
 using PhotoLibrary.VisualChecks;
-using PhotoLibrary.VisualChecks.Checks;
 
-// Every check that exists. Add the check of a new task here.
-IVisualCheck[] checks = [new SignedLinksCheck(), new WebAppLoadsCheck(), new WebShellCheck()];
+var checks = CheckList.All;
 
 if (args is [] or ["--help"] or ["-h"])
 {
@@ -11,7 +9,7 @@ if (args is [] or ["--help"] or ["-h"])
     Console.WriteLine("Checks:");
     foreach (var check in checks)
     {
-        Console.WriteLine($"  {check.Name,-8} {check.Description}");
+        Console.WriteLine($"  {check.Name,-10} {check.Description}{(check.NeedsLogin ? "" : " (no login needed)")}");
     }
 
     return 0;
@@ -25,7 +23,11 @@ if (!VisualCheckOptions.TryParse(args, checks.Select(check => check.Name).ToList
     return 2;
 }
 
-if (!DevCredentials.TryRead(DevCredentials.ReadFromEnvironment, out var credentials, out error))
+var selected = checks.Single(check => check.Name == options!.CheckName);
+
+// Only a check that logs in needs the dev login (a check against an empty server has no account to log in to).
+DevCredentials? credentials = null;
+if (selected.NeedsLogin && !DevCredentials.TryRead(DevCredentials.ReadFromEnvironment, out credentials, out error))
 {
     Console.Error.WriteLine(error);
     return 2;
@@ -38,7 +40,6 @@ Console.CancelKeyPress += (_, e) =>
     stop.Cancel();
 };
 
-var selected = checks.Single(check => check.Name == options!.CheckName);
 Directory.CreateDirectory(options!.OutputFolder);
 Console.WriteLine($"Check {selected.Name}: {selected.Description}");
 Console.WriteLine($"Server: {options.Server}  Screenshots: {options.OutputFolder}");
@@ -47,13 +48,13 @@ Console.WriteLine();
 using var http = new HttpClient { BaseAddress = options.Server };
 try
 {
-    var api = await DevApi.LoginAsync(http, credentials!, stop.Token);
+    var api = selected.NeedsLogin ? await DevApi.LoginAsync(http, credentials!, stop.Token) : null;
 
     using var playwright = await Playwright.CreateAsync();
     await using var browser = await LaunchChromeAsync(playwright);
 
     int failures;
-    await using (var run = new CheckRun(browser, options.Server, options.OutputFolder, Console.Out, credentials!))
+    await using (var run = new CheckRun(browser, options.Server, options.OutputFolder, Console.Out, credentials))
     {
         await selected.RunAsync(run, api, stop.Token);
         await run.DisposeAsync(); // deletes the test pages now, so their PASS line is counted below

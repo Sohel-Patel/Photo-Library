@@ -19,7 +19,8 @@ public sealed record VisualCheckOptions(Uri Server, string CheckName, string Out
           --out <folder>    Screenshot folder (default: <Pictures>\PhotoLibrary-visual-checks\<check name>)
 
         The login comes from the environment variables PL_DEV_USER and PL_DEV_PASSWORD
-        (on Windows also from your user variables). They are never printed.
+        (on Windows also from your user variables). They are never printed. A check that runs
+        against an empty server (marked "no login needed" below) does not need them.
 
         Exit codes: 0 = every step passed, 1 = a step failed,
                     2 = wrong arguments, login failed, or server or Chrome not reachable.

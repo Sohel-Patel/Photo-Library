@@ -1,0 +1,15 @@
+using PhotoLibrary.VisualChecks.Checks;
+
+namespace PhotoLibrary.VisualChecks;
+
+/// <summary>Every check that exists. Add the check of a new task here.</summary>
+public static class CheckList
+{
+    public static IReadOnlyList<IVisualCheck> All { get; } =
+    [
+        new SignedLinksCheck(),
+        new WebAppLoadsCheck(),
+        new WebShellCheck(),
+        new SetupNeededCheck(),
+    ];
+}

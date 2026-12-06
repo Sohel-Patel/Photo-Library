@@ -176,6 +176,10 @@ public class Asset
 - Upload size limit; type checked from content.
 - HTTP on the home network; remote access via Tailscale or a reverse proxy with a real certificate.
 - Signing key generated on first run, never in the repository. No telemetry.
+- Web app: both tokens are kept in the browser's localStorage (shared by all tabs, survives a reload). The app
+  refreshes them when 20 % of the access token's life is left (timed with the server's `Date` header), inside a
+  `navigator.locks` lock so two tabs never use the same one-time refresh token. Log out revokes the device's
+  refresh token on the server and deletes the tokens in the browser.
 
 ## Solution structure
 
@@ -272,6 +276,8 @@ backup. If any hash is still missing, the phone shows how many photos are not ba
 - Scope creep -> stick to the gates.
 - Android background limits -> "Backup now" first.
 - HEIC/HEVC in browsers -> WebP previews, video posters.
+- Tokens in localStorage can be read by a script that runs inside our page (XSS) -> the pages show no HTML from
+  users and Blazor escapes all text; add a Content-Security-Policy header later (Phase 4, packaging).
 - SQLite on HDD during big import -> WAL, batched inserts, background thumbnails.
 - Single disk -> export to second drive (Phase 5).
 - Android developer verification (global 2027) -> register before public release.

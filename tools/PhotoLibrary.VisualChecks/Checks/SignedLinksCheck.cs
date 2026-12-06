@@ -16,9 +16,10 @@ public sealed class SignedLinksCheck : IVisualCheck
 
     public string Description => "Signed file links: small/preview/original without login, changed links give 403, a video plays and seeks";
 
-    public async Task RunAsync(CheckRun run, DevApi api, CancellationToken cancellationToken)
+    public async Task RunAsync(CheckRun run, DevApi? api, CancellationToken cancellationToken)
     {
-        var (photo, month, video) = await FindPhotoAndVideoAsync(api, cancellationToken);
+        var (photo, month, video) = await FindPhotoAndVideoAsync(
+            api ?? throw new InvalidOperationException("This check needs the dev login."), cancellationToken);
         run.Check(photo is not null, "A photo with ready thumbnails was found");
         run.Check(video is not null, "A video was found");
         if (photo is null || video is null)
