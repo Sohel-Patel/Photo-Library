@@ -276,7 +276,17 @@ public sealed class TimelineCheck : IVisualCheck
         var pagesNeeded = (biggest.Count + pageSize - 1) / pageSize;
         var cells = page.Locator($"[data-month='{biggest.Month}'] .cell");
         await page.Locator($"[data-month='{biggest.Month}']").ScrollIntoViewIfNeededAsync();
-        var complete = await WaitUntilCountAsync(cells, biggest.Count, timeoutSeconds: 30);
+        var complete = await WaitUntilCountAsync(cells, biggest.Count, timeoutSeconds: 10);
+        if (!complete)
+        {
+            // By design the next page of a month is loaded only when the end of the loaded part is within one screen of the
+            // window. A month taller than that stops loading until the person scrolls down through it. So do what a person does.
+            var stoppedAt = await cells.CountAsync();
+            await ScrollDownThroughAsync(page, biggest.Month, cells, biggest.Count, timeoutSeconds: 30);
+            complete = await cells.CountAsync() == biggest.Count;
+            run.Note($"[{size}] {LabelOf(biggest.Month)} stopped at {stoppedAt} of {biggest.Count} items until the page was scrolled down through it");
+        }
+
         run.Check(complete, $"[{size}] {LabelOf(biggest.Month)} needs {pagesNeeded} pages of {pageSize}: it shows all {biggest.Count} items (shows {await cells.CountAsync()})");
 
         await Task.Delay(1000); // a page too many would have been asked for by now
@@ -284,6 +294,19 @@ public sealed class TimelineCheck : IVisualCheck
         run.Check(requests.Count == pagesNeeded, $"[{size}] that month was asked for exactly {pagesNeeded} times (asked {requests.Count})");
         run.Check(requests.Count(query => query.Contains("cursor=", StringComparison.Ordinal)) == pagesNeeded - 1,
             $"[{size}] the first page came without a cursor, every other page with the cursor of the page before");
+    }
+
+    // Scrolls down through one month, half a screen at a time, until it shows the wanted number of cells or the time is up.
+    private static async Task ScrollDownThroughAsync(IPage page, string month, ILocator cells, int wanted, int timeoutSeconds)
+    {
+        var end = DateTime.UtcNow.AddSeconds(timeoutSeconds);
+        while (DateTime.UtcNow < end && await cells.CountAsync() != wanted)
+        {
+            await page.EvaluateAsync(
+                "month => { const m = document.querySelector(`[data-month='${month}']`); const bottom = m.getBoundingClientRect().bottom; if (bottom > innerHeight) { window.scrollBy(0, Math.min(innerHeight / 2, bottom - innerHeight + 10)); } }",
+                month);
+            await Task.Delay(200);
+        }
     }
 
     private static async Task CheckVideoAsync(CheckRun run, IPage page, string size, Dictionary<string, IReadOnlyList<AssetSummary>> months)

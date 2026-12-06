@@ -656,7 +656,8 @@ public sealed class TrashCheck : IVisualCheck
     }
 
     // The grid (the page of the photos) shows the same months and counts as the server, and, for the given months that
-    // are on the page, the same cells in the same order. Waits a few seconds, because the page changes a moment after a click.
+    // are on the page, the same cells in the same order (a month that is only partly loaded must match the start of the
+    // server's list). Waits a few seconds, because the page changes a moment after a click.
     private static async Task<bool> WaitGridMatchesAsync(Ctx c, params string[] months)
     {
         var problem = "";
@@ -692,9 +693,11 @@ public sealed class TrashCheck : IVisualCheck
             var expected = (await c.Api.GetMonthAsync(month, c.Token)).Select(a => a.Id.ToString("D")).ToList();
             var ids = (await c.Page.EvaluateAsync<string[]>(
                 "(m) => [...document.querySelectorAll(`[data-testid=timeline] [data-month='${m}'] [data-testid=month-cells] [data-asset]`)].map(c => c.dataset.asset)", month)).ToList();
-            if (!ids.SequenceEqual(expected))
+            // A month taller than the screen is loaded page by page, only as far as it is near the window (see check 2.4).
+            // So the cells on the page must be exactly the FIRST ones of the server's list: same order, no gap, nothing deleted.
+            if (ids.Count == 0 || !ids.SequenceEqual(expected.Take(ids.Count)))
             {
-                return $"{month}: {ids.Count} cells on the page, {expected.Count} on the server (or a different order)";
+                return $"{month}: the {ids.Count} cells on the page are not the first {ids.Count} of the {expected.Count} on the server (or a different order)";
             }
         }
 
