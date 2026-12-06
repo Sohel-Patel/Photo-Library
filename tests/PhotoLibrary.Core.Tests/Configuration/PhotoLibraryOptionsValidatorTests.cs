@@ -46,15 +46,13 @@ public class PhotoLibraryOptionsValidatorTests
     [Theory]
     [InlineData("")]
     [InlineData("   ")]
-    public void Missing_storage_root_fails(string storageRoot)
+    public void MissingStorageRoot_IsAllowed_ForSetupMode(string storageRoot)
     {
+        // No storage folder yet: the server starts in setup mode and the wizard chooses one.
         var options = ValidOptions();
         options.StorageRoot = storageRoot;
 
-        var result = Validator.Validate(null, options);
-
-        Assert.True(result.Failed);
-        Assert.Contains("StorageRoot is not set", result.FailureMessage);
+        Assert.True(Validator.Validate(null, options).Succeeded);
     }
 
     [Fact]
@@ -250,7 +248,7 @@ public class PhotoLibraryOptionsValidatorTests
     {
         var options = new PhotoLibraryOptions
         {
-            StorageRoot = "", Port = 0, MaxStorageGb = 0, MinFreeSpaceGb = -1, MaxHashesPerCheck = 0,
+            StorageRoot = "photos", Port = 0, MaxStorageGb = 0, MinFreeSpaceGb = -1, MaxHashesPerCheck = 0,
             AssetPageSize = 0, MaxUploadSizeMb = 0, UploadExpirationHours = 0, UploadCleanupIntervalMinutes = 0,
             ThumbnailSmallPx = 0, ThumbnailPreviewPx = -1, ThumbnailQuality = 0, ThumbnailMemoryLimitMb = 0,
             ThumbnailWorkers = 0, ThumbnailBatchSize = 0, ThumbnailCheckIntervalMinutes = 0,

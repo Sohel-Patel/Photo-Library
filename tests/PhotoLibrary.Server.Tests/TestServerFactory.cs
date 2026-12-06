@@ -1,8 +1,8 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using PhotoLibrary.Core.Configuration;
 
 namespace PhotoLibrary.Server.Tests;
 
@@ -10,9 +10,17 @@ namespace PhotoLibrary.Server.Tests;
 /// Creates an in-memory test server with the given settings.
 /// Uses the "Testing" environment, so appsettings.Development.json (the dev StorageRoot) is not loaded.
 /// <paramref name="configureServices"/> can replace services, e.g. the clock.
+/// <para>
+/// Config file: every test server gets its own temp config file path (<c>ConfigFile</c> setting), unless the
+/// test gives one. So tests NEVER read or write the real %ProgramData%\PhotoLibrary\config.json.
+/// </para>
 /// </summary>
 internal static class TestServerFactory
 {
+    /// <summary>A new temp config file path (the file and its folder do not exist yet).</summary>
+    public static string NewConfigFilePath() =>
+        Path.Combine(Path.GetTempPath(), "PhotoLibraryTests", "config-" + Guid.NewGuid().ToString("N"), "config.json");
+
     public static WebApplicationFactory<Program> Create(
         IDictionary<string, string?> settings,
         Action<IServiceCollection>? configureServices = null) =>
@@ -21,7 +29,26 @@ internal static class TestServerFactory
             builder.UseEnvironment("Testing");
             // Find the web app's files (index.html) in the build output, as "dotnet run" does in Development.
             builder.UseStaticWebAssets();
-            builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(settings));
+
+            // UseSetting (not ConfigureAppConfiguration): these values reach Program as command line arguments,
+            // so they are known BEFORE the host is built. The server needs that to choose setup or normal mode.
+            if (!settings.ContainsKey(ConfigFileLocator.SettingName))
+            {
+                builder.UseSetting(ConfigFileLocator.SettingName, NewConfigFilePath());
+            }
+
+            // Program.cs really runs in tests. After a "choose storage" test it would start a second, REAL server
+            // (Kestrel on a real port) inside the test process. Never: the test makes its own normal-mode server.
+            builder.UseSetting(nameof(PhotoLibraryOptions.RestartInProcess), "false");
+
+            foreach (var (key, value) in settings)
+            {
+                if (value is not null)
+                {
+                    builder.UseSetting(key, value);
+                }
+            }
+
             builder.ConfigureTestServices(services => configureServices?.Invoke(services));
         });
 

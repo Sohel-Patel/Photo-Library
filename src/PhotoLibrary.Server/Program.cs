@@ -1,47 +1,39 @@
-using PhotoLibrary.Server.Api;
-using PhotoLibrary.Server.Auth;
-using PhotoLibrary.Server.Configuration;
-using PhotoLibrary.Server.Database;
+using Microsoft.Extensions.Options;
+using PhotoLibrary.Core.Configuration;
+using PhotoLibrary.Server;
 using PhotoLibrary.Server.Logging;
-using PhotoLibrary.Server.StartupCheck;
-using PhotoLibrary.Server.Storage;
-using PhotoLibrary.Server.Thumbnails;
-using PhotoLibrary.Server.Uploads;
-using PhotoLibrary.Server.WebApp;
+using PhotoLibrary.Server.Setup;
 using Serilog;
 
 Log.Logger = LoggingSetup.CreateStartupLogger();
 
 try
 {
-    var builder = WebApplication.CreateBuilder(args);
-
-    builder.AddPhotoLibraryConfiguration(args);
-    builder.Services.AddPhotoLibraryStorage();
-    builder.Services.AddPhotoLibraryDatabase(); // after storage: needs the data folder
-    builder.Services.AddPhotoLibraryAuth(builder.Configuration); // after storage: the signing key is in the data folder
-    builder.Services.AddPhotoLibraryApi();
-    builder.Services.AddPhotoLibraryUploads();
-    builder.Services.AddPhotoLibraryStartupCheck(); // after uploads, before thumbnails: runs before the thumbnail job
-    builder.Services.AddPhotoLibraryThumbnails();
-    builder.Services.AddPhotoLibraryLogging();
-
-    var app = builder.Build();
-
-    // One log line per HTTP request. Use the host's logger (console + file), not the
-    // static start-up logger, which writes to the console only.
-    app.UseSerilogRequestLogging(options =>
+    // Normally this runs once. After the setup wizard chose the storage folder, the setup-mode host stops
+    // and a new host starts in normal mode: same process, same port, the config file read again.
+    // Note: in tests this code really runs too (WebApplicationFactory); tests set RestartInProcess to false,
+    // so they never get a second, real server.
+    while (true)
     {
-        options.Logger = app.Services.GetRequiredService<Serilog.ILogger>();
-        options.GetLevel = RequestLogLevel.Choose; // web app files at Debug level, API requests at Information
-    });
-    app.UseAuthentication(); // reads the access token, if there is one
-    app.UseAuthorization();  // refuses requests that need a login but have no valid token
-    app.MapPhotoLibraryApi();
-    app.MapPhotoLibraryWebApp(); // after the API: "/" and every other non-API address load the web app
-    app.LogStartupInfo();
+        var app = ServerHost.Build(args);
+        // Read before RunAsync: it disposes the services at the end.
+        var restart = app.Services.GetRequiredService<ServerRestart>();
+        var restartInProcess = app.Services.GetRequiredService<IOptions<PhotoLibraryOptions>>().Value.RestartInProcess;
+        await app.RunAsync();
 
-    await app.RunAsync();
+        if (!restart.Requested)
+        {
+            break;
+        }
+
+        if (!restartInProcess)
+        {
+            Log.Information("Storage folder chosen. RestartInProcess is false: the server stops now and must be started again");
+            break;
+        }
+
+        Log.Information("Restarting with the storage folder chosen in the setup wizard");
+    }
 }
 catch (Exception ex) when (ex is not HostAbortedException) // HostAbortedException is normal in tests
 {

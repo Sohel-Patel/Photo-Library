@@ -2,7 +2,9 @@ using System.Reflection;
 using Microsoft.Extensions.Options;
 using PhotoLibrary.Core.Configuration;
 using PhotoLibrary.Core.Storage;
+using PhotoLibrary.Server.Configuration;
 using PhotoLibrary.Server.Networking;
+using PhotoLibrary.Server.Setup;
 using Serilog;
 
 namespace PhotoLibrary.Server.Logging;
@@ -62,11 +64,12 @@ public static class LoggingSetup
     // ASP.NET Core creates the logger while it builds the host, before the start-up checks run.
     // If the settings are invalid, we log to the console only and let the start-up check
     // (ValidateOnStart) report the clear error, instead of failing here.
+    // In setup mode there is no storage folder (no StorageLayout): console only.
     private static string? TryGetLogsFolder(IServiceProvider sp)
     {
         try
         {
-            return sp.GetRequiredService<StorageLayout>().Logs;
+            return sp.GetService<StorageLayout>()?.Logs;
         }
         catch (OptionsValidationException)
         {
@@ -78,14 +81,27 @@ public static class LoggingSetup
     /// Writes one line with the main settings when the server has started, then where to open it on the phone
     /// (for example "Open http://192.168.1.20:5080 on your phone").
     /// </summary>
-    public static void LogStartupInfo(this WebApplication app)
+    public static void LogStartupInfo(this WebApplication app, ServerMode mode)
     {
         app.Lifetime.ApplicationStarted.Register(() =>
         {
             var options = app.Services.GetRequiredService<IOptions<PhotoLibraryOptions>>().Value;
-            app.Logger.LogInformation(
-                "PhotoLibrary {Version} started. StorageRoot: {StorageRoot}, Port: {Port}, Environment: {Environment}",
-                AppVersion.Full, options.StorageRoot, options.Port, app.Environment.EnvironmentName);
+            if (mode.IsSetupMode)
+            {
+                var configFile = app.Services.GetRequiredService<ConfigFileInfo>().Path;
+                app.Logger.LogInformation(
+                    "PhotoLibrary {Version} started in setup mode: no StorageRoot yet. Port: {Port}, Config file: {ConfigFile}, Environment: {Environment}",
+                    AppVersion.Full, options.Port, configFile, app.Environment.EnvironmentName);
+                app.Logger.LogWarning(
+                    "Setup needed: open http://localhost:{Port} in a browser to choose the storage folder and create the admin account",
+                    options.Port);
+            }
+            else
+            {
+                app.Logger.LogInformation(
+                    "PhotoLibrary {Version} started. StorageRoot: {StorageRoot}, Port: {Port}, Environment: {Environment}",
+                    AppVersion.Full, options.StorageRoot, options.Port, app.Environment.EnvironmentName);
+            }
 
             // Tests can register their own adapter list; the real server reads the adapters of this computer.
             var readAdapters = app.Services.GetService<Func<IReadOnlyList<NetworkAdapterInfo>>>()

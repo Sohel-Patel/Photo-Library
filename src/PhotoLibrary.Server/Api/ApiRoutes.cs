@@ -7,10 +7,9 @@ namespace PhotoLibrary.Server.Api;
 
 public static class ApiRoutes
 {
-    /// <summary>Checks request bodies against their [Required] / [MaxLength] rules before an endpoint runs.</summary>
+    /// <summary>The services behind the API endpoints. (Request body checks: AddValidation in ServerHost.)</summary>
     public static IServiceCollection AddPhotoLibraryApi(this IServiceCollection services)
     {
-        services.AddValidation();
         services.AddScoped<AssetCheckService>();
         services.AddScoped<TimelineService>();
         services.AddScoped<AssetFileService>();

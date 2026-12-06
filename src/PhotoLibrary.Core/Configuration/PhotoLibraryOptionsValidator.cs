@@ -12,11 +12,8 @@ public sealed class PhotoLibraryOptionsValidator : IValidateOptions<PhotoLibrary
     {
         var errors = new List<string>();
 
-        if (string.IsNullOrWhiteSpace(options.StorageRoot))
-        {
-            errors.Add("StorageRoot is not set. Set it in the config file or with the PHOTOLIBRARY_StorageRoot environment variable.");
-        }
-        else if (!Path.IsPathFullyQualified(options.StorageRoot))
+        // An empty StorageRoot is allowed: the server then starts in setup mode and the wizard chooses the folder.
+        if (!string.IsNullOrWhiteSpace(options.StorageRoot) && !Path.IsPathFullyQualified(options.StorageRoot))
         {
             errors.Add($"StorageRoot must be an absolute path, but it is '{options.StorageRoot}'.");
         }

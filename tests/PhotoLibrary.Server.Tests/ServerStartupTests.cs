@@ -122,14 +122,15 @@ public sealed class ServerStartupTests : IDisposable
     }
 
     [Fact]
-    public void Server_does_not_start_without_storage_root()
+    public void RelativeStorageRoot_StillStopsTheStart()
     {
+        // No StorageRoot = setup mode (see SetupModeTests). But a relative one is a mistake: stop with a clear error.
         var error = TestServerFactory.AssertStartFails<OptionsValidationException>(new Dictionary<string, string?>
         {
-            ["StorageRoot"] = "",
+            ["StorageRoot"] = "photos",
         });
 
-        Assert.Contains("StorageRoot is not set", error.Message);
+        Assert.Contains("StorageRoot must be an absolute path", error.Message);
     }
 
     [Fact]

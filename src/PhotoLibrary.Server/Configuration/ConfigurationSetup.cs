@@ -1,4 +1,7 @@
 using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Microsoft.Extensions.Configuration.CommandLine;
+using Microsoft.Extensions.Configuration.EnvironmentVariables;
+using Microsoft.Extensions.Configuration.Json;
 using Microsoft.Extensions.Options;
 using PhotoLibrary.Core.Configuration;
 
@@ -10,14 +13,21 @@ public static class ConfigurationSetup
     /// Adds the config sources and registers <see cref="PhotoLibraryOptions"/>.
     /// Order of sources (a later one wins):
     /// 1. appsettings.json, 2. appsettings.{Environment}.json (added by ASP.NET Core),
-    /// 3. the OS config file, 4. PHOTOLIBRARY_ environment variables, 5. command line.
+    /// 3. the OS config file (or the file given with --ConfigFile), 4. PHOTOLIBRARY_ environment variables, 5. command line.
     /// </summary>
     public static WebApplicationBuilder AddPhotoLibraryConfiguration(this WebApplicationBuilder builder, string[] args)
     {
+        // The command line is already read here (ASP.NET Core adds it first), so "--ConfigFile <path>" works.
+        var configFile = ConfigFileLocator.GetPath(builder.Configuration[ConfigFileLocator.SettingName]);
+        var configFileSource = new JsonConfigurationSource { Path = configFile, Optional = true, ReloadOnChange = false };
+        configFileSource.ResolveFileProvider(); // a full path: read it from its own folder
+        ((IConfigurationBuilder)builder.Configuration).Add(configFileSource);
+
         builder.Configuration
-            .AddJsonFile(ConfigFileLocator.GetPath(), optional: true, reloadOnChange: false)
             .AddEnvironmentVariables(PhotoLibraryOptions.EnvironmentPrefix)
             .AddCommandLine(args);
+
+        builder.Services.AddSingleton(new ConfigFileInfo(configFile, configFileSource));
 
         builder.Services.AddSingleton<IValidateOptions<PhotoLibraryOptions>, PhotoLibraryOptionsValidator>();
         builder.Services.AddOptions<PhotoLibraryOptions>()
@@ -55,5 +65,41 @@ public static class ConfigurationSetup
             });
 
         return builder;
+    }
+}
+
+/// <summary>The config file this server reads (and the setup wizard writes), and its place among the config sources.</summary>
+public sealed class ConfigFileInfo(string path, JsonConfigurationSource source)
+{
+    /// <summary>Full path of the config file. It may not exist yet.</summary>
+    public string Path { get; } = path;
+
+    /// <summary>
+    /// True if writing <paramref name="key"/> into the config file changes the value the server reads at its next start:
+    /// no later source (environment variable, command line) sets it. Otherwise <paramref name="setBy"/> says where it is set.
+    /// </summary>
+    public bool Decides(IConfiguration configuration, string key, out string setBy)
+    {
+        setBy = "";
+        if (configuration is not IConfigurationRoot root)
+        {
+            return true;
+        }
+
+        // The last source that has the key wins (the same rule the config system uses).
+        var winner = root.Providers.LastOrDefault(provider => provider.TryGet(key, out _));
+        if (winner is null || winner is JsonConfigurationProvider configFile && ReferenceEquals(configFile.Source, source))
+        {
+            return true;
+        }
+
+        setBy = winner switch
+        {
+            EnvironmentVariablesConfigurationProvider => $"an environment variable ({PhotoLibraryOptions.EnvironmentPrefix}{key})",
+            CommandLineConfigurationProvider => "the command line",
+            JsonConfigurationProvider otherFile => $"the settings file {otherFile.Source.Path}",
+            _ => winner.ToString() ?? "another settings source",
+        };
+        return false;
     }
 }

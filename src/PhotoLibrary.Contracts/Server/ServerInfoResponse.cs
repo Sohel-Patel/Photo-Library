@@ -7,4 +7,8 @@ namespace PhotoLibrary.Contracts.Server;
 /// <param name="Name">The app's name, to show in the title bar.</param>
 /// <param name="Version">The server version, for example "1.0.0".</param>
 /// <param name="SetupDone">False while the server has no account yet: then the app shows the setup page.</param>
-public sealed record ServerInfoResponse(string Name, string Version, bool SetupDone);
+/// <param name="StorageReady">
+/// False while the server runs in setup mode (no storage folder chosen yet). The setup wizard waits for
+/// true after it chose the folder, because the server then restarts.
+/// </param>
+public sealed record ServerInfoResponse(string Name, string Version, bool SetupDone, bool StorageReady = true);

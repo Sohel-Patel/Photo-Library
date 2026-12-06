@@ -15,6 +15,7 @@ public sealed class ServerInfoTests
         var info = await server.Client.GetFromJsonAsync<ServerInfoResponse>("/api/v1/server/info");
 
         Assert.False(info!.SetupDone);
+        Assert.True(info.StorageReady); // normal mode: the storage folder is known
     }
 
     [Fact]

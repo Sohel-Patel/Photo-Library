@@ -22,6 +22,14 @@ public sealed class PhotoLibraryOptions
     /// </summary>
     public bool ListenOnNetwork { get; set; }
 
+    /// <summary>
+    /// What the server does after the setup wizard chose the storage folder.
+    /// True (the setting in appsettings.json): it restarts itself inside the same process, in a few seconds.
+    /// False: the process ends, and whoever started it (Windows Service, systemd, Docker) must start it again.
+    /// Tests use false, so a test never starts a second, real server.
+    /// </summary>
+    public bool RestartInProcess { get; set; }
+
     /// <summary>Total storage limit in GB. Null means no limit.</summary>
     public int? MaxStorageGb { get; set; }
 

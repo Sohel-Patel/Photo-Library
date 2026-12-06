@@ -39,4 +39,13 @@ public class ConfigFileLocatorTests
 
         Assert.Equal("/etc/photolibrary/config.json", path);
     }
+
+    [Fact]
+    public void ConfigFileSetting_WinsOverEverything()
+    {
+        // Tests and visual checks give "--ConfigFile <temp path>", so they never use the real machine file.
+        var path = ConfigFileLocator.GetPath(configFileSetting: "/tmp/check/config.json");
+
+        Assert.Equal("/tmp/check/config.json", path);
+    }
 }
