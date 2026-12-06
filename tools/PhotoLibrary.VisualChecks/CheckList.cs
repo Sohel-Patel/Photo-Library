@@ -12,6 +12,7 @@ public static class CheckList
         new WebShellCheck(),
         new SetupWizardCheck(),
         new TimelineCheck(),
+        new ViewerCheck(),
         new NetworkAccessCheck(),
     ];
 }

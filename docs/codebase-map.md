@@ -1,5 +1,5 @@
 # Codebase Map
-_Last updated: 2026-12-06 (after Phase 2.5c)_
+_Last updated: 2026-12-06 (after Phase 2.5d)_
 
 ## Stack
 - .NET 10 (SDK pinned in `global.json`), C#, nullable on, warnings are errors (`Directory.Build.props`)
@@ -101,11 +101,13 @@ _Last updated: 2026-12-06 (after Phase 2.5c)_
 - Tests: `tests/PhotoLibrary.UI.Tests/Timeline/`; pretend library `FakeTimeline.cs` (used through `FakeServer.Timeline`)
 - Details and decisions: `docs/tasks/2.4-timeline-grid.md`
 
-### Photo viewer (task 2.5, in progress: 2.5a, 2.5b and 2.5c done; 2.5d visual check 2.5 to come)
+### Photo viewer (task 2.5, done)
 - `UI/Viewer/ViewerState.cs` — plain C# rules: open, next/previous over pages and months, what to show (small thumbnail then preview, video original, download link), preload list, close. Uses `TimelineState.Pin/Unpin/TryFind/LoadUntilAsync` (the viewer's month is never thrown away; grid and viewer share one page lock)
 - Screen: `UI/Components/Viewer/PhotoViewer.razor` — black layer on top of the grid, shown by `TimelineGrid` while `ViewerState.IsOpen` (the grid stays underneath, so it keeps its scroll place). Browser side: `UI/wwwroot/js/viewer.js` (keys, swipe, focus trap, wheel lock, preloading, "failed" mark on a broken picture or video). Styles: "Photo viewer" in `Web/wwwroot/css/app.css`
 - Opening: cells have `data-asset` (the id), `tabindex`, `role=button`, a label (`AssetCells.LabelFor`); ONE click/Enter/Space listener on the grid in `timeline.js` calls `TimelineGrid.OnOpen`. Closing: `TimelineGrid` notes the last photo, and `timeline.js` `reveal(id)` focuses its cell and scrolls only if the cell is not fully on the screen
 - Back button: opening adds `#viewer` to the address (`TimelineGrid.OnOpen` → `NavigationManager`); `LocationChanged` with `#viewer` gone closes the viewer. Close button and Esc call `RequestCloseAsync` → `timeline.js` `goBack()` (`history.back()`), so no leftover entry. Forward onto `#viewer` (viewer closed) and a page loaded with `#viewer` replace the address by the clean one
+- Visual check `2.5` (`Checks/ViewerCheck.cs`, needs login, dev server running): desktop 1280x800 and phone 390x844 (touch), each in a fresh browser, compared with `DevApi` (every month, in grid order): open (small thumbnail, preview loaded, no original of a photo asked for), Next/Previous over the whole library both ways (keys or CDP touch swipes on every second step, buttons on the others; first/last item have no Previous/Next), Download (file name + size), video (length, plays, jumps, 206, arrows on the video do not change the item), close by button / Esc / Back (same `scrollY`, focus on the cell, no `#viewer`), Forward after Back, close on a far photo (grid scrolls to it), no scrolling behind the viewer. The swipe helper rests the finger and waits before the next tap (a fling makes Chrome swallow the next tap)
+- `viewer.js` sets `history.scrollRestoration = 'manual'` while the viewer is open: otherwise, after Back, the browser can put the page back to its saved scroll position AFTER the grid scrolled to the last photo shown
 - Details and decisions: `docs/tasks/2.5-photo-viewer.md`
 
 ### Web app (UI)

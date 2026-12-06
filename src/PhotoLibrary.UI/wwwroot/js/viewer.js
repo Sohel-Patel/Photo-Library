@@ -4,7 +4,8 @@
 //  2. swipe left / right on a touch screen = next / previous (not on a video: its seek bar is dragged sideways);
 //  3. keeps the page behind from scrolling, and the keyboard focus inside the viewer;
 //  4. loads the pictures before and after the shown one in the background;
-//  5. tells the page when a picture or video could not be loaded (a class "failed" on its stage).
+//  5. tells the page when a picture or video could not be loaded (a class "failed" on its stage);
+//  6. while open, stops the browser from restoring scroll positions by itself (see "scrollRestoration" below).
 
 const SWIPE_MIN_PX = 50;
 const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End']);
@@ -13,6 +14,12 @@ const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home
 export function start(dotNet, root) {
     let swipe = null; // where a finger went down: { x, y, id }
     const preloaded = new Map(); // url -> Image, so a picture is asked for once (and kept while the viewer is open)
+
+    // Closing goes through history.back(). The browser would then put the page back to the scroll position it saved for
+    // the grid entry, sometimes a moment AFTER the grid scrolled to the last photo shown. So while the viewer is open the
+    // browser does not restore scroll positions by itself (set back to what it was when the viewer is disposed).
+    const savedRestoration = history.scrollRestoration;
+    history.scrollRestoration = 'manual';
 
     // The keyboard goes into the viewer at once.
     root.focus({ preventScroll: true });
@@ -141,6 +148,7 @@ export function start(dotNet, root) {
             root.removeEventListener('wheel', onWheel);
             root.removeEventListener('error', onError, true);
             preloaded.clear();
+            history.scrollRestoration = savedRestoration;
         },
     };
 }
