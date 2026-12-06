@@ -346,6 +346,30 @@ public sealed class ViewerStateTests : IDisposable
     }
 
     [Fact]
+    public async Task Delete_BeforeTheLastItemOfAMonth_NeverLetsThePageReadAnItemThatIsNotThere()
+    {
+        // Found by visual check 2.6: the page draws again inside "take the item out of the grid", and read the shown item
+        // with an index that was one too high (the item after the deleted one had just moved one place up).
+        Library.Months.Add(new("2026-12", 5));
+        var (timeline, viewer) = await StartAsync();
+        var month = await OpenAsync(timeline, viewer, "2026-12", 3);
+        var lastOfTheMonth = month.Items[4].Id;
+        var drawn = new List<Guid?>();
+        timeline.Changed += () =>
+        {
+            _ = viewer.DateText; // what the viewer's page reads on every draw
+            drawn.Add(viewer.Current?.Id);
+        };
+
+        var result = await viewer.DeleteCurrentAsync(_ct);
+
+        Assert.Equal(DeleteResult.Deleted, result);
+        Assert.Equal(lastOfTheMonth, viewer.Current!.Id);
+        Assert.NotEmpty(drawn);
+        Assert.All(drawn, id => Assert.Equal(lastOfTheMonth, id)); // every draw saw the item that is shown, never a wrong one
+    }
+
+    [Fact]
     public async Task Delete_OnTheOldestItem_ShowsThePreviousOne()
     {
         Library.Months.Add(new("2026-12", 3));

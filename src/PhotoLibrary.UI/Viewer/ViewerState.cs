@@ -283,10 +283,19 @@ public sealed class ViewerState(TimelineState timeline, TrashClient trash)
     }
 
     // Takes the item out of the grid. The item shown now (if any) is a different one; taking an item out of its month
-    // moves the items after it one place up, so find the shown one again.
+    // moves the items after it one place up, so the shown one gets a new place in the list.
+    // The page draws again INSIDE timeline.Remove (it listens to the timeline), and reads the shown item then. So the
+    // index must already be right before the removal: fixing it afterwards leaves one draw with an index that is one
+    // too high (found by visual check 2.6: the shown item was the last of its month).
     private void RemoveFromGrid(Guid assetId)
     {
         var shownId = _month is null ? (Guid?)null : _month.Items[_index].Id;
+        if (_month is not null && timeline.TryFind(assetId, out var removedMonth, out var removedIndex)
+            && removedMonth == _month && removedIndex < _index)
+        {
+            _index--;
+        }
+
         timeline.Remove(assetId);
 
         if (shownId is { } shown && timeline.TryFind(shown, out var month, out var index))

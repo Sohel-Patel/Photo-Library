@@ -118,7 +118,7 @@ public sealed class TimelineCheck : IVisualCheck
     }
 
     // Names, sizes and times of every file in a folder, in one string, to see whether anything changed.
-    private static string DescribeFiles(string folder) =>
+    internal static string DescribeFiles(string folder) =>
         Directory.Exists(folder)
             ? string.Join("\n", Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)
                 .Order(StringComparer.Ordinal)

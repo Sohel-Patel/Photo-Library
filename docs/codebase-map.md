@@ -1,5 +1,5 @@
 # Codebase Map
-_Last updated: 2026-12-06 (after Phase 2.5d)_
+_Last updated: 2026-12-06 (after Phase 2.6e)_
 
 ## Stack
 - .NET 10 (SDK pinned in `global.json`), C#, nullable on, warnings are errors (`Directory.Build.props`)
@@ -17,8 +17,8 @@ _Last updated: 2026-12-06 (after Phase 2.5d)_
 - `src/PhotoLibrary.Web` — Blazor WASM app: pages, layouts, browser-only services
 - `tests/` — Core.Tests, Server.Tests (WebApplicationFactory), UI.Tests, VisualChecks.Tests
 - `tools/PhotoLibrary.UploadTool` — CLI that uploads a folder over tus (used for the Phase 1 gate)
-- `tools/PhotoLibrary.VisualChecks` — Playwright screenshot checks, one class per task in `Checks/`; `TempServer.cs` starts (and can restart) a real server on an empty temp folder with its own config file, for wizard checks; `PublishedServer.cs` publishes a Release build and runs it on a temp copy of `.devdata` (`StorageCopy.cs`) on a free port, for check 2.4
-- `docs/plan.md` — full plan; `docs/tasks/` — detailed notes for bigger tasks (2.2f, 2.3, 2.4)
+- `tools/PhotoLibrary.VisualChecks` — Playwright screenshot checks, one class per task in `Checks/`; `TempServer.cs` starts (and can restart) a real server on an empty temp folder with its own config file, for wizard checks; `PublishedServer.cs` publishes a Release build and runs it on a temp copy of `.devdata` (`StorageCopy.cs`) on a free port, for check 2.4; `CopyServer.cs` runs the built Debug server on such a copy, for check 2.6 (deleting). `StorageCopy` makes `2.4-<id>` / `2.6-<id>` folders in `%TEMP%PhotoLibrary.VisualChecks` and copies the database with the SQLite backup API
+- `docs/plan.md` — full plan; `docs/tasks/` — detailed notes for bigger tasks (2.2f, 2.3, 2.4, 2.5, 2.6)
 
 ## Entry points
 - `src/PhotoLibrary.Server/Program.cs` — loop: build host, run, restart in-process after the setup wizard picks storage
@@ -78,7 +78,7 @@ _Last updated: 2026-12-06 (after Phase 2.5d)_
 - `Server/Api/FileEndpoints.cs` → `Assets/AssetFileService.cs`; links made by `Assets/FileUrlService.cs`
 - `Server/Api/TimelineEndpoints.cs` → `Assets/TimelineService.cs` (+ `Core/Assets/TimelineMonth.cs`)
 
-### Trash (task 2.6, in progress: 2.6a-d done, 2.6e visual check + docs left)
+### Trash (task 2.6, done)
 - `Server/Trash/TrashService.cs` — move to trash, restore, trash list (one UPDATE each, no file touched); endpoints `DELETE /assets/{id}`, `POST /assets/{id}/restore` (`Api/AssetEndpoints.cs`), `GET /trash` (`Api/TrashEndpoints.cs`)
 - `Server/Trash/TrashPurger.cs` — the ONLY code that deletes an original: note → safety checks → original → thumbnails → row; `DELETE /trash/{id}`, `POST /trash/empty` (`Api/TrashEndpoints.cs`)
 - `Server/Trash/TrashPurgeHostedService.cs` — first pass in `StartAsync` (before requests), then every `TrashPurgeIntervalMinutes` or when `TrashSignal` rings; `TrashSetup.cs` registers it all (after the startup check in `ServerHost`)
@@ -90,6 +90,7 @@ _Last updated: 2026-12-06 (after Phase 2.5d)_
 - Screens (2.6d): `UI/Components/ConfirmDialog.razor` + `wwwroot/js/dialog.js` (one question dialog on the native `<dialog>` + `showModal()`; Cancel has the focus; Esc / click beside it = Cancel; used by the viewer and the Trash page). Viewer: Delete button (`viewer-delete`) and Delete key (`viewer.js` → `PhotoViewer.OnDeleteRequested`) ask "Move to trash?" → `ViewerState.DeleteCurrentAsync`; `viewer.js` ignores all its keys (and swipes on the dialog) while a `dialog[open]` exists. Last item deleted → the viewer closes itself; `TimelineGrid.OnStateChanged` sees "viewer closed while `_historyEntry` is still true" and goes back one step in the history (not the viewer: it is already disposed and its token cancelled by then)
 - Trash page: `Web/Pages/TrashPage.razor` (`/trash`) → `UI/Components/Trash/TrashGrid.razor` (makes its own `TrashState`; Restore, Delete forever (asks), Empty trash (asks with the count), Show more); words with numbers in `UI/Trash/TrashTexts.cs`. Top bar (`UI/Components/TopBar.razor`): "Photos" / "Trash" `NavLink`s (own row under 600 px). Styles: "Question dialog" and "Trash page" in `Web/wwwroot/css/app.css`
 - Tests: `tests/PhotoLibrary.Server.Tests/Trash/`, `tests/PhotoLibrary.Core.Tests/Trash/`, `tests/PhotoLibrary.UI.Tests/Trash/`; the pretend server (`FakeTimeline`) has the trash routes and slow-answer gates
+- Visual check `2.6` (`Checks/TrashCheck.cs`, needs the dev login; dev server on 5080 only for the login): it DELETES, so each size (desktop 1280x800, phone 390x844 touch) runs on its OWN fresh temp copy of `.devdata` (`StorageCopy`, prefix `2.6-`) with its own server (`CopyServer`: built Debug server, free port, `--AssetPageSize 5`, refuses a storage root outside `%TEMP%PhotoLibrary.VisualChecks`). Step 0 changes the copy with SQLite BEFORE the start (one item 31 days in the trash, one with the delete-forever note and its original already gone) and checks the first purge pass; then Delete in the viewer (photo, a playing video, the only item of a month, the oldest item; Cancel, Esc / tap beside it, confirm; button colours), Trash page, Show more (pages of 5), Restore, Delete forever (files + row + storage sum), Empty trash; at the end `.devdata/library` and `thumbs` must list the same files as before. Run `dotnet build` first. Found a real bug the unit tests missed (see `docs/tasks/2.6-trash.md`)
 
 ### Thumbnails (background)
 - `Server/Thumbnails/ThumbnailHostedService.cs` → `ThumbnailJob.cs` → `ThumbnailService.cs` → `Core/Thumbnails/ThumbnailGenerator.cs`
@@ -128,6 +129,7 @@ _Last updated: 2026-12-06 (after Phase 2.5d)_
 - Pages: `Web/Pages/` (Home = photo grid, TrashPage, Login, SetupPage, NotFound); layouts: `Web/Layout/`
 - Shared components: `UI/Components/` (LoginForm, TopBar — server name + Photos/Trash links, ConfirmDialog); styles: `Web/wwwroot/css/app.css`
 - A method that JavaScript calls (`[JSInvokable]`) does NOT draw the component again by itself (a button click does): call `StateHasChanged()` when it changed something the page shows
+- A page draws again INSIDE the event of a state class (`TimelineState.Changed` → grid → viewer), at once, not later. So a state class must be consistent (indexes, current item) BEFORE it changes something that raises `Changed`, not after. `ViewerState.RemoveFromGrid` fixes its index before `timeline.Remove` for this reason (a bug that only a browser run showed first)
 
 ## Conventions
 - New endpoint: `Server/Api/<Area>Endpoints.cs` with a static `Map(group)`, wired in `ApiRoutes.MapPhotoLibraryApi`; service in `Server/<Area>/`, registered in `AddPhotoLibraryApi` or a `<Area>Setup.cs`
@@ -156,6 +158,6 @@ _Last updated: 2026-12-06 (after Phase 2.5d)_
 - `/api/v1/files` is anonymous on purpose: signed links are the proof
 - Blazor builds a page AGAIN when the login state changes (e.g. the wizard logs in at its last step): a page that loads data in `OnInitializedAsync` runs twice. `SetupWizard.LoadAsync` guards this (`_accountCreated`)
 - `UI` must not reference `Core` (it holds the image library): `UI/Setup/ByteFormat.cs` repeats the size formatting of `Core/Storage/StorageFolderCheck.cs`
-- `.devdata/` is the dev storage root (git-ignored). Only the dev server opens it; check 2.4's Release server works on a temp copy (`%TEMP%\PhotoLibrary.VisualChecks\2.4-<id>`, deleted at the end, leftovers deleted at the next run)
+- `.devdata/` is the dev storage root (git-ignored). Only the dev server opens it; checks that start their own server work on a temp copy (`%TEMP%\PhotoLibrary.VisualChecks\2.4-<id>` for check 2.4, `2.6-<id>` for check 2.6; deleted at the end, leftovers of both kinds deleted at the next run). A check that deletes things (2.6) must NEVER run on `.devdata` itself
 - Skip `src/PhotoLibrary.Data/Migrations/` contents (generated)
 - `PhotoLibrary.Mobile` does not exist yet (Phase 3)

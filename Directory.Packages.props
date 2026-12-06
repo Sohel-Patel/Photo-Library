@@ -29,6 +29,8 @@
 
     <!-- Tools -->
     <PackageVersion Include="Microsoft.Playwright" Version="1.65.2" />
+    <!-- The check tool reads and changes the database of a temp COPY (check 2.6) and copies it with the backup API. Same version as the one EF Core uses. -->
+    <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.15" />
 
     <!-- Tests -->
     <PackageVersion Include="coverlet.collector" Version="6.0.4" />

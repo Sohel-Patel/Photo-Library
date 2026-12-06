@@ -13,6 +13,7 @@ public static class CheckList
         new SetupWizardCheck(),
         new TimelineCheck(),
         new ViewerCheck(),
+        new TrashCheck(),
         new NetworkAccessCheck(),
     ];
 }

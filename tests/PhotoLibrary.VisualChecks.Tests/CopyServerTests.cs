@@ -1,0 +1,62 @@
+using PhotoLibrary.VisualChecks;
+
+namespace PhotoLibrary.VisualChecks.Tests;
+
+/// <summary>
+/// The server that runs on a temp copy of the dev library (check 2.6). Its safety rule is the most important part:
+/// it must never be started on a storage root outside the temp folder of the checks. No server is started here.
+/// </summary>
+public sealed class CopyServerTests
+{
+    private static readonly string TempParent = Path.Combine(Path.GetTempPath(), StorageCopy.ParentFolderName);
+
+    [Fact]
+    public void CopyServer_RefusesAStorageRootOutsideTheTempFolder()
+    {
+        var devData = Path.Combine(TempServerRepoRoot(), ".devdata");
+
+        var error = Assert.Throws<VisualCheckException>(() => CopyServer.EnsureInsideTempFolder(devData, TempParent));
+
+        Assert.Contains("refuses to start", error.Message);
+    }
+
+    [Fact]
+    public void CopyServer_RefusesAFolderThatOnlyLooksLikeTheTempFolder()
+    {
+        var lookAlike = TempParent + "-other" + Path.DirectorySeparatorChar + "2.6-abc" + Path.DirectorySeparatorChar + "storage";
+        var escapes = Path.Combine(TempParent, "2.6-abc", "..", "..", "somewhere", "storage");
+
+        Assert.Throws<VisualCheckException>(() => CopyServer.EnsureInsideTempFolder(lookAlike, TempParent));
+        Assert.Throws<VisualCheckException>(() => CopyServer.EnsureInsideTempFolder(escapes, TempParent));
+    }
+
+    [Fact]
+    public void CopyServer_RefusesTheTempFolderItself()
+    {
+        Assert.Throws<VisualCheckException>(() => CopyServer.EnsureInsideTempFolder(TempParent, TempParent));
+    }
+
+    [Fact]
+    public void CopyServer_AcceptsTheStorageOfACopy()
+    {
+        var storage = Path.Combine(TempParent, "2.6-" + Guid.NewGuid().ToString("N"), "storage");
+
+        CopyServer.EnsureInsideTempFolder(storage, TempParent);
+    }
+
+    [Fact]
+    public void CopyServer_ArgumentsUseTheCopyAndStayOnThisComputer()
+    {
+        var arguments = CopyServer.BuildArguments(@"C:\t\config.json", @"C:\t\storage", 51234, ["--AssetPageSize", "5"]);
+
+        Assert.Equal(["--ConfigFile", @"C:\t\config.json"], arguments.Take(2));
+        Assert.Contains("--StorageRoot", arguments);
+        Assert.Equal(@"C:\t\storage", arguments[arguments.ToList().IndexOf("--StorageRoot") + 1]);
+        Assert.Equal("51234", arguments[arguments.ToList().IndexOf("--Port") + 1]);
+        Assert.Equal("false", arguments[arguments.ToList().IndexOf("--ListenOnNetwork") + 1]);
+        Assert.Equal(["--AssetPageSize", "5"], arguments.TakeLast(2));
+        Assert.DoesNotContain(arguments, argument => argument.Contains(".devdata", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static string TempServerRepoRoot() => TempServer.FindRepoRoot(AppContext.BaseDirectory);
+}

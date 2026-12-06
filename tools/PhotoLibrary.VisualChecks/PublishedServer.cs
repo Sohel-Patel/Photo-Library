@@ -83,7 +83,7 @@ public sealed class PublishedServer : IAsyncDisposable
             say($"deleted {leftovers} leftover temp folder(s) of an earlier run that crashed");
         }
 
-        var copy = await StorageCopy.CreateAsync(devLibrary, StorageCopy.DefaultParent, cancellationToken);
+        var copy = await StorageCopy.CreateAsync(devLibrary, StorageCopy.DefaultParent, StorageCopy.PrefixOfCheck24, cancellationToken);
         say($"copied the dev library ({copy.Files} files, {copy.Bytes / 1024.0 / 1024.0:0.0} MB) to {copy.Folder}");
         try
         {

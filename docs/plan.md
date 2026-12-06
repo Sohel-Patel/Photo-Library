@@ -126,7 +126,8 @@ public class Asset
     public bool IsFavorite { get; set; }
     public Guid? SourceDeviceId { get; set; }
     public DateTime UploadedAtUtc { get; set; }
-    public DateTime? DeletedAtUtc { get; set; }         // in trash; purged after 30 days
+    public DateTime? DeletedAtUtc { get; set; }         // in trash; deleted forever after TrashDays (30)
+    public DateTime? PurgeRequestedAtUtc { get; set; }  // "delete forever has begun" note: written BEFORE any file is deleted (see docs/tasks/2.6-trash.md)
 }
 ```
 
@@ -139,7 +140,7 @@ public class Asset
 | AlbumAsset | AlbumId, AssetId | Many-to-many |
 | ServerSetting | Key, Value | Wizard choices: `ServerName`, and `MaxStorageGb` (only if a limit was chosen). A `MaxStorageGb` in the config file wins |
 
-**Indexes:** unique (OwnerId, Sha256); (OwnerId, TakenAtUtc DESC); (DeletedAtUtc); (OwnerId, DeletedAtUtc, TakenAtLocal) for the timeline months; (ThumbStatus, Type, UploadedAtUtc) for the thumbnail job, so it does not read the whole Assets table each time it wakes up.
+**Indexes:** unique (OwnerId, Sha256); (OwnerId, TakenAtUtc DESC); (DeletedAtUtc); (PurgeRequestedAtUtc); (RelativePath) for "does another row use this file?"; (OwnerId, DeletedAtUtc, TakenAtLocal) for the timeline months; (ThumbStatus, Type, UploadedAtUtc) for the thumbnail job, so it does not read the whole Assets table each time it wakes up.
 
 ## API and backup flow
 
@@ -163,8 +164,11 @@ public class Asset
 | GET | `/api/v1/assets/{id}/thumbnail?size=small` | Thumbnail (`size=preview` for viewer) |
 | GET | `/api/v1/assets/{id}/original` | Original, with Range support |
 | GET | `/api/v1/files/{id}/{small\|preview\|original}?u=&v=&exp=&sig=` | Signed link, no token (for img and video tags) |
-| DELETE | `/api/v1/assets/{id}` | Move to trash |
-| POST | `/api/v1/assets/{id}/restore` | Restore from trash |
+| DELETE | `/api/v1/assets/{id}` | Move to trash (204; already in the trash: 204, the date is kept; not yours: 404) |
+| POST | `/api/v1/assets/{id}/restore` | Restore from trash (204; 409 if deleting forever has begun or the file is gone) |
+| GET | `/api/v1/trash?cursor=` | The trash, newest deleted first: `Items` (asset + `DeletedAtUtc` + `DaysLeft`), `NextCursor`, `TotalCount`, `TrashDays` |
+| DELETE | `/api/v1/trash/{id}` | Delete forever (only an item that is in the trash, else 404): note first, then original, thumbnails, row (204) |
+| POST | `/api/v1/trash/empty` | Delete forever everything in my trash (202 with the count; the files are finished in the background) |
 | GET, POST | `/api/v1/albums` | Albums (Phase 5) |
 | GET | `/api/v1/admin/library-report` | Admin only: counts per status, duplicates, DB vs disk, failed list |
 

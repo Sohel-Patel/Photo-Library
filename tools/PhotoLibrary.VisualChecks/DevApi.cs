@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using PhotoLibrary.Contracts.Assets;
 using PhotoLibrary.Contracts.Auth;
 using PhotoLibrary.Contracts.Timeline;
+using PhotoLibrary.Contracts.Trash;
 
 namespace PhotoLibrary.VisualChecks;
 
@@ -68,6 +69,36 @@ public sealed class DevApi
         }
 
         return null;
+    }
+
+    /// <summary>The whole trash (every page), newest deleted first, and the count the server reports.</summary>
+    public async Task<(IReadOnlyList<TrashItem> Items, int TotalCount)> GetTrashAsync(CancellationToken cancellationToken)
+    {
+        var all = new List<TrashItem>();
+        var total = 0;
+        string? cursor = null;
+        do
+        {
+            var url = "api/v1/trash" + (cursor is null ? "" : $"?cursor={Uri.EscapeDataString(cursor)}");
+            var page = await _http.GetFromJsonAsync<TrashPageResponse>(url, cancellationToken)
+                ?? throw new VisualCheckException("The trash list was empty.");
+            all.AddRange(page.Items);
+            total = page.TotalCount;
+            cursor = page.NextCursor;
+        }
+        while (cursor is not null);
+
+        return (all, total);
+    }
+
+    /// <summary>Moves one item to the trash (the same call as the viewer's Delete). Used to fill the trash quickly.</summary>
+    public async Task MoveToTrashAsync(Guid assetId, CancellationToken cancellationToken)
+    {
+        using var response = await _http.DeleteAsync($"api/v1/assets/{assetId:D}", cancellationToken);
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new VisualCheckException($"Moving {assetId:D} to the trash failed ({(int)response.StatusCode}).");
+        }
     }
 
     /// <summary>All photos and videos of one month (every page), newest first.</summary>
