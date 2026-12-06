@@ -1,4 +1,5 @@
 using PhotoLibrary.UI.Timeline;
+using PhotoLibrary.UI.Trash;
 using PhotoLibrary.UI.Viewer;
 
 namespace PhotoLibrary.UI.Tests.Viewer;
@@ -18,7 +19,7 @@ public sealed class ViewerStateTests : IDisposable
         await _app.LoginAsync();
         var timeline = new TimelineState(new TimelineClient(_app.Api));
         await timeline.LoadMonthsAsync(_ct);
-        return (timeline, new ViewerState(timeline));
+        return (timeline, new ViewerState(timeline, new TrashClient(_app.Api)));
     }
 
     // Loads the first page of a month, like the grid does when the month is on the screen.
@@ -317,6 +318,217 @@ public sealed class ViewerStateTests : IDisposable
         await OpenAsync(timeline, viewer, "2026-12", 1);
 
         Assert.Equal([FakeTimeline.PreviewLink("2026-12", 2)], viewer.PreloadUrls); // the video before it has no preview
+    }
+
+    // ----- Moving to the trash -----
+
+    [Fact]
+    public async Task Delete_ShowsTheNextItem()
+    {
+        Library.Months.Add(new("2026-12", 5));
+        var (timeline, viewer) = await StartAsync();
+        var month = await OpenAsync(timeline, viewer, "2026-12", 1);
+        var deleted = month.Items[1].Id;
+        var next = month.Items[2].Id;
+
+        var result = await viewer.DeleteCurrentAsync(_ct);
+
+        Assert.Equal(DeleteResult.Deleted, result);
+        Assert.Equal([deleted], Library.MoveRequests); // the server was asked for the shown item, and only for it
+        Assert.Equal([deleted], Library.TrashedIds);
+        Assert.True(viewer.IsOpen);
+        Assert.Equal(next, viewer.Current!.Id); // the older item
+        Assert.Equal(4, month.Items.Count); // out of the grid
+        Assert.DoesNotContain(month.Items, item => item.Id == deleted);
+        Assert.Equal(4, month.Count);
+        Assert.False(viewer.IsDeleting);
+        Assert.Null(viewer.Error);
+    }
+
+    [Fact]
+    public async Task Delete_OnTheOldestItem_ShowsThePreviousOne()
+    {
+        Library.Months.Add(new("2026-12", 3));
+        var (timeline, viewer) = await StartAsync();
+        var month = await OpenAsync(timeline, viewer, "2026-12", 2); // the oldest
+        var previous = month.Items[1].Id;
+
+        var result = await viewer.DeleteCurrentAsync(_ct);
+
+        Assert.Equal(DeleteResult.Deleted, result);
+        Assert.Equal(previous, viewer.Current!.Id); // the newer one
+        Assert.Equal(2, month.Items.Count);
+        Assert.False(viewer.CanGoNext); // it is the oldest now
+        Assert.True(viewer.CanGoPrevious);
+    }
+
+    [Fact]
+    public async Task Delete_OfTheOnlyItem_ClosesTheViewer()
+    {
+        Library.Months.Add(new("2026-12", 1));
+        var (timeline, viewer) = await StartAsync();
+        await OpenAsync(timeline, viewer, "2026-12", 0);
+
+        var result = await viewer.DeleteCurrentAsync(_ct);
+
+        Assert.Equal(DeleteResult.DeletedAndClosed, result);
+        Assert.False(viewer.IsOpen);
+        Assert.Null(viewer.Current);
+        Assert.Empty(timeline.Months); // the month disappeared
+        Assert.True(timeline.IsEmpty);
+        Assert.False(viewer.IsDeleting);
+        Assert.Null(viewer.Error);
+    }
+
+    [Fact]
+    public async Task Delete_AtTheEndOfAMonth_GoesToTheNextMonth()
+    {
+        Library.Months.AddRange([new("2026-12", 2), new("2026-11", 2)]);
+        var (timeline, viewer) = await StartAsync();
+        var december = await OpenAsync(timeline, viewer, "2026-12", 1); // the last item of December
+
+        var result = await viewer.DeleteCurrentAsync(_ct);
+
+        Assert.Equal(DeleteResult.Deleted, result);
+        Assert.Equal("2026-11-0.jpg", viewer.FileName); // the first item of the next (older) month, loaded for it
+        Assert.Single(december.Items);
+        Assert.Equal(1, december.Count);
+        Assert.Equal(["2026-12", "2026-11"], timeline.Months.Select(month => month.Key));
+    }
+
+    [Fact]
+    public async Task Delete_TheOnlyItemOfAMonth_ShowsTheNextMonth_AndTheMonthDisappears()
+    {
+        Library.Months.AddRange([new("2026-12", 1), new("2026-11", 2)]);
+        var (timeline, viewer) = await StartAsync();
+        await OpenAsync(timeline, viewer, "2026-12", 0);
+
+        var result = await viewer.DeleteCurrentAsync(_ct);
+
+        Assert.Equal(DeleteResult.Deleted, result);
+        Assert.Equal(["2026-11"], timeline.Months.Select(month => month.Key));
+        Assert.Equal("2026-11-0.jpg", viewer.FileName);
+        Assert.False(viewer.CanGoPrevious); // nothing newer is left
+    }
+
+    [Fact]
+    public async Task Delete_AtTheEndOfALoadedPage_LoadsTheNextPageThenShowsIt()
+    {
+        Library.PageSize = 2;
+        Library.Months.Add(new("2026-12", 4));
+        var (timeline, viewer) = await StartAsync();
+        var month = await OpenAsync(timeline, viewer, "2026-12", 1); // the last item of the first page
+
+        var result = await viewer.DeleteCurrentAsync(_ct);
+
+        Assert.Equal(DeleteResult.Deleted, result);
+        Assert.Equal(2, Library.PageRequests.Count); // the next page was asked for, after the deleted item
+        Assert.Equal(FakeTimeline.Id("2026-12", 2), viewer.Current!.Id);
+        Assert.Equal(3, month.Items.Count); // items 0, 2 and 3
+
+        await viewer.NextAsync(_ct); // the grid and the viewer still agree about where we are
+
+        Assert.Equal(FakeTimeline.Id("2026-12", 3), viewer.Current!.Id);
+    }
+
+    [Fact]
+    public async Task Delete_RefusedByTheServer_ShowsAnErrorAndKeepsTheItem()
+    {
+        Library.Months.Add(new("2026-12", 3));
+        var (timeline, viewer) = await StartAsync();
+        var month = await OpenAsync(timeline, viewer, "2026-12", 1);
+        var shown = month.Items[1].Id;
+        Library.TrashRequestsFail = true;
+
+        var result = await viewer.DeleteCurrentAsync(_ct);
+
+        Assert.Equal(DeleteResult.Failed, result);
+        Assert.NotNull(viewer.Error);
+        Assert.Equal(shown, viewer.Current!.Id); // still on the same item
+        Assert.Equal(3, month.Items.Count); // nothing left the grid
+        Assert.Equal(3, month.Count);
+        Assert.False(viewer.IsDeleting);
+
+        Library.TrashRequestsFail = false; // pressing again is the "try again"
+        result = await viewer.DeleteCurrentAsync(_ct);
+
+        Assert.Equal(DeleteResult.Deleted, result);
+        Assert.Null(viewer.Error);
+        Assert.Equal(2, month.Items.Count);
+    }
+
+    [Fact]
+    public async Task Delete_WhenTheServerIsDown_SaysSo_AndKeepsTheItem()
+    {
+        Library.Months.Add(new("2026-12", 3));
+        var (timeline, viewer) = await StartAsync();
+        var month = await OpenAsync(timeline, viewer, "2026-12", 1);
+        _app.Server.IsDown = true;
+
+        var result = await viewer.DeleteCurrentAsync(_ct);
+
+        Assert.Equal(DeleteResult.Failed, result);
+        Assert.Contains("server", viewer.Error!, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(3, month.Items.Count);
+    }
+
+    [Fact]
+    public async Task Delete_OfAnItemThatIsGoneOnTheServer_StillLeavesTheGrid()
+    {
+        Library.Months.Add(new("2026-12", 3));
+        var (timeline, viewer) = await StartAsync();
+        var month = await OpenAsync(timeline, viewer, "2026-12", 1);
+        Library.MakeGone("2026-12", 1); // deleted forever in another tab; the server answers 404
+
+        var result = await viewer.DeleteCurrentAsync(_ct);
+
+        Assert.Equal(DeleteResult.Deleted, result);
+        Assert.Equal(2, month.Items.Count);
+        Assert.Equal(FakeTimeline.Id("2026-12", 2), viewer.Current!.Id);
+    }
+
+    [Fact]
+    public async Task Delete_WhileDeleting_IsIgnored()
+    {
+        Library.Months.Add(new("2026-12", 5));
+        var (timeline, viewer) = await StartAsync();
+        var month = await OpenAsync(timeline, viewer, "2026-12", 1);
+        Library.MoveGate = new TaskCompletionSource(); // the answer of the server is slow
+
+        var firstPress = viewer.DeleteCurrentAsync(_ct);
+        await TestApp.WaitUntilAsync(() => Library.MoveRequests.Count == 1);
+        Assert.True(viewer.IsDeleting);
+
+        Assert.Equal(DeleteResult.Ignored, await viewer.DeleteCurrentAsync(_ct)); // a second press
+        await viewer.NextAsync(_ct); // arrows wait too: the item they would start from is going away
+        Assert.Single(Library.MoveRequests);
+        Assert.Equal(month.Items[1].Id, viewer.Current!.Id);
+
+        Library.MoveGate.SetResult();
+        Assert.Equal(DeleteResult.Deleted, await firstPress);
+        Assert.Single(Library.MoveRequests); // one delete, not two
+        Assert.Equal(4, month.Items.Count);
+    }
+
+    [Fact]
+    public async Task Delete_ClosedWhileTheServerWorks_StillTakesTheItemOutOfTheGrid()
+    {
+        Library.Months.Add(new("2026-12", 5));
+        var (timeline, viewer) = await StartAsync();
+        var month = await OpenAsync(timeline, viewer, "2026-12", 1);
+        var deleted = month.Items[1].Id;
+        Library.MoveGate = new TaskCompletionSource();
+        var pressing = viewer.DeleteCurrentAsync(_ct);
+        await TestApp.WaitUntilAsync(() => Library.MoveRequests.Count == 1);
+
+        viewer.Close(); // the person closes the viewer while the server is answering
+        Library.MoveGate.SetResult();
+        var result = await pressing;
+
+        Assert.Equal(DeleteResult.Deleted, result); // the page has closed the viewer itself: nothing more to do for it
+        Assert.False(viewer.IsOpen); // and it was not opened again
+        Assert.DoesNotContain(month.Items, item => item.Id == deleted);
+        Assert.Equal(4, month.Count);
     }
 
     // ----- Closing -----

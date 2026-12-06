@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Components.WebAssembly.Hosting;
 using PhotoLibrary.UI.Auth;
 using PhotoLibrary.UI.Setup;
 using PhotoLibrary.UI.Timeline;
+using PhotoLibrary.UI.Trash;
 using PhotoLibrary.Web;
 using PhotoLibrary.Web.Auth;
 
@@ -43,6 +44,9 @@ builder.Services.AddScoped<SetupWizard>();
 // The photo grid's API calls. The grid's state (TimelineState) is NOT registered here: the grid makes a fresh one each
 // time it is shown, so photos of one person are never left over for the next person who logs in on the same tab.
 builder.Services.AddScoped(services => new TimelineClient(CreatePageHttpClient(services)));
+
+// The trash's API calls (move to trash from the viewer, and the Trash page).
+builder.Services.AddScoped(services => new TrashClient(CreatePageHttpClient(services)));
 
 builder.Services.AddAuthorizationCore();
 builder.Services.AddScoped<PhotoLibraryAuthStateProvider>();

@@ -1,3 +1,5 @@
+using PhotoLibrary.Contracts.Assets;
+
 namespace PhotoLibrary.UI.Timeline;
 
 /// <summary>
@@ -19,6 +21,9 @@ public sealed class TimelineState(TimelineClient client, int maxLoadedItems = Ti
     private readonly List<MonthState> _months = [];
     private readonly Dictionary<string, MonthState> _monthsByKey = new(StringComparer.Ordinal);
     private readonly HashSet<string> _pinnedMonths = new(StringComparer.Ordinal);
+
+    // Items moved to the trash during this visit. A few ids at most: the grid makes a new TimelineState each time it is shown.
+    private readonly HashSet<Guid> _removedIds = [];
 
     // One page request at a time, for the grid loader and the viewer together.
     private readonly SemaphoreSlim _pageLock = new(1, 1);
@@ -192,6 +197,33 @@ public sealed class TimelineState(TimelineClient client, int maxLoadedItems = Ti
         return false;
     }
 
+    /// <summary>
+    /// A photo or video went to the trash (the server has done it): takes it out of the grid. The month has one item
+    /// less, and a month with no item left disappears. Returns false when the item is not loaded here (nothing changes).
+    /// </summary>
+    public bool Remove(Guid assetId)
+    {
+        // Remembered even when the item is not loaded: a page that is on its way may still carry it (the server
+        // made that page before it moved the item). The page loader leaves such items out.
+        _removedIds.Add(assetId);
+
+        if (!TryFind(assetId, out var month, out var index))
+        {
+            return false;
+        }
+
+        month.RemoveAt(index);
+        if (month.Count == 0 && month.Items.Count == 0)
+        {
+            _months.Remove(month);
+            _monthsByKey.Remove(month.Key);
+            _pinnedMonths.Remove(month.Key);
+        }
+
+        Changed?.Invoke();
+        return true;
+    }
+
     /// <summary>"Try again" for a month that could not be loaded.</summary>
     public Task RetryMonthAsync(string month, CancellationToken cancellationToken)
     {
@@ -223,7 +255,13 @@ public sealed class TimelineState(TimelineClient client, int maxLoadedItems = Ti
 
             if (outcome.Value is { } page && outcome.Ok)
             {
-                month.AddPage(page.Items, page.NextCursor);
+                IReadOnlyList<AssetSummary> items = page.Items;
+                if (_removedIds.Count > 0)
+                {
+                    items = [.. page.Items.Where(item => !_removedIds.Contains(item.Id))];
+                }
+
+                month.AddPage(items, page.NextCursor, skipped: page.Items.Count - items.Count);
                 DropFarMonths();
             }
             else

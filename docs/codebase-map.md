@@ -86,7 +86,8 @@ _Last updated: 2026-12-06 (after Phase 2.5d)_
 - `Core/Trash/TrashRules.cs` — due date, days left; settings `TrashDays`, `TrashPurgeIntervalMinutes`
 - `Asset.PurgeRequestedAtUtc` — the "delete forever has begun" note (see the safety table in `docs/tasks/2.6-trash.md`)
 - `Server/Assets/AssetSummaries.cs` — row → `AssetSummary`, shared by timeline and trash
-- Tests: `tests/PhotoLibrary.Server.Tests/Trash/`, `tests/PhotoLibrary.Core.Tests/Trash/`
+- Client (plain C#, tested): `UI/Trash/TrashClient.cs` (move to trash, restore, list, delete forever, empty), `UI/Trash/TrashState.cs` (the Trash page's rules: pages, restore / delete forever / empty, per-item busy, errors); `TimelineState.Remove(id)` takes an item out of the grid (month count, empty month, late pages cannot bring it back); `ViewerState.DeleteCurrentAsync` shows the next / previous item, then removes the deleted one (`DeleteResult.DeletedAndClosed`: the page must go back in the history)
+- Tests: `tests/PhotoLibrary.Server.Tests/Trash/`, `tests/PhotoLibrary.Core.Tests/Trash/`, `tests/PhotoLibrary.UI.Tests/Trash/`; the pretend server (`FakeTimeline`) has the trash routes and slow-answer gates
 
 ### Thumbnails (background)
 - `Server/Thumbnails/ThumbnailHostedService.cs` → `ThumbnailJob.cs` → `ThumbnailService.cs` → `Core/Thumbnails/ThumbnailGenerator.cs`

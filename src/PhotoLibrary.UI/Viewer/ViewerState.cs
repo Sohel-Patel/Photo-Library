@@ -1,6 +1,7 @@
 using System.Globalization;
 using PhotoLibrary.Contracts.Assets;
 using PhotoLibrary.UI.Timeline;
+using PhotoLibrary.UI.Trash;
 
 namespace PhotoLibrary.UI.Viewer;
 
@@ -17,13 +18,33 @@ public enum ViewerKind
     Video,
 }
 
+/// <summary>What <see cref="ViewerState.DeleteCurrentAsync"/> did.</summary>
+public enum DeleteResult
+{
+    /// <summary>Nothing happened: the viewer is closed, or it is busy with a move or another delete.</summary>
+    Ignored,
+
+    /// <summary>The server did not move the item to the trash. It is still shown; <see cref="ViewerState.Error"/> says why.</summary>
+    Failed,
+
+    /// <summary>The item is in the trash and out of the grid. The viewer shows another item (or was closed by the person meanwhile).</summary>
+    Deleted,
+
+    /// <summary>
+    /// The item is in the trash and no other item could be shown, so the viewer closed itself. The page must still go
+    /// back one step in the history (the address has "#viewer"), as it does when the person closes the viewer.
+    /// </summary>
+    DeletedAndClosed,
+}
+
 /// <summary>
 /// The rules of the photo viewer, in plain C# so they can be tested without a browser. It works on the photos the grid
 /// has loaded (<see cref="TimelineState"/>): "next" is the next cell of the grid (an older photo), "previous" the one
 /// before it, over all months. When the next photo is on a page or in a month that is not loaded yet, it is loaded first.
+/// It can also move the shown item to the trash (<see cref="DeleteCurrentAsync"/>).
 /// The page listens to <see cref="Changed"/> and draws again.
 /// </summary>
-public sealed class ViewerState(TimelineState timeline)
+public sealed class ViewerState(TimelineState timeline, TrashClient trash)
 {
     private MonthState? _month;
     private int _index;
@@ -40,7 +61,10 @@ public sealed class ViewerState(TimelineState timeline)
     /// <summary>A move to the next or previous photo is waiting for a page. Another press is ignored meanwhile.</summary>
     public bool IsLoading { get; private set; }
 
-    /// <summary>Why the last move failed, or null. The viewer stays on the photo it had.</summary>
+    /// <summary>The shown item is being moved to the trash. The buttons wait, and other presses are ignored.</summary>
+    public bool IsDeleting { get; private set; }
+
+    /// <summary>Why the last move or delete failed, or null. The viewer stays on the photo it had.</summary>
     public string? Error { get; private set; }
 
     /// <summary>How to show <see cref="Current"/>.</summary>
@@ -137,7 +161,7 @@ public sealed class ViewerState(TimelineState timeline)
     /// <summary>Goes to the next photo (an older one). Loads the next page or month when needed.</summary>
     public async Task NextAsync(CancellationToken cancellationToken)
     {
-        if (_month is null || IsLoading)
+        if (_month is null || IsLoading || IsDeleting)
         {
             return;
         }
@@ -149,13 +173,127 @@ public sealed class ViewerState(TimelineState timeline)
     /// <summary>Goes to the previous photo (a newer one). At the start of a month it loads the whole newer month first.</summary>
     public async Task PreviousAsync(CancellationToken cancellationToken)
     {
-        if (_month is null || IsLoading)
+        if (_month is null || IsLoading || IsDeleting)
         {
             return;
         }
 
         await MoveAsync(forward: false, cancellationToken);
         await timeline.LoadPendingAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Moves the shown photo or video to the trash (the page has asked "Move to trash?" already). Nothing is deleted
+    /// from the disk: it can be restored for 30 days. When the server has done it:
+    /// <list type="bullet">
+    /// <item>the viewer first moves to the next (older) item, or the previous one when this was the oldest;</item>
+    /// <item>then the item leaves the grid and its month count goes down (an empty month disappears);</item>
+    /// <item>with no other item to show, the viewer closes (<see cref="DeleteResult.DeletedAndClosed"/>).</item>
+    /// </list>
+    /// If the server says no, nothing changes except <see cref="Error"/>.
+    /// </summary>
+    public async Task<DeleteResult> DeleteCurrentAsync(CancellationToken cancellationToken)
+    {
+        if (_month is null || IsLoading || IsDeleting)
+        {
+            return DeleteResult.Ignored;
+        }
+
+        var item = _month.Items[_index];
+        var session = _session;
+        IsDeleting = true;
+        Error = null;
+        Changed?.Invoke();
+
+        DeleteResult result;
+        try
+        {
+            result = await DeleteAsync(item, session, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            result = DeleteResult.Failed; // the page was closed while the server was working
+        }
+        finally
+        {
+            IsDeleting = false;
+            Changed?.Invoke();
+        }
+
+        if (result is DeleteResult.Deleted or DeleteResult.DeletedAndClosed)
+        {
+            await timeline.LoadPendingAsync(cancellationToken); // months near the screen that waited for us
+        }
+
+        return result;
+    }
+
+    private async Task<DeleteResult> DeleteAsync(AssetSummary item, int session, CancellationToken cancellationToken)
+    {
+        var outcome = await trash.MoveToTrashAsync(item.Id, cancellationToken);
+
+        // 404: the item is not there any more (another tab moved it first). It is gone from the timeline all the same.
+        if (!outcome.Ok && outcome.StatusCode != 404)
+        {
+            if (session == _session)
+            {
+                Error = outcome.CannotReach ? outcome.Message : "Could not move this to the trash. Try again.";
+            }
+
+            return DeleteResult.Failed;
+        }
+
+        // The viewer was closed (or opened on another photo) while the server worked: only the grid changes.
+        if (session != _session)
+        {
+            RemoveFromGrid(item.Id);
+            return DeleteResult.Deleted;
+        }
+
+        // Show another item first, while the deleted one is still in the grid (the move needs the neighbours).
+        // Next (older) first; when there is none, the previous (newer) one. A move that fails to load a page also
+        // leaves us on the item, and then the other direction is tried.
+        await MoveAsync(forward: true, cancellationToken);
+        if (session == _session && Current?.Id == item.Id)
+        {
+            await MoveAsync(forward: false, cancellationToken);
+        }
+
+        if (session != _session)
+        {
+            RemoveFromGrid(item.Id);
+            return DeleteResult.Deleted;
+        }
+
+        if (Current?.Id == item.Id)
+        {
+            // Nothing else to show: close the viewer, then take the item out of the grid.
+            var key = _month!.Key;
+            _session++;
+            _month = null;
+            _index = 0;
+            Error = null;
+            timeline.Remove(item.Id);
+            timeline.Unpin(key);
+            return DeleteResult.DeletedAndClosed;
+        }
+
+        RemoveFromGrid(item.Id);
+        return DeleteResult.Deleted;
+    }
+
+    // Takes the item out of the grid. The item shown now (if any) is a different one; taking an item out of its month
+    // moves the items after it one place up, so find the shown one again.
+    private void RemoveFromGrid(Guid assetId)
+    {
+        var shownId = _month is null ? (Guid?)null : _month.Items[_index].Id;
+        timeline.Remove(assetId);
+
+        if (shownId is { } shown && timeline.TryFind(shown, out var month, out var index))
+        {
+            _month = month;
+            _index = index;
+        }
     }
 
     private async Task MoveAsync(bool forward, CancellationToken cancellationToken)

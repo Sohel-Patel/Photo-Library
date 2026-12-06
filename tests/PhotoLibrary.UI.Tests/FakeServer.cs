@@ -139,7 +139,15 @@ internal sealed class FakeServer(FakeTimeProvider deviceClock) : HttpMessageHand
             throw new HttpRequestException("The fake server is down.");
         }
 
-        switch (request.RequestUri!.AbsolutePath)
+        // The trash routes need the HTTP method too (DELETE assets/{id}, POST assets/{id}/restore, trash...), so they are
+        // handled before the switch below, which looks at the path only.
+        var path = request.RequestUri!.AbsolutePath;
+        if (path.StartsWith("/api/v1/assets/", StringComparison.Ordinal) || path.StartsWith("/api/v1/trash", StringComparison.Ordinal))
+        {
+            return IsAuthorized(request) ? await Timeline.TrashRequestAsync(request, cancellationToken) : Problem("Not logged in.");
+        }
+
+        switch (path)
         {
             case "/api/v1/server/info":
                 if (_restarting && (NeverComesBack || _restartFailuresLeft-- > 0))

@@ -375,6 +375,120 @@ public sealed class TimelineStateTests : IDisposable
         Assert.Equal(5, Month(state, "2026-12").Items.Count);
     }
 
+    // ----- Moving an item to the trash -----
+
+    [Fact]
+    public async Task Remove_TakesTheItemOutAndLowersTheCount()
+    {
+        Library.Months.AddRange([new("2026-12", 5), new("2026-11", 3)]);
+        var state = await StartAsync();
+        await ScrollToAsync(state, "2026-12");
+        var december = Month(state, "2026-12");
+        var removed = december.Items[2].Id;
+        var versionBefore = december.Version;
+        var changes = 0;
+        state.Changed += () => changes++;
+
+        var done = state.Remove(removed);
+
+        Assert.True(done);
+        Assert.Equal(4, december.Items.Count);
+        Assert.DoesNotContain(december.Items, item => item.Id == removed);
+        Assert.Equal(4, december.Count);
+        Assert.Equal("4 items", december.CountText);
+        Assert.Equal(3, Month(state, "2026-11").Count); // other months are not touched
+        Assert.True(december.Version > versionBefore); // the month is drawn again
+        Assert.True(changes > 0);
+    }
+
+    [Fact]
+    public async Task Remove_LastItemOfAMonth_RemovesTheMonth()
+    {
+        Library.Months.AddRange([new("2026-12", 1), new("2026-11", 3)]);
+        var state = await StartAsync();
+        await ScrollToAsync(state, "2026-12");
+
+        state.Remove(Month(state, "2026-12").Items[0].Id);
+
+        Assert.Equal(["2026-11"], state.Months.Select(month => month.Key));
+        Assert.False(state.IsEmpty);
+    }
+
+    [Fact]
+    public async Task Remove_LastItemOfTheLibrary_MakesTheLibraryEmpty()
+    {
+        Library.Months.Add(new("2026-12", 1));
+        var state = await StartAsync();
+        await ScrollToAsync(state, "2026-12");
+
+        state.Remove(Month(state, "2026-12").Items[0].Id);
+
+        Assert.Empty(state.Months);
+        Assert.True(state.IsEmpty);
+    }
+
+    [Fact]
+    public async Task Remove_AnItemThatIsNotLoaded_ChangesNothing()
+    {
+        Library.Months.Add(new("2026-12", 5));
+        var state = await StartAsync(); // nothing loaded yet
+
+        var done = state.Remove(FakeTimeline.Id("2026-12", 2));
+
+        Assert.False(done);
+        Assert.Equal(5, Month(state, "2026-12").Count);
+    }
+
+    [Fact]
+    public async Task Remove_FromAMonthLoadedInPages_KeepsLoadingTheRest()
+    {
+        Library.PageSize = 3;
+        Library.Months.Add(new("2026-12", 7));
+        var state = await StartAsync();
+        await ScrollToAsync(state, "2026-12"); // first page: items 0 to 2
+        var december = Month(state, "2026-12");
+        var removed = december.Items[2].Id; // the LAST item of the page: the next page starts after it
+
+        Library.PutInTrash("2026-12", 2); // the server has it in the trash too
+        state.Remove(removed);
+        Assert.Equal(6, december.Count); // not complete yet: the count is the server's count minus one
+
+        state.SetRestNear("2026-12", true);
+        await state.LoadPendingAsync(_ct); // items 3 to 5
+        state.SetRestNear("2026-12", true);
+        await state.LoadPendingAsync(_ct); // item 6, the end
+
+        Assert.True(december.IsComplete);
+        Assert.Equal(6, december.Items.Count);
+        Assert.Equal(6, december.Count);
+        Assert.Equal([0, 1, 3, 4, 5, 6], december.Items.Select(item => int.Parse(item.OriginalFileName.Split('-')[2].Split('.')[0])));
+    }
+
+    [Fact]
+    public async Task Remove_WhileAPageIsOnItsWay_TheItemDoesNotComeBack()
+    {
+        Library.PageSize = 2;
+        Library.Months.Add(new("2026-12", 6));
+        var state = await StartAsync();
+        await ScrollToAsync(state, "2026-12"); // items 0 and 1
+        var december = Month(state, "2026-12");
+
+        // The second page (items 2 and 3) is asked for, and the server makes it ...
+        Library.PageGate = new TaskCompletionSource();
+        state.SetRestNear("2026-12", true);
+        var loading = state.LoadPendingAsync(_ct);
+        await TestApp.WaitUntilAsync(() => Library.PageRequests.Count == 2);
+
+        // ... then item 2 is moved to the trash, and the page arrives with it anyway.
+        Library.PutInTrash("2026-12", 2);
+        state.Remove(FakeTimeline.Id("2026-12", 2));
+        Library.PageGate.SetResult();
+        await loading;
+
+        Assert.DoesNotContain(december.Items, item => item.Id == FakeTimeline.Id("2026-12", 2));
+        Assert.Equal(3, december.Items.Count); // 0, 1 and 3
+    }
+
     // ----- What each cell looks like -----
 
     [Fact]

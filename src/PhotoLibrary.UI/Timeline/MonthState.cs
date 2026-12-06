@@ -89,11 +89,15 @@ public sealed class MonthState
     /// <summary>The month needs a page now: its first page (it is near) or the next one (the rest is near).</summary>
     internal bool WantsPage => Error is null && ((!IsLoaded && IsNear) || (IsLoaded && !IsComplete && IsRestNear));
 
-    internal void AddPage(IReadOnlyList<AssetSummary> items, string? nextCursor)
+    /// <param name="skipped">
+    /// How many items of the page were left out because they were moved to the trash meanwhile. A page that is empty
+    /// only for that reason is not the end of the month: its cursor is kept.
+    /// </param>
+    internal void AddPage(IReadOnlyList<AssetSummary> items, string? nextCursor, int skipped = 0)
     {
         _items.AddRange(items);
         // An empty page with a cursor would make the loader ask forever: treat it as the end.
-        NextCursor = items.Count == 0 ? null : nextCursor;
+        NextCursor = items.Count == 0 && skipped == 0 ? null : nextCursor;
         IsLoaded = true;
         Error = null;
 
@@ -101,6 +105,17 @@ public sealed class MonthState
         // new one is near too, it is not. Without this the loader would load page after page until the month is full.
         IsRestNear = false;
         Count = IsComplete ? _items.Count : Math.Max(Count, _items.Count);
+        Version++;
+    }
+
+    /// <summary>
+    /// Takes one loaded item out (it went to the trash). The month has one item less. The next-page cursor stays as it
+    /// is: it points at a place in the month (time and id), not at a number, so it is still right.
+    /// </summary>
+    internal void RemoveAt(int index)
+    {
+        _items.RemoveAt(index);
+        Count = IsComplete ? _items.Count : Math.Max(_items.Count, Count - 1);
         Version++;
     }
 

@@ -2,9 +2,11 @@
 @using Microsoft.JSInterop
 @using PhotoLibrary.UI.Components.Viewer
 @using PhotoLibrary.UI.Timeline
+@using PhotoLibrary.UI.Trash
 @using PhotoLibrary.UI.Viewer
 @implements IAsyncDisposable
 @inject TimelineClient Client
+@inject TrashClient TrashApi
 @inject IJSRuntime Js
 @inject NavigationManager Nav
 
@@ -66,7 +68,7 @@ else if (_state.IsEmpty)
     {
         _state = new TimelineState(Client);
         _state.Changed += OnStateChanged;
-        _viewer = new ViewerState(_state);
+        _viewer = new ViewerState(_state, TrashApi);
         _viewer.Changed += OnStateChanged;
         Nav.LocationChanged += OnLocationChanged;
 
