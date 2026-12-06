@@ -35,6 +35,23 @@ public class ApiOutcome
     public static ApiOutcome<T> Unreachable<T>(string message) =>
         new() { Ok = false, StatusCode = NotReached, Message = message };
 
+    /// <summary>
+    /// Sends a request and reads the answer. A request that cannot reach the server does not throw: it gives
+    /// <see cref="Unreachable{T}"/>. Shared by the clients of the setup wizard and the timeline.
+    /// </summary>
+    internal static async Task<ApiOutcome<T>> SendAsync<T>(Func<Task<HttpResponseMessage>> send, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var response = await send();
+            return await FromAsync<T>(response, cancellationToken);
+        }
+        catch (HttpRequestException)
+        {
+            return Unreachable<T>(Auth.AuthSession.CannotReachServer);
+        }
+    }
+
     /// <summary>Reads any answer. A 2xx answer gives the value (unless <typeparamref name="T"/> is <see cref="Unit"/>).</summary>
     internal static async Task<ApiOutcome<T>> FromAsync<T>(HttpResponseMessage response, CancellationToken cancellationToken)
     {

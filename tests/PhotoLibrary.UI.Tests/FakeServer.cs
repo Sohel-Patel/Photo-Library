@@ -47,6 +47,9 @@ internal sealed class FakeServer(FakeTimeProvider deviceClock) : HttpMessageHand
 
     public DateTimeOffset ServerNow => deviceClock.GetUtcNow() + ServerClockAhead;
 
+    /// <summary>The pretend library behind <c>timeline/buckets</c> and <c>assets</c> (empty to begin with). Both need a login.</summary>
+    public FakeTimeline Timeline { get; } = new();
+
     // ----- Setup wizard -----
     // Starts as a server in normal mode with setup done (all the older tests use it like that).
     // A wizard test calls StartInSetupMode() or StartBeforeSetup().
@@ -225,6 +228,12 @@ internal sealed class FakeServer(FakeTimeProvider deviceClock) : HttpMessageHand
                 return IsAuthorized(request)
                     ? Json(new CurrentUserResponse(Guid.NewGuid(), UserName, Roles.Admin, Guid.NewGuid()))
                     : Problem("Not logged in.");
+
+            case "/api/v1/timeline/buckets":
+                return IsAuthorized(request) ? Timeline.Buckets() : Problem("Not logged in.");
+
+            case "/api/v1/assets":
+                return IsAuthorized(request) ? await Timeline.PageAsync(request, cancellationToken) : Problem("Not logged in.");
 
             case "/api/v1/test":
                 TestCalls++;

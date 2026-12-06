@@ -1,0 +1,222 @@
+namespace PhotoLibrary.UI.Timeline;
+
+/// <summary>
+/// The rules of the photo grid, in plain C# so they can be tested without a browser. The page only shows this state.
+/// <list type="bullet">
+/// <item>It first gets the list of months (one small call) and no photos at all.</item>
+/// <item>The browser tells it which months are on or near the screen (<see cref="SetNear"/>, <see cref="SetRestNear"/>).
+/// Only those months load their photos, one page at a time (<see cref="LoadPendingAsync"/>).</item>
+/// <item>When more than <c>maxLoadedItems</c> photos are loaded, the months far from the screen are thrown away
+/// (they load again when you scroll back), so the page stays small in a library of any size.</item>
+/// </list>
+/// The page listens to <see cref="Changed"/> and draws again.
+/// </summary>
+public sealed class TimelineState(TimelineClient client, int maxLoadedItems = TimelineState.DefaultMaxLoadedItems)
+{
+    /// <summary>How many photos and videos may be loaded at the same time.</summary>
+    public const int DefaultMaxLoadedItems = 2000;
+
+    private readonly List<MonthState> _months = [];
+    private readonly Dictionary<string, MonthState> _monthsByKey = new(StringComparer.Ordinal);
+    private bool _loadingPages;
+
+    /// <summary>Raised whenever something the page shows has changed.</summary>
+    public event Action? Changed;
+
+    /// <summary>The months, newest first, in the order the server sent them.</summary>
+    public IReadOnlyList<MonthState> Months => _months;
+
+    /// <summary>The list of months is being asked for.</summary>
+    public bool LoadingMonths { get; private set; }
+
+    /// <summary>The list of months has arrived (it can be empty).</summary>
+    public bool MonthsLoaded { get; private set; }
+
+    /// <summary>Why the list of months could not be loaded, or null.</summary>
+    public string? LoadError { get; private set; }
+
+    /// <summary>The library has no photos at all (as far as the server said).</summary>
+    public bool IsEmpty => MonthsLoaded && _months.Count == 0;
+
+    /// <summary>How many photos and videos are loaded now, in all months.</summary>
+    public int LoadedItemCount => _months.Sum(month => month.Items.Count);
+
+    /// <summary>Asks the server for the list of months. Call it again for "Try again".</summary>
+    public async Task LoadMonthsAsync(CancellationToken cancellationToken)
+    {
+        LoadingMonths = true;
+        LoadError = null;
+        Changed?.Invoke();
+
+        var outcome = await client.GetBucketsAsync(cancellationToken);
+        LoadingMonths = false;
+
+        if (outcome.Value is null || !outcome.Ok)
+        {
+            LoadError = outcome.Message ?? "The list of months could not be loaded.";
+            Changed?.Invoke();
+            return;
+        }
+
+        _months.Clear();
+        _monthsByKey.Clear();
+        foreach (var bucket in outcome.Value.Buckets)
+        {
+            var month = new MonthState(bucket.Month, bucket.Count);
+            _months.Add(month);
+            _monthsByKey[month.Key] = month;
+        }
+
+        MonthsLoaded = true;
+        Changed?.Invoke();
+    }
+
+    /// <summary>The month is on or near the screen (true) or not any more (false). Call <see cref="LoadPendingAsync"/> after.</summary>
+    public void SetNear(string month, bool near)
+    {
+        if (_monthsByKey.TryGetValue(month, out var state) && state.IsNear != near)
+        {
+            state.IsNear = near;
+            if (!near)
+            {
+                DropFarMonths();
+            }
+        }
+    }
+
+    /// <summary>The end of the month's loaded part is near the screen (true) or not (false). Call <see cref="LoadPendingAsync"/> after.</summary>
+    public void SetRestNear(string month, bool near)
+    {
+        if (_monthsByKey.TryGetValue(month, out var state) && state.IsRestNear != near)
+        {
+            state.IsRestNear = near;
+            if (!near)
+            {
+                DropFarMonths();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Loads what the months near the screen need, one page at a time, newest month first. Before each page it looks
+    /// again at which months are near, so a quick scroll past a month loads nothing for it. A second call while
+    /// the first is running returns at once: the first one will also see what changed.
+    /// </summary>
+    public async Task LoadPendingAsync(CancellationToken cancellationToken)
+    {
+        if (_loadingPages)
+        {
+            return;
+        }
+
+        _loadingPages = true;
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested && _months.FirstOrDefault(month => month.WantsPage) is { } next)
+            {
+                await LoadPageAsync(next, cancellationToken);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // The page is closed: nothing to do.
+        }
+        finally
+        {
+            _loadingPages = false;
+        }
+    }
+
+    /// <summary>"Try again" for a month that could not be loaded.</summary>
+    public Task RetryMonthAsync(string month, CancellationToken cancellationToken)
+    {
+        if (_monthsByKey.TryGetValue(month, out var state) && state.Error is not null)
+        {
+            state.Error = null;
+            state.Version++;
+            Changed?.Invoke();
+        }
+
+        return LoadPendingAsync(cancellationToken);
+    }
+
+    private async Task LoadPageAsync(MonthState month, CancellationToken cancellationToken)
+    {
+        var generation = month.Generation;
+        month.IsLoading = true;
+        month.Version++;
+        Changed?.Invoke();
+
+        try
+        {
+            var outcome = await client.GetPageAsync(month.Key, month.NextCursor, cancellationToken);
+
+            if (generation != month.Generation)
+            {
+                return; // the month was thrown away while the answer was on its way: this page is not wanted
+            }
+
+            if (outcome.Value is { } page && outcome.Ok)
+            {
+                month.AddPage(page.Items, page.NextCursor);
+                DropFarMonths();
+            }
+            else
+            {
+                month.Error = outcome.Message ?? "These photos could not be loaded.";
+            }
+        }
+        finally
+        {
+            month.IsLoading = false;
+            month.Version++;
+            Changed?.Invoke();
+        }
+    }
+
+    // While too much is loaded: throws away the loaded month that is farthest from the months near the screen.
+    // A month that is near is never thrown away.
+    private void DropFarMonths()
+    {
+        var total = LoadedItemCount;
+        while (total > maxLoadedItems && FindFarthestLoadedMonth() is { } farthest)
+        {
+            total -= farthest.Items.Count;
+            farthest.Drop();
+            Changed?.Invoke();
+        }
+    }
+
+    private MonthState? FindFarthestLoadedMonth()
+    {
+        var anchors = new List<int>();
+        for (var i = 0; i < _months.Count; i++)
+        {
+            if (_months[i].IsNear || _months[i].IsRestNear)
+            {
+                anchors.Add(i);
+            }
+        }
+
+        MonthState? farthest = null;
+        var farthestDistance = -1;
+        for (var i = 0; i < _months.Count; i++)
+        {
+            var month = _months[i];
+            if (month.Items.Count == 0 || month.IsNear || month.IsRestNear)
+            {
+                continue;
+            }
+
+            // How many months lie between this one and the nearest month on the screen. With none on the screen, all are far.
+            var distance = anchors.Count == 0 ? int.MaxValue : anchors.Min(anchor => Math.Abs(anchor - i));
+            if (distance >= farthestDistance) // on a tie the older month (later in the list) goes first
+            {
+                farthest = month;
+                farthestDistance = distance;
+            }
+        }
+
+        return farthest;
+    }
+}

@@ -91,6 +91,13 @@ _Last updated: 2026-12-06 (after Phase 2.3e)_
 - `Server/Logging/LoggingSetup.cs`, `RequestLogLevel.cs`, `SignatureRedactor.cs` (hides link signatures in logs)
 - `Server/Networking/PhoneAddresses.cs` — LAN addresses (start log + `PhoneAddressService`); the adapter list is a DI `Func` that tests replace with a fake network
 
+### Photo grid (task 2.4, in progress: logic done, screen comes in 2.4b)
+- `UI/Timeline/TimelineClient.cs` — `timeline/buckets` and `assets?month=&cursor=` as `ApiOutcome` (shared sender: `ApiOutcome.SendAsync` in `UI/Setup/ApiOutcome.cs`)
+- `UI/Timeline/TimelineState.cs` + `MonthState.cs` — plain C# rules: months from the buckets, only months NEAR the screen load (one page at a time), far months are dropped above 2,000 items, errors + retry. `AssetCells.KindOf` = thumbnail / video / grey cell
+- `UI/Timeline/GridLayout.cs` — square cells: columns from the grid width, heights of a month from its count (no photo needed)
+- Tests: `tests/PhotoLibrary.UI.Tests/Timeline/`; pretend library `FakeTimeline.cs` (used through `FakeServer.Timeline`)
+- Details and decisions: `docs/tasks/2.4-timeline-grid.md`
+
 ### Web app (UI)
 - `Server/WebApp/WebAppSetup.cs` — serves the WASM files; fallback to index.html for non-API paths
 - Pages: `Web/Pages/` (Home, Login, SetupPage, NotFound); layouts: `Web/Layout/`

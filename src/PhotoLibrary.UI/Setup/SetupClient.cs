@@ -40,16 +40,6 @@ public sealed class SetupClient(HttpClient http)
     public Task<ApiOutcome<PhoneAddressesResponse>> GetPhoneAddressesAsync(CancellationToken cancellationToken) =>
         SendAsync<PhoneAddressesResponse>(() => http.GetAsync("api/v1/admin/phone-addresses", cancellationToken), cancellationToken);
 
-    private static async Task<ApiOutcome<T>> SendAsync<T>(Func<Task<HttpResponseMessage>> send, CancellationToken cancellationToken)
-    {
-        try
-        {
-            using var response = await send();
-            return await ApiOutcome.FromAsync<T>(response, cancellationToken);
-        }
-        catch (HttpRequestException)
-        {
-            return ApiOutcome.Unreachable<T>(Auth.AuthSession.CannotReachServer);
-        }
-    }
+    private static Task<ApiOutcome<T>> SendAsync<T>(Func<Task<HttpResponseMessage>> send, CancellationToken cancellationToken) =>
+        ApiOutcome.SendAsync<T>(send, cancellationToken);
 }

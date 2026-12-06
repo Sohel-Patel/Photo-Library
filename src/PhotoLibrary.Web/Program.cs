@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Components.WebAssembly.Hosting;
 using PhotoLibrary.UI.Auth;
 using PhotoLibrary.UI.Setup;
+using PhotoLibrary.UI.Timeline;
 using PhotoLibrary.Web;
 using PhotoLibrary.Web.Auth;
 
@@ -38,6 +39,10 @@ builder.Services.AddScoped<ServerInfoState>();
 // The setup wizard: its API calls, and the wizard itself (one per tab, it keeps what the person typed).
 builder.Services.AddScoped(services => new SetupClient(CreatePageHttpClient(services)));
 builder.Services.AddScoped<SetupWizard>();
+
+// The photo grid's API calls. The grid's state (TimelineState) is NOT registered here: the grid makes a fresh one each
+// time it is shown, so photos of one person are never left over for the next person who logs in on the same tab.
+builder.Services.AddScoped(services => new TimelineClient(CreatePageHttpClient(services)));
 
 builder.Services.AddAuthorizationCore();
 builder.Services.AddScoped<PhotoLibraryAuthStateProvider>();
