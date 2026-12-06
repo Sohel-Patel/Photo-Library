@@ -1,0 +1,184 @@
+@using Microsoft.JSInterop
+@using PhotoLibrary.UI.Viewer
+@implements IAsyncDisposable
+@inject IJSRuntime Js
+
+@* The photo viewer: a black layer over the whole screen, on top of the grid (the grid stays underneath, so it keeps its
+   place). TimelineGrid shows this component only while the viewer is open. The rules are in ViewerState; viewer.js does
+   the keys, the swipe and the preloading. *@
+<div class="viewer" @ref="_root" role="dialog" aria-modal="true" aria-label="Photo viewer" tabindex="-1" data-testid="viewer">
+    <div class="viewer-bar">
+        <button type="button" class="viewer-button" data-testid="viewer-close" aria-label="Close" title="Close (Esc)" @onclick="CloseAsync">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" /></svg>
+        </button>
+        <div class="viewer-title" data-testid="viewer-date">@State.DateText</div>
+        <span class="viewer-status" data-testid="viewer-status" role="status">@(State.IsLoading ? "Loading..." : "")</span>
+        @if (State.DownloadUrl is not null)
+        {
+            <a class="viewer-button" data-testid="viewer-download" href="@State.DownloadUrl" download="@State.FileName" aria-label="Download original" title="Download original">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20h14v-2H5zM19 9h-4V3H9v6H5l7 7z" /></svg>
+            </a>
+        }
+    </div>
+
+    @if (State.Current is not null)
+    {
+        @* A new stage for every photo (the key), so the preview starts hidden again and a "failed" mark is gone. *@
+        <div class="viewer-stage" @key="State.Current.Id" data-testid="viewer-stage" data-asset="@State.Current.Id">
+            @switch (State.Kind)
+            {
+                case ViewerKind.Photo:
+                    @* The small thumbnail is in the browser cache from the grid: it shows at once (a bit blurry). The
+                       preview lies on top of it and fades in when it has loaded. *@
+                    <img class="viewer-img" data-testid="viewer-small" src="@State.PlaceholderUrl" alt="" draggable="false" />
+                    <img class="viewer-img viewer-preview" data-testid="viewer-preview" onload="this.classList.add('loaded')"
+                         src="@State.PreviewUrl" alt="@State.DateText" draggable="false" />
+                    <p class="viewer-message viewer-fail">This picture could not be loaded. You can still download it.</p>
+                    break;
+                case ViewerKind.Video:
+                    <video class="viewer-video" data-testid="viewer-video" controls playsinline preload="metadata" src="@State.VideoUrl"></video>
+                    <p class="viewer-message viewer-fail">This video cannot be played in the browser. Use Download.</p>
+                    break;
+                default:
+                    <p class="viewer-message viewer-nopreview" data-testid="viewer-no-preview">No preview yet. You can still download it.</p>
+                    break;
+            }
+        </div>
+    }
+
+    @if (State.CanGoPrevious)
+    {
+        <button type="button" class="viewer-button viewer-nav viewer-prev" data-testid="viewer-previous" aria-label="Previous photo" title="Previous (Left arrow)" @onclick="PreviousAsync">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z" /></svg>
+        </button>
+    }
+    @if (State.CanGoNext)
+    {
+        <button type="button" class="viewer-button viewer-nav viewer-next" data-testid="viewer-next" aria-label="Next photo" title="Next (Right arrow)" @onclick="NextAsync">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.59 16.59 13.17 12 8.59 7.41 10 6l6 6-6 6z" /></svg>
+        </button>
+    }
+
+    @if (State.Error is not null)
+    {
+        <div class="viewer-error" role="alert" data-testid="viewer-error">@State.Error</div>
+    }
+</div>
+
+@code {
+    private readonly CancellationTokenSource _stop = new();
+    private ElementReference _root;
+    private DotNetObjectReference<PhotoViewer>? _self;
+    private IJSObjectReference? _module;
+    private IJSObjectReference? _helper;
+    private string _preloaded = "";
+    private bool _disposed;
+
+    /// <summary>The rules and what to show. It must be open.</summary>
+    [Parameter, EditorRequired]
+    public ViewerState State { get; set; } = null!;
+
+    /// <summary>Called when the person closes the viewer (button or Esc).</summary>
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (firstRender)
+        {
+            _self = DotNetObjectReference.Create(this);
+            _module = await Js.InvokeAsync<IJSObjectReference>("import", "./_content/PhotoLibrary.UI/js/viewer.js");
+            _helper = await _module.InvokeAsync<IJSObjectReference>("start", _self, _root);
+            if (_disposed)
+            {
+                await StopHelperAsync();
+                return;
+            }
+        }
+
+        // The pictures before and after the shown one are loaded in the background (only when the list changed).
+        var urls = State.PreloadUrls;
+        var key = string.Join('|', urls);
+        if (_helper is not null && key != _preloaded)
+        {
+            _preloaded = key;
+            await _helper.InvokeVoidAsync("preload", urls);
+        }
+    }
+
+    /// <summary>JS: Esc was pressed.</summary>
+    [JSInvokable]
+    public Task OnCloseRequested() => _disposed ? Task.CompletedTask : InvokeAsync(CloseAsync);
+
+    /// <summary>JS: Left arrow or a swipe to the right.</summary>
+    [JSInvokable]
+    public Task OnPrevious() => _disposed ? Task.CompletedTask : InvokeAsync(PreviousAsync);
+
+    /// <summary>JS: Right arrow or a swipe to the left.</summary>
+    [JSInvokable]
+    public Task OnNext() => _disposed ? Task.CompletedTask : InvokeAsync(NextAsync);
+
+    private Task CloseAsync() => OnClose.InvokeAsync();
+
+    private async Task PreviousAsync()
+    {
+        try
+        {
+            await State.PreviousAsync(_stop.Token);
+        }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested)
+        {
+            // The viewer was closed while a page was loading.
+        }
+    }
+
+    private async Task NextAsync()
+    {
+        try
+        {
+            await State.NextAsync(_stop.Token);
+        }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested)
+        {
+            // The viewer was closed while a page was loading.
+        }
+    }
+
+    private async Task StopHelperAsync()
+    {
+        if (_helper is not null)
+        {
+            try
+            {
+                await _helper.InvokeVoidAsync("dispose");
+                await _helper.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+                // The browser page is already gone.
+            }
+
+            _helper = null;
+        }
+
+        if (_module is not null)
+        {
+            await _module.DisposeAsync();
+            _module = null;
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _disposed = true;
+        await _stop.CancelAsync();
+        await StopHelperAsync();
+        _self?.Dispose();
+        _stop.Dispose();
+    }
+}

@@ -1,4 +1,5 @@
-// Helper of the photo grid (TimelineGrid.razor). It does two things for .NET and does nothing else:
+// Helper of the photo grid (TimelineGrid.razor). It does these things for .NET and nothing else:
+//  0. tells which cell was clicked (or opened with Enter / Space), and after the viewer closed, shows that cell again;
 //  1. tells which month blocks ([data-month]) and "rest of the month" blocks ([data-rest]) are near the screen
 //     (on it, or within one screen above or below it), so .NET loads photos only for those;
 //  2. tells how wide the grid is, so .NET can work out the columns and the height of each month.
@@ -69,8 +70,45 @@ export function start(dotNet, root) {
     });
     resize.observe(root);
 
+    // ---- Opening a photo ----
+    // ONE listener for the whole grid instead of one per cell (a page can have 2,000 cells).
+    // A cell is found by its data-asset (the id of the photo).
+    const onClick = event => {
+        const cell = event.target.closest('[data-asset]');
+        if (cell && root.contains(cell)) {
+            dotNet.invokeMethodAsync('OnOpen', cell.getAttribute('data-asset'));
+        }
+    };
+    // Enter or Space on a focused cell opens it too (the cell is a button for the keyboard).
+    const onKeyDown = event => {
+        if ((event.key === 'Enter' || event.key === ' ') && event.target.hasAttribute?.('data-asset')) {
+            event.preventDefault(); // Space would scroll the page
+            dotNet.invokeMethodAsync('OnOpen', event.target.getAttribute('data-asset'));
+        }
+    };
+    root.addEventListener('click', onClick);
+    root.addEventListener('keydown', onKeyDown);
+
     return {
+        // After the viewer closed: puts the keyboard focus on the cell of the photo that was shown last. If that cell is
+        // not completely on the screen, the page scrolls just enough to show it (in the middle). If it is on the screen,
+        // nothing moves.
+        reveal(id) {
+            const cell = root.querySelector(`[data-asset="${CSS.escape(id)}"]`);
+            if (!cell) {
+                return;
+            }
+            const rect = cell.getBoundingClientRect();
+            const onScreen = rect.top >= 0 && rect.bottom <= window.innerHeight;
+            if (!onScreen) {
+                cell.scrollIntoView({ block: 'center', behavior: 'instant' });
+            }
+            cell.focus({ preventScroll: true });
+        },
+
         dispose() {
+            root.removeEventListener('click', onClick);
+            root.removeEventListener('keydown', onKeyDown);
             intersection.disconnect();
             mutations.disconnect();
             resize.disconnect();

@@ -1,0 +1,146 @@
+// Helper of the photo viewer (PhotoViewer.razor). It does what only a browser can do, and nothing else:
+//  1. keys: Left / Right = previous / next, Esc = close (Left / Right stay with a video that has the focus: Chrome
+//     uses them to jump 5 seconds);
+//  2. swipe left / right on a touch screen = next / previous (not on a video: its seek bar is dragged sideways);
+//  3. keeps the page behind from scrolling, and the keyboard focus inside the viewer;
+//  4. loads the pictures before and after the shown one in the background;
+//  5. tells the page when a picture or video could not be loaded (a class "failed" on its stage).
+
+const SWIPE_MIN_PX = 50;
+const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End']);
+
+// Starts. dotNet = the PhotoViewer component, root = the viewer element. Returns an object with preload() and dispose().
+export function start(dotNet, root) {
+    let swipe = null; // where a finger went down: { x, y, id }
+    const preloaded = new Map(); // url -> Image, so a picture is asked for once (and kept while the viewer is open)
+
+    // The keyboard goes into the viewer at once.
+    root.focus({ preventScroll: true });
+
+    // ---- Keys ----
+    const onKeyDown = event => {
+        if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) {
+            return;
+        }
+        const onVideo = event.target instanceof HTMLVideoElement;
+        const onControl = onVideo || event.target instanceof HTMLButtonElement || event.target instanceof HTMLAnchorElement;
+
+        switch (event.key) {
+            case 'Escape':
+                event.preventDefault();
+                dotNet.invokeMethodAsync('OnCloseRequested');
+                break;
+            case 'ArrowLeft':
+                if (!onVideo) {
+                    event.preventDefault();
+                    dotNet.invokeMethodAsync('OnPrevious');
+                }
+                break;
+            case 'ArrowRight':
+                if (!onVideo) {
+                    event.preventDefault();
+                    dotNet.invokeMethodAsync('OnNext');
+                }
+                break;
+            case 'Tab':
+                keepFocusInside(event);
+                break;
+            case ' ':
+                if (!onControl) {
+                    event.preventDefault(); // would scroll the page behind
+                }
+                break;
+            default:
+                if (SCROLL_KEYS.has(event.key) && !onVideo) {
+                    event.preventDefault();
+                }
+        }
+    };
+    document.addEventListener('keydown', onKeyDown);
+
+    // Tab goes round inside the viewer: the page behind is not reachable.
+    function keepFocusInside(event) {
+        const focusable = [...root.querySelectorAll('button, a[href], video[controls]')].filter(element => !element.disabled);
+        if (focusable.length === 0) {
+            event.preventDefault();
+            return;
+        }
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        const active = document.activeElement;
+        if (event.shiftKey && (active === first || active === root)) {
+            event.preventDefault();
+            last.focus();
+        } else if (!event.shiftKey && (active === last || !root.contains(active))) {
+            event.preventDefault();
+            first.focus();
+        }
+    }
+
+    // ---- Swipe ----
+    // Pointer events with touch (and pen). The mouse does not swipe. CSS has touch-action: none on the viewer, so the
+    // browser does not scroll or zoom the page while a finger moves.
+    const onPointerDown = event => {
+        if (event.pointerType === 'mouse' || !event.isPrimary || event.target instanceof HTMLVideoElement) {
+            swipe = null;
+            return;
+        }
+        swipe = { x: event.clientX, y: event.clientY, id: event.pointerId };
+    };
+    const onPointerUp = event => {
+        if (!swipe || swipe.id !== event.pointerId) {
+            return;
+        }
+        const dx = event.clientX - swipe.x;
+        const dy = event.clientY - swipe.y;
+        swipe = null;
+        // Far enough, and more sideways than up or down.
+        if (Math.abs(dx) >= SWIPE_MIN_PX && Math.abs(dx) > Math.abs(dy) * 1.5) {
+            dotNet.invokeMethodAsync(dx < 0 ? 'OnNext' : 'OnPrevious');
+        }
+    };
+    const onPointerCancel = () => { swipe = null; };
+    root.addEventListener('pointerdown', onPointerDown);
+    root.addEventListener('pointerup', onPointerUp);
+    root.addEventListener('pointercancel', onPointerCancel);
+
+    // ---- The page behind does not scroll ----
+    // (Not "overflow: hidden" on the page: that removes the scroll bar, so the grid becomes wider, gets other columns
+    // and the scroll position jumps.)
+    const onWheel = event => event.preventDefault();
+    root.addEventListener('wheel', onWheel, { passive: false });
+
+    // ---- A picture or video that cannot be loaded ----
+    // "error" does not bubble, so it is caught on the way down (capture).
+    const onError = event => {
+        const stage = event.target.closest?.('.viewer-stage');
+        if (stage && (event.target instanceof HTMLImageElement || event.target instanceof HTMLVideoElement)) {
+            stage.classList.add('failed');
+        }
+    };
+    root.addEventListener('error', onError, true);
+
+    return {
+        // Loads these pictures in the background (the previews before and after the shown one).
+        preload(urls) {
+            for (const url of urls) {
+                if (!preloaded.has(url)) {
+                    const image = new Image();
+                    image.decoding = 'async';
+                    image.src = url;
+                    preloaded.set(url, image);
+                }
+            }
+        },
+
+        dispose() {
+            document.removeEventListener('keydown', onKeyDown);
+            root.removeEventListener('pointerdown', onPointerDown);
+            root.removeEventListener('pointerup', onPointerUp);
+            root.removeEventListener('pointercancel', onPointerCancel);
+            root.removeEventListener('wheel', onWheel);
+            root.removeEventListener('error', onError, true);
+            preloaded.clear();
+        },
+    };
+}

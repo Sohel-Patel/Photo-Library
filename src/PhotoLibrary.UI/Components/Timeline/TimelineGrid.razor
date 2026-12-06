@@ -1,5 +1,7 @@
 @using Microsoft.JSInterop
+@using PhotoLibrary.UI.Components.Viewer
 @using PhotoLibrary.UI.Timeline
+@using PhotoLibrary.UI.Viewer
 @implements IAsyncDisposable
 @inject TimelineClient Client
 @inject IJSRuntime Js
@@ -33,9 +35,18 @@ else if (_state.IsEmpty)
     }
 </div>
 
+@* The viewer lies on top of the grid. The grid stays where it is underneath, so closing the viewer brings you back
+   to the same place. *@
+@if (_viewer.IsOpen)
+{
+    <PhotoViewer State="_viewer" OnClose="CloseViewer" />
+}
+
 @code {
     private readonly CancellationTokenSource _stop = new();
     private TimelineState _state = null!;
+    private ViewerState _viewer = null!;
+    private Guid? _revealAfterRender; // the photo the viewer closed on: its cell gets the focus (and is scrolled to if needed)
     private GridLayout _layout = GridLayout.ForWidth(0);
     private ElementReference _root;
     private DotNetObjectReference<TimelineGrid>? _self;
@@ -48,23 +59,53 @@ else if (_state.IsEmpty)
     {
         _state = new TimelineState(Client);
         _state.Changed += OnStateChanged;
+        _viewer = new ViewerState(_state);
+        _viewer.Changed += OnStateChanged;
         await LoadMonthsAsync();
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!firstRender || _disposed)
+        if (_disposed)
         {
             return;
         }
 
-        _self = DotNetObjectReference.Create(this);
-        _module = await Js.InvokeAsync<IJSObjectReference>("import", "./_content/PhotoLibrary.UI/js/timeline.js");
-        _watcher = await _module.InvokeAsync<IJSObjectReference>("start", _self, _root);
-        if (_disposed)
+        if (firstRender)
         {
-            await StopWatchingAsync();
+            _self = DotNetObjectReference.Create(this);
+            _module = await Js.InvokeAsync<IJSObjectReference>("import", "./_content/PhotoLibrary.UI/js/timeline.js");
+            _watcher = await _module.InvokeAsync<IJSObjectReference>("start", _self, _root);
+            if (_disposed)
+            {
+                await StopWatchingAsync();
+                return;
+            }
         }
+
+        // The viewer just closed (this is the render without it): back to the photo it closed on.
+        if (_revealAfterRender is { } id && _watcher is not null && !_viewer.IsOpen)
+        {
+            _revealAfterRender = null;
+            await _watcher.InvokeVoidAsync("reveal", id.ToString("D"));
+        }
+    }
+
+    /// <summary>JS: a cell was clicked (or opened with Enter or Space). <paramref name="assetId"/> is the photo's id.</summary>
+    [JSInvokable]
+    public void OnOpen(string assetId)
+    {
+        if (!_disposed && Guid.TryParse(assetId, out var id))
+        {
+            _viewer.Open(id);
+        }
+    }
+
+    private void CloseViewer()
+    {
+        // Noted BEFORE closing: closing already draws the page again, and that render must find the id.
+        _revealAfterRender = _viewer.Current?.Id;
+        _viewer.Close();
     }
 
     /// <summary>JS: these blocks came near the screen or went away from it.</summary>
@@ -159,6 +200,7 @@ else if (_state.IsEmpty)
     {
         _disposed = true;
         _state.Changed -= OnStateChanged;
+        _viewer.Changed -= OnStateChanged;
         await _stop.CancelAsync();
         await StopWatchingAsync();
         _self?.Dispose();

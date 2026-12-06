@@ -23,6 +23,10 @@ public static class AssetCells
         asset.Type == "Video" ? AssetCellKind.Video
         : asset is { ThumbStatus: "Ready", Urls.Small: not null } ? AssetCellKind.Thumbnail
         : AssetCellKind.NoThumbnail;
+
+    /// <summary>What a screen reader says for a cell: "Photo, 28 December 2024" or "Video, 28 December 2024" (always English).</summary>
+    public static string LabelFor(AssetSummary asset) =>
+        (asset.Type == "Video" ? "Video, " : "Photo, ") + asset.TakenAtLocal.ToString("d MMMM yyyy", CultureInfo.InvariantCulture);
 }
 
 /// <summary>

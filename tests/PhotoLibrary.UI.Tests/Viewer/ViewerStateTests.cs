@@ -280,6 +280,26 @@ public sealed class ViewerStateTests : IDisposable
     }
 
     [Fact]
+    public async Task ClosedWhileAPageIsOnItsWay_StaysClosed()
+    {
+        Library.PageSize = 2;
+        Library.Months.Add(new("2026-12", 4));
+        var (timeline, viewer) = await StartAsync();
+        await OpenAsync(timeline, viewer, "2026-12", 1);
+        Library.PageGate = new TaskCompletionSource();
+        var pressing = viewer.NextAsync(_ct);
+        await TestApp.WaitUntilAsync(() => Library.PageRequests.Count == 2);
+
+        viewer.Close(); // closed while the page is on its way
+        Library.PageGate.SetResult();
+        await pressing;
+
+        Assert.False(viewer.IsOpen); // the page that arrived late did not open the viewer again
+        Assert.Null(viewer.Current);
+        Assert.False(viewer.IsLoading);
+    }
+
+    [Fact]
     public async Task NextAndPreviousPreviews_AreListedForPreloading()
     {
         Library.Months.Add(new("2026-12", 5));

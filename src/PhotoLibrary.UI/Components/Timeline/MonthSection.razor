@@ -3,7 +3,8 @@
 
 @* One month of the photo grid: the header, and either an empty block of the right height (not loaded yet) or the
    photos. The block heights come from GridLayout, so the page does not move when the photos arrive.
-   The cells are plain markup (no component per photo): a month can have hundreds of them. *@
+   The cells are plain markup (no component per photo): a month can have hundreds of them. A cell has no click
+   handler of its own: timeline.js listens once for the whole grid and finds the cell by its data-asset (the id). *@
 <section class="month" data-month="@Month.Key" data-testid="month">
     <h2 class="month-header">
         <span class="month-label" data-testid="month-label">@Month.Label</span>
@@ -30,17 +31,17 @@
                 switch (AssetCells.KindOf(asset))
                 {
                     case AssetCellKind.Thumbnail:
-                        <div class="cell" data-testid="cell">
+                        <div class="cell" data-testid="cell" data-asset="@asset.Id" tabindex="0" role="button" aria-label="@AssetCells.LabelFor(asset)">
                             <img src="@asset.Urls.Small" alt="" loading="lazy" decoding="async" draggable="false" />
                         </div>
                         break;
                     case AssetCellKind.Video:
-                        <div class="cell cell-video" data-testid="cell-video" role="img" aria-label="Video">
+                        <div class="cell cell-video" data-testid="cell-video" data-asset="@asset.Id" tabindex="0" role="button" aria-label="@AssetCells.LabelFor(asset)">
                             <svg class="play-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg>
                         </div>
                         break;
                     default:
-                        <div class="cell cell-empty" data-testid="cell-empty"></div>
+                        <div class="cell cell-empty" data-testid="cell-empty" data-asset="@asset.Id" tabindex="0" role="button" aria-label="@AssetCells.LabelFor(asset)"></div>
                         break;
                 }
             }

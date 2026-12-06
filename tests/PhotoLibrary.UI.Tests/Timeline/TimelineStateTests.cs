@@ -401,6 +401,19 @@ public sealed class TimelineStateTests : IDisposable
     }
 
     [Fact]
+    public async Task CellLabel_SaysPhotoOrVideoAndTheDate()
+    {
+        Library.Months.Add(new("2026-12", 5, Videos: 1)); // photo 0 is a video; the pretend library starts on 1 December 2026
+        var state = await StartAsync();
+        state.SetNear("2026-12", true);
+        await state.LoadPendingAsync(_ct);
+
+        var items = Month(state, "2026-12").Items;
+        Assert.Equal("Video, 1 December 2026", AssetCells.LabelFor(items[0]));
+        Assert.Equal("Photo, 1 December 2026", AssetCells.LabelFor(items[1]));
+    }
+
+    [Fact]
     public async Task PendingPhoto_GetsAGreyPlaceholder()
     {
         Library.Months.Add(new("2026-12", 3, Videos: 1, Pending: 1));

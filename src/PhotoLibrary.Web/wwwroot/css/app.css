@@ -481,6 +481,204 @@ input[type=checkbox] {
     font-weight: 600;
 }
 
+/* ---- Photo viewer ----
+   A black layer over the whole screen, on top of the grid (the grid stays underneath, so it keeps its place).
+   "touch-action: none": a finger on the viewer swipes between photos; the browser must not scroll or zoom the page. */
+
+.cell {
+    cursor: pointer;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.cell:focus-visible {
+    outline: 3px solid var(--primary);
+    outline-offset: -3px;
+}
+
+.viewer {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    overflow: hidden;
+    background: #000;
+    color: #fff;
+    outline: none;
+    overscroll-behavior: contain;
+    touch-action: none;
+}
+
+.viewer-bar {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    height: 60px;
+    padding: 8px 12px;
+    background: linear-gradient(rgba(0, 0, 0, 0.7), rgba(0, 0, 0, 0));
+}
+
+.viewer-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    font-size: 0.95rem;
+    text-align: center;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.viewer-status {
+    min-width: 5em;
+    font-size: 0.8rem;
+    color: #c9ced8;
+}
+
+/* The round icon buttons (close, download, previous, next). They must not look like the blue page buttons. */
+.viewer-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 44px;
+    height: 44px;
+    min-height: 0;
+    padding: 0;
+    background: rgba(255, 255, 255, 0.14);
+    border: 0;
+    border-radius: 50%;
+    color: #fff;
+    text-decoration: none;
+}
+
+.viewer-button:hover:not(:disabled),
+.viewer-button:focus-visible {
+    background: rgba(255, 255, 255, 0.3);
+    border-color: transparent;
+}
+
+.viewer-button:focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: 2px;
+}
+
+.viewer-button svg {
+    width: 24px;
+    height: 24px;
+    fill: currentColor;
+}
+
+/* The picture area: under the top bar, as big as the screen allows. */
+.viewer-stage {
+    position: absolute;
+    inset: 60px 0 0 0;
+}
+
+.viewer-img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    user-select: none;
+}
+
+/* The preview lies on top of the small thumbnail and fades in when it has loaded (onload adds "loaded"). */
+.viewer-preview {
+    opacity: 0;
+    transition: opacity 0.15s ease-out;
+}
+
+.viewer-preview.loaded {
+    opacity: 1;
+}
+
+.viewer-video {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    background: #000;
+}
+
+.viewer-message {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: 0;
+    padding: 24px;
+    color: #c9ced8;
+    text-align: center;
+}
+
+/* Only shown when the picture or video could not be loaded (viewer.js adds "failed"). */
+.viewer-fail {
+    display: none;
+    z-index: 1;
+    background: #000;
+}
+
+.viewer-stage.failed .viewer-fail {
+    display: flex;
+}
+
+.viewer-nav {
+    position: absolute;
+    top: 50%;
+    z-index: 2;
+    width: 56px;
+    height: 56px;
+    transform: translateY(-50%);
+}
+
+.viewer-prev {
+    left: 12px;
+}
+
+.viewer-next {
+    right: 12px;
+}
+
+.viewer-error {
+    position: absolute;
+    left: 50%;
+    bottom: 24px;
+    z-index: 3;
+    max-width: calc(100% - 32px);
+    padding: 10px 16px;
+    background: var(--danger-bg);
+    border-radius: 6px;
+    color: var(--danger-text);
+    font-weight: 600;
+    transform: translateX(-50%);
+}
+
+@media (max-width: 600px) {
+    .viewer-nav {
+        width: 44px;
+        height: 44px;
+        opacity: 0.85;
+    }
+
+    .viewer-prev {
+        left: 6px;
+    }
+
+    .viewer-next {
+        right: 6px;
+    }
+
+    .viewer-status {
+        display: none;
+    }
+}
+
 /* ---- Kept from the Blazor template: loading circle and error bar ---- */
 
 #blazor-error-ui {

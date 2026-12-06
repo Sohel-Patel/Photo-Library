@@ -27,6 +27,7 @@ public sealed class ViewerState(TimelineState timeline)
 {
     private MonthState? _month;
     private int _index;
+    private int _session; // goes up on every open and close, so a move that finishes after the viewer was closed does nothing
 
     /// <summary>Raised whenever something the page shows has changed.</summary>
     public event Action? Changed;
@@ -108,6 +109,7 @@ public sealed class ViewerState(TimelineState timeline)
             return false;
         }
 
+        _session++;
         Show(month, index, previousMonth: null);
         return true;
     }
@@ -122,6 +124,7 @@ public sealed class ViewerState(TimelineState timeline)
 
         var id = _month.Items[_index].Id;
         var key = _month.Key;
+        _session++;
         _month = null;
         _index = 0;
         IsLoading = false;
@@ -158,6 +161,7 @@ public sealed class ViewerState(TimelineState timeline)
     private async Task MoveAsync(bool forward, CancellationToken cancellationToken)
     {
         var start = _month!;
+        var session = _session;
         var pinned = new List<string>(); // months pinned during this move, besides the one we start in
         IsLoading = true;
         Error = null;
@@ -170,11 +174,20 @@ public sealed class ViewerState(TimelineState timeline)
 
             while (true)
             {
-                if (forward && index >= month.Items.Count && !month.IsComplete
-                    && !await timeline.LoadUntilAsync(month, index, cancellationToken))
+                if (forward && index >= month.Items.Count && !month.IsComplete)
                 {
-                    Fail(pinned, start);
-                    return;
+                    var loaded = await timeline.LoadUntilAsync(month, index, cancellationToken);
+                    if (session != _session)
+                    {
+                        Unpin(pinned, except: null); // closed (or opened on another photo) while the page was on its way
+                        return;
+                    }
+
+                    if (!loaded)
+                    {
+                        Fail(pinned, start);
+                        return;
+                    }
                 }
 
                 if (index >= 0 && index < month.Items.Count)
@@ -196,7 +209,14 @@ public sealed class ViewerState(TimelineState timeline)
                 pinned.Add(neighbour.Key);
 
                 // Going forward we need its first photo; going back, its last one, so all of it.
-                if (!await timeline.LoadUntilAsync(neighbour, forward ? 0 : int.MaxValue, cancellationToken))
+                var neighbourLoaded = await timeline.LoadUntilAsync(neighbour, forward ? 0 : int.MaxValue, cancellationToken);
+                if (session != _session)
+                {
+                    Unpin(pinned, except: null);
+                    return;
+                }
+
+                if (!neighbourLoaded)
                 {
                     Fail(pinned, start);
                     return;
@@ -223,11 +243,11 @@ public sealed class ViewerState(TimelineState timeline)
         Unpin(pinned, except: start);
     }
 
-    private void Unpin(List<string> pinned, MonthState except)
+    private void Unpin(List<string> pinned, MonthState? except)
     {
         foreach (var key in pinned)
         {
-            if (key != except.Key)
+            if (key != except?.Key)
             {
                 timeline.Unpin(key);
             }
