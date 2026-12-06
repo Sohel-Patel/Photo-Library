@@ -1,0 +1,225 @@
+using PhotoLibrary.UI.Auth;
+
+namespace PhotoLibrary.UI.Tests;
+
+/// <summary>Login, logout and the automatic refresh of the access token.</summary>
+public sealed class AuthSessionTests : IDisposable
+{
+    private readonly TestApp _app = new();
+
+    public void Dispose() => _app.Dispose();
+
+    [Fact]
+    public async Task Login_SavesTheTokens()
+    {
+        await _app.LoginAsync();
+
+        Assert.Equal("access-1", _app.Store.Tokens?.AccessToken);
+        Assert.Equal("refresh-1", _app.Store.Tokens?.RefreshToken);
+    }
+
+    [Fact]
+    public async Task Login_TellsThePagesThatTheLoginStateChanged()
+    {
+        var changes = 0;
+        _app.Session.LoginStateChanged += () => changes++;
+
+        await _app.LoginAsync();
+
+        Assert.Equal(1, changes);
+    }
+
+    [Fact]
+    public async Task WrongPassword_GivesTheServerMessage_AndSavesNothing()
+    {
+        var result = await _app.Session.LoginAsync(FakeServer.UserName, "wrong password", "Test browser", CancellationToken.None);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(FakeServer.WrongPasswordMessage, result.ErrorMessage);
+        Assert.Null(_app.Store.Tokens);
+    }
+
+    [Fact]
+    public async Task Login_WhenServerIsDown_SaysTheServerCannotBeReached()
+    {
+        _app.Server.IsDown = true;
+
+        var result = await _app.Session.LoginAsync(FakeServer.UserName, FakeServer.Password, "Test browser", CancellationToken.None);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(AuthSession.CannotReachServer, result.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task NotLoggedIn_HasNoAccessToken()
+    {
+        Assert.Null(await _app.Session.GetAccessTokenAsync(CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task FreshToken_IsUsedWithoutRefresh()
+    {
+        await _app.LoginAsync();
+        _app.Clock.Advance(TimeSpan.FromMinutes(5));
+
+        var token = await _app.Session.GetAccessTokenAsync(CancellationToken.None);
+
+        Assert.Equal("access-1", token);
+        Assert.Equal(0, _app.Server.RefreshCalls);
+    }
+
+    [Fact]
+    public async Task TokenInItsLast20Percent_IsRefreshedFirst()
+    {
+        await _app.LoginAsync();
+        _app.Clock.Advance(TimeSpan.FromMinutes(12.5)); // 2.5 of 15 minutes left
+
+        var token = await _app.Session.GetAccessTokenAsync(CancellationToken.None);
+
+        Assert.Equal("access-2", token);
+        Assert.Equal(1, _app.Server.RefreshCalls);
+    }
+
+    [Fact]
+    public async Task ExpiredToken_IsRefreshedFirst()
+    {
+        await _app.LoginAsync();
+        _app.Clock.Advance(TimeSpan.FromMinutes(20)); // the laptop was asleep
+
+        var token = await _app.Session.GetAccessTokenAsync(CancellationToken.None);
+
+        Assert.Equal("access-2", token);
+        Assert.Equal(1, _app.Server.RefreshCalls);
+    }
+
+    [Fact]
+    public async Task RefreshTimer_FiresWhen20PercentIsLeft()
+    {
+        await _app.LoginAsync();
+
+        _app.Clock.Advance(TimeSpan.FromMinutes(12) - TimeSpan.FromSeconds(1));
+        await Task.Delay(100);
+        Assert.Equal(0, _app.Server.RefreshCalls); // not yet
+
+        _app.Clock.Advance(TimeSpan.FromSeconds(1)); // 3 of 15 minutes left
+        await TestApp.WaitUntilAsync(() => _app.Store.Tokens?.AccessToken == "access-2");
+        Assert.Equal(1, _app.Server.RefreshCalls);
+    }
+
+    [Fact]
+    public async Task RefreshTimer_KeepsRefreshing_AsLongAsTheAppIsOpen()
+    {
+        await _app.LoginAsync();
+
+        for (var i = 2; i <= 4; i++)
+        {
+            _app.Clock.Advance(TimeSpan.FromMinutes(12));
+            await TestApp.WaitUntilAsync(() => _app.Store.Tokens?.AccessToken == $"access-{i}");
+        }
+
+        Assert.Equal(3, _app.Server.RefreshCalls);
+    }
+
+    [Fact]
+    public async Task RefreshRefused_DeletesTokens_AndUserIsLoggedOut()
+    {
+        await _app.LoginAsync();
+        var changes = 0;
+        _app.Session.LoginStateChanged += () => changes++;
+        _app.Server.RevokeRefreshToken();
+
+        var token = await _app.Session.RefreshAsync("access-1", CancellationToken.None);
+
+        Assert.Null(token);
+        Assert.Null(_app.Store.Tokens);
+        Assert.Equal(1, changes);
+    }
+
+    [Fact]
+    public async Task RefreshWhenServerIsDown_KeepsTheTokens()
+    {
+        await _app.LoginAsync();
+        _app.Server.IsDown = true;
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => _app.Session.RefreshAsync("access-1", CancellationToken.None));
+
+        Assert.Equal("access-1", _app.Store.Tokens?.AccessToken); // still logged in: try again later
+    }
+
+    [Fact]
+    public async Task TokensNewerInStore_AreUsed_InsteadOfRefreshingAgain()
+    {
+        await _app.LoginAsync();
+        using var otherTab = _app.NewSession();
+        await otherTab.RefreshAsync("access-1", CancellationToken.None); // the other tab got access-2
+
+        var token = await _app.Session.RefreshAsync("access-1", CancellationToken.None);
+
+        Assert.Equal("access-2", token);
+        Assert.Equal(1, _app.Server.RefreshCalls); // only the other tab asked the server
+    }
+
+    [Fact]
+    public async Task TwoCallsAtTheSameTime_RefreshOnlyOnce()
+    {
+        await _app.LoginAsync();
+        _app.Server.RefreshGate = new TaskCompletionSource();
+        _app.Clock.Advance(TimeSpan.FromMinutes(13)); // time to refresh (the timer starts one, too)
+
+        var first = _app.Session.GetAccessTokenAsync(CancellationToken.None);
+        var second = _app.Session.GetAccessTokenAsync(CancellationToken.None);
+        _app.Server.RefreshGate.SetResult(); // the server answers now
+        var tokens = await Task.WhenAll(first, second);
+
+        Assert.All(tokens, token => Assert.Equal("access-2", token));
+        Assert.Equal(1, _app.Server.RefreshCalls);
+    }
+
+    [Fact]
+    public async Task Logout_CallsServer_AndDeletesTokens()
+    {
+        await _app.LoginAsync();
+
+        await _app.Session.LogoutAsync(CancellationToken.None);
+
+        Assert.Equal(1, _app.Server.LogoutCalls);
+        Assert.Null(_app.Store.Tokens);
+        Assert.Null(await _app.NewSession().RefreshAsync("access-1", CancellationToken.None)); // nothing left to use
+    }
+
+    [Fact]
+    public async Task Logout_MakesTheOldRefreshTokenUselessOnTheServer()
+    {
+        await _app.LoginAsync();
+        var oldTokens = _app.Store.Tokens!;
+
+        await _app.Session.LogoutAsync(CancellationToken.None);
+        _app.Store.Tokens = oldTokens; // as if someone had copied the tokens before the logout
+
+        Assert.Null(await _app.Session.RefreshAsync("access-1", CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Logout_WhenServerIsDown_StillDeletesTokens()
+    {
+        await _app.LoginAsync();
+        _app.Server.IsDown = true;
+
+        await _app.Session.LogoutAsync(CancellationToken.None);
+
+        Assert.Null(_app.Store.Tokens);
+    }
+
+    [Fact]
+    public async Task AppStart_WithTokensFromEarlier_PlansTheRefresh()
+    {
+        await _app.LoginAsync();
+        using var reloadedTab = _app.NewSession(); // the page was reloaded: a new session finds the saved tokens
+        await reloadedTab.StartAsync(CancellationToken.None);
+        _app.Session.Dispose(); // the old page is gone (its timer too)
+
+        _app.Clock.Advance(TimeSpan.FromMinutes(12));
+
+        await TestApp.WaitUntilAsync(() => _app.Store.Tokens?.AccessToken == "access-2");
+    }
+}

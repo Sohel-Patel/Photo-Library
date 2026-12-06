@@ -1,0 +1,249 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using PhotoLibrary.Contracts.Auth;
+
+namespace PhotoLibrary.UI.Auth;
+
+/// <summary>The result of a login: either it worked, or a message to show to the person.</summary>
+public sealed record LoginResult(bool Succeeded, string? ErrorMessage)
+{
+    public static readonly LoginResult Success = new(true, null);
+
+    public static LoginResult Failed(string message) => new(false, message);
+}
+
+/// <summary>
+/// Login, logout and the access token for API requests. It keeps the token pair in an <see cref="ITokenStore"/>
+/// and gets a new pair by itself before the access token ends:
+/// <list type="number">
+/// <item>a timer fires when 20 % of the access token's life is left;</item>
+/// <item>before each request, <see cref="GetAccessTokenAsync"/> refreshes first if that moment has passed
+/// (timers are slowed down in background tabs and when the laptop sleeps);</item>
+/// <item>if the server still says 401, <see cref="AuthorizingHandler"/> asks <see cref="RefreshAsync"/> once more.</item>
+/// </list>
+/// If the server refuses the refresh token, the tokens are deleted: the person must log in again.
+/// </summary>
+/// <param name="http">Talks to the server WITHOUT <see cref="AuthorizingHandler"/> (login and refresh need no token).</param>
+public sealed class AuthSession(HttpClient http, ITokenStore store, ICrossTabLock crossTabLock, TimeProvider time) : IDisposable
+{
+    /// <summary>The name of the lock that all tabs share while one of them refreshes.</summary>
+    public const string RefreshLockName = "photolibrary-token-refresh";
+
+    public const string CannotReachServer = "Cannot reach the server. Check that it is running, then try again.";
+
+    private readonly SemaphoreSlim _refreshInThisTab = new(1, 1);
+    private ITimer? _timer;
+
+    /// <summary>Raised after login, logout, and when a refused refresh logs the person out.</summary>
+    public event Action? LoginStateChanged;
+
+    /// <summary>How many times this session asked the server for a new pair (for tests and the visual check).</summary>
+    public int RefreshCount { get; private set; }
+
+    /// <summary>Call once when the app starts: plans the next refresh for tokens saved earlier.</summary>
+    public async Task StartAsync(CancellationToken cancellationToken)
+    {
+        var tokens = await store.ReadAsync(cancellationToken);
+        if (tokens is not null)
+        {
+            ScheduleRefresh(tokens);
+        }
+    }
+
+    public async Task<bool> IsLoggedInAsync(CancellationToken cancellationToken) =>
+        await store.ReadAsync(cancellationToken) is not null;
+
+    /// <summary>Logs in. On success the tokens are saved; on failure nothing is saved and the message says why.</summary>
+    public async Task<LoginResult> LoginAsync(string userName, string password, string deviceName, CancellationToken cancellationToken)
+    {
+        HttpResponseMessage response;
+        try
+        {
+            response = await http.PostAsJsonAsync(
+                "api/v1/auth/login",
+                new LoginRequest { UserName = userName, Password = password, DeviceName = deviceName },
+                cancellationToken);
+        }
+        catch (HttpRequestException)
+        {
+            return LoginResult.Failed(CannotReachServer);
+        }
+
+        using (response)
+        {
+            if (!response.IsSuccessStatusCode)
+            {
+                return LoginResult.Failed(await ReadProblemTitleAsync(response, cancellationToken)
+                    ?? $"Login did not work (the server answered {(int)response.StatusCode}).");
+            }
+
+            await SaveAsync(response, cancellationToken);
+        }
+
+        LoginStateChanged?.Invoke();
+        return LoginResult.Success;
+    }
+
+    /// <summary>
+    /// The access token to send, refreshed first if needed. Null when nobody is logged in
+    /// (or the server refused the refresh: then the person is logged out now).
+    /// </summary>
+    public async Task<string?> GetAccessTokenAsync(CancellationToken cancellationToken)
+    {
+        var tokens = await store.ReadAsync(cancellationToken);
+        if (tokens is null)
+        {
+            return null;
+        }
+
+        return tokens.NeedsRefresh(time.GetUtcNow())
+            ? await RefreshAsync(tokens.AccessToken, cancellationToken)
+            : tokens.AccessToken;
+    }
+
+    /// <summary>
+    /// Gets a new pair, unless another tab (or another request in this tab) already did: then that pair is used.
+    /// </summary>
+    /// <param name="oldAccessToken">The access token that is too old or that the server refused.</param>
+    /// <returns>The new access token, or null if the person is logged out now.</returns>
+    /// <exception cref="HttpRequestException">The server cannot be reached. The tokens are kept.</exception>
+    public async Task<string?> RefreshAsync(string oldAccessToken, CancellationToken cancellationToken)
+    {
+        await _refreshInThisTab.WaitAsync(cancellationToken);
+        try
+        {
+            await using var otherTabsWait = await crossTabLock.AcquireAsync(RefreshLockName, cancellationToken);
+
+            // Read again inside the lock: someone else may have refreshed while we waited.
+            var tokens = await store.ReadAsync(cancellationToken);
+            if (tokens is null)
+            {
+                return null;
+            }
+
+            if (tokens.AccessToken != oldAccessToken && !tokens.NeedsRefresh(time.GetUtcNow()))
+            {
+                return tokens.AccessToken;
+            }
+
+            RefreshCount++;
+            using var response = await http.PostAsJsonAsync(
+                "api/v1/auth/refresh", new RefreshRequest { RefreshToken = tokens.RefreshToken }, cancellationToken);
+
+            if (response.StatusCode == HttpStatusCode.Unauthorized)
+            {
+                // The refresh token is too old, revoked, or was used twice: log in again.
+                await ForgetTokensAsync(cancellationToken);
+                LoginStateChanged?.Invoke();
+                return null;
+            }
+
+            response.EnsureSuccessStatusCode(); // other errors: keep the tokens and try again later
+            return (await SaveAsync(response, cancellationToken)).AccessToken;
+        }
+        finally
+        {
+            _refreshInThisTab.Release();
+        }
+    }
+
+    /// <summary>
+    /// Logs out: tells the server (so the refresh token stops working there too), then deletes the tokens.
+    /// The tokens are deleted even if the server cannot be reached.
+    /// </summary>
+    public async Task LogoutAsync(CancellationToken cancellationToken)
+    {
+        var tokens = await store.ReadAsync(cancellationToken);
+        if (tokens is not null)
+        {
+            try
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Post, "api/v1/auth/logout");
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokens.AccessToken);
+                using var _ = await http.SendAsync(request, cancellationToken);
+            }
+            catch (HttpRequestException)
+            {
+                // The server is down: still log out here. The refresh token ends by itself later.
+            }
+        }
+
+        await ForgetTokensAsync(cancellationToken);
+        LoginStateChanged?.Invoke();
+    }
+
+    private async Task<StoredTokens> SaveAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        var answer = await response.Content.ReadFromJsonAsync<TokenResponse>(cancellationToken)
+            ?? throw new InvalidOperationException("The server sent an empty token answer.");
+        var tokens = StoredTokens.From(answer, response.Headers.Date, time.GetUtcNow());
+        await store.SaveAsync(tokens, cancellationToken);
+        ScheduleRefresh(tokens);
+        return tokens;
+    }
+
+    private async Task ForgetTokensAsync(CancellationToken cancellationToken)
+    {
+        _timer?.Dispose();
+        _timer = null;
+        await store.DeleteAsync(cancellationToken);
+    }
+
+    /// <summary>Plans the timer for the moment the pair should be refreshed.</summary>
+    private void ScheduleRefresh(StoredTokens tokens)
+    {
+        var wait = tokens.RefreshAtUtc - time.GetUtcNow();
+        if (wait < TimeSpan.Zero)
+        {
+            wait = TimeSpan.Zero;
+        }
+
+        _timer?.Dispose();
+        _timer = time.CreateTimer(_ => _ = OnTimerAsync(), null, wait, Timeout.InfiniteTimeSpan);
+    }
+
+    private async Task OnTimerAsync()
+    {
+        try
+        {
+            await GetAccessTokenAsync(CancellationToken.None); // refreshes if it is time
+
+            // Another tab may have refreshed: then plan the timer for that pair.
+            if (await store.ReadAsync(CancellationToken.None) is { } tokens)
+            {
+                ScheduleRefresh(tokens);
+            }
+        }
+        catch (HttpRequestException)
+        {
+            // Server not reachable now: the next request (or the next timer) tries again.
+            _timer?.Dispose();
+            _timer = time.CreateTimer(_ => _ = OnTimerAsync(), null, RetryAfterError, Timeout.InfiniteTimeSpan);
+        }
+    }
+
+    /// <summary>After a failed refresh (server not reachable), the timer tries again this much later.</summary>
+    public static readonly TimeSpan RetryAfterError = TimeSpan.FromSeconds(30);
+
+    /// <summary>The "title" of the server's problem answer, for example "Wrong user name or password, ...".</summary>
+    private static async Task<string?> ReadProblemTitleAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+            return json.RootElement.TryGetProperty("title", out var title) ? title.GetString() : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    public void Dispose()
+    {
+        _timer?.Dispose();
+        _refreshInThisTab.Dispose();
+    }
+}

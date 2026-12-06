@@ -1,12 +1,16 @@
 <Project Sdk="Microsoft.NET.Sdk.Razor">
 
-  <!-- Shared Razor components for the web app (and the mobile app in Phase 3). -->
+  <!--
+    Shared code for the web app (and the mobile app in Phase 3): Razor components, and the login
+    and token logic in Auth/ (plain C#: where the tokens are kept is decided by each app, via ITokenStore).
+  -->
 
   <ItemGroup>
     <SupportedPlatform Include="browser" />
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Components.Authorization" />
     <PackageReference Include="Microsoft.AspNetCore.Components.Web" />
   </ItemGroup>
 
