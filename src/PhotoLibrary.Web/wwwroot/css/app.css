@@ -388,6 +388,99 @@ input[type=checkbox] {
     white-space: nowrap;
 }
 
+/* ---- Photo grid ----
+   Every cell is a square, so the height of a month is known before its photos load (GridLayout.cs works it out
+   with the same numbers: gap 4 px, header 40 px). Keep the two in step. */
+
+.timeline-grid {
+    width: 100%; /* no padding: its width is what the columns are worked out from */
+}
+
+.month {
+    margin-bottom: 8px;
+}
+
+.month-header {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    height: 40px;
+    margin: 0;
+    overflow: hidden;
+    font-size: 1.05rem;
+    white-space: nowrap;
+}
+
+.month-count {
+    color: var(--muted);
+    font-size: 0.875rem;
+    font-weight: 400;
+}
+
+.month-count::before {
+    content: "\00b7\00a0";
+}
+
+.month-cells {
+    display: grid;
+    grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr));
+    gap: 4px;
+}
+
+.cell {
+    position: relative;
+    aspect-ratio: 1;
+    overflow: hidden;
+    background: #e4e7ec;
+    border-radius: 2px;
+}
+
+.cell img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.cell-video {
+    background: #2b3240;
+}
+
+.play-icon {
+    position: absolute;
+    inset: 0;
+    width: 36%;
+    height: 36%;
+    margin: auto;
+    fill: #fff;
+    opacity: 0.9;
+}
+
+/* Where the photos of a month that is not loaded (yet) will be. */
+.month-placeholder {
+    overflow: hidden;
+    background: #eceff3;
+    border-radius: 4px;
+}
+
+/* The not yet loaded end of a month. It starts on a new row, one gap below the photos. */
+.month-rest {
+    margin-top: 4px;
+    overflow: hidden;
+    background: #eceff3;
+    border-radius: 4px;
+}
+
+.month-error {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    padding: 12px;
+    color: var(--danger-text);
+    font-weight: 600;
+}
+
 /* ---- Kept from the Blazor template: loading circle and error bar ---- */
 
 #blazor-error-ui {

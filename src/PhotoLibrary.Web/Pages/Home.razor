@@ -1,9 +1,8 @@
 ﻿@page "/"
 @attribute [Authorize]
+@using PhotoLibrary.UI.Components.Timeline
 
 <PageTitle>PhotoLibrary</PageTitle>
 
-<AuthorizeView>
-    <h1>Hello, @context.User.Identity?.Name</h1>
-</AuthorizeView>
-<p>Your photos will appear here.</p>
+<h1>Photos</h1>
+<TimelineGrid />

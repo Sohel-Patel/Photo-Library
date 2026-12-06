@@ -295,19 +295,20 @@ public sealed class SetupWizardCheck : IVisualCheck
         await ShotAsync("done");
 
         await Button(page, "Open my photos").ClickAsync();
-        await StepAsync(run, $"[{size}] \"Open my photos\": the home page greets the admin, and the top bar shows the server name", async () =>
+        await StepAsync(run, $"[{size}] \"Open my photos\": the home page shows the photos page for the admin (no photos yet), and the top bar shows the server name", async () =>
         {
             await page.WaitForURLAsync(run.Url("/"), new PageWaitForURLOptions { Timeout = 30_000 });
-            await page.GetByRole(AriaRole.Heading, new PageGetByRoleOptions { Name = "Hello, admin" }).WaitForAsync();
+            await WaitForHomeAsync(page);
+            await page.GetByText("No photos yet").WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
             return (await page.Locator("[data-testid=server-name]").InnerTextAsync()).Trim() == "Check server";
         });
         await ShotAsync("home");
 
         // ---------- After setup ----------
         await page.ReloadAsync();
-        await StepAsync(run, $"[{size}] reload: still logged in, the home page greets the admin", async () =>
+        await StepAsync(run, $"[{size}] reload: still logged in, the home page shows the photos page for the admin", async () =>
         {
-            await page.GetByRole(AriaRole.Heading, new PageGetByRoleOptions { Name = "Hello, admin" }).WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
+            await WaitForHomeAsync(page);
             return true;
         });
 
@@ -317,7 +318,7 @@ public sealed class SetupWizardCheck : IVisualCheck
         await StepAsync(run, $"[{size}] /setup after setup goes to the home page", async () =>
         {
             await page.WaitForURLAsync(run.Url("/"), new PageWaitForURLOptions { Timeout = 30_000 });
-            await page.GetByRole(AriaRole.Heading, new PageGetByRoleOptions { Name = "Hello, admin" }).WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
+            await WaitForHomeAsync(page);
             return true;
         });
 
@@ -352,7 +353,7 @@ public sealed class SetupWizardCheck : IVisualCheck
         await Button(fresh, "Log in").ClickAsync();
         await StepAsync(run, $"[{size}] logging in with the account from the wizard works", async () =>
         {
-            await fresh.GetByRole(AriaRole.Heading, new PageGetByRoleOptions { Name = "Hello, admin" }).WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
+            await WaitForHomeAsync(fresh);
             return true;
         });
     }
@@ -379,6 +380,14 @@ public sealed class SetupWizardCheck : IVisualCheck
 
     private static ILocator Button(IPage page, string name) =>
         page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = name, Exact = true });
+
+    /// <summary>Waits for the home page of the logged-in admin: the "Photos" heading, and the admin's name in the top bar.</summary>
+    private static async Task WaitForHomeAsync(IPage page)
+    {
+        var timeout = new LocatorWaitForOptions { Timeout = 30_000 };
+        await page.GetByRole(AriaRole.Heading, new PageGetByRoleOptions { Name = "Photos", Exact = true }).WaitForAsync(timeout);
+        await page.GetByTestId("user-name").Filter(new LocatorFilterOptions { HasTextString = "admin" }).WaitForAsync(timeout);
+    }
 
     private static async Task<string> StepTextAsync(IPage page) =>
         (await page.Locator("[data-testid=step-counter]").InnerTextAsync()).Trim();

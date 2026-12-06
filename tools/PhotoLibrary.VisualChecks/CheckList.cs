@@ -11,6 +11,7 @@ public static class CheckList
         new WebAppLoadsCheck(),
         new WebShellCheck(),
         new SetupWizardCheck(),
+        new TimelineCheck(),
         new NetworkAccessCheck(),
     ];
 }

@@ -1,0 +1,98 @@
+@using System.Globalization
+@using PhotoLibrary.UI.Timeline
+
+@* One month of the photo grid: the header, and either an empty block of the right height (not loaded yet) or the
+   photos. The block heights come from GridLayout, so the page does not move when the photos arrive.
+   The cells are plain markup (no component per photo): a month can have hundreds of them. *@
+<section class="month" data-month="@Month.Key" data-testid="month">
+    <h2 class="month-header">
+        <span class="month-label" data-testid="month-label">@Month.Label</span>
+        <span class="month-count" data-testid="month-count">@Month.CountText</span>
+    </h2>
+
+    @if (Month.Items.Count == 0)
+    {
+        <div class="month-placeholder" data-testid="month-placeholder" style="height:@Px(Layout.HeightFor(Month.Count))">
+            @if (Month.Error is not null)
+            {
+                <div class="month-error" role="alert">
+                    <span>Could not load these photos.</span>
+                    <button type="button" class="button-secondary" @onclick="RetryAsync">Try again</button>
+                </div>
+            }
+        </div>
+    }
+    else
+    {
+        <div class="month-cells" data-testid="month-cells" style="--cols:@Layout.Columns">
+            @foreach (var asset in Month.Items)
+            {
+                switch (AssetCells.KindOf(asset))
+                {
+                    case AssetCellKind.Thumbnail:
+                        <div class="cell" data-testid="cell">
+                            <img src="@asset.Urls.Small" alt="" loading="lazy" decoding="async" draggable="false" />
+                        </div>
+                        break;
+                    case AssetCellKind.Video:
+                        <div class="cell cell-video" data-testid="cell-video" role="img" aria-label="Video">
+                            <svg class="play-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg>
+                        </div>
+                        break;
+                    default:
+                        <div class="cell cell-empty" data-testid="cell-empty"></div>
+                        break;
+                }
+            }
+        </div>
+
+        @if (!Month.IsComplete)
+        {
+            @* A NEW block after every page (the key changes), so the browser reports whether the new one is near. *@
+            <div class="month-rest" data-testid="month-rest" @key="@("rest-" + Month.Items.Count)" data-rest="@Month.Key"
+                 style="height:@Px(Layout.RestHeight(Month.Count, Month.Items.Count))">
+                @if (Month.Error is not null)
+                {
+                    <div class="month-error" role="alert">
+                        <span>Could not load the rest of these photos.</span>
+                        <button type="button" class="button-secondary" @onclick="RetryAsync">Try again</button>
+                    </div>
+                }
+            </div>
+        }
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired]
+    public MonthState Month { get; set; } = null!;
+
+    [Parameter]
+    public GridLayout Layout { get; set; }
+
+    /// <summary>Called with the month when the person presses "Try again".</summary>
+    [Parameter]
+    public EventCallback<string> OnRetry { get; set; }
+
+    private int _drawnVersion = -1;
+    private GridLayout _drawnLayout;
+
+    // A month is drawn again only when it changed (or the grid got another shape). With hundreds of months,
+    // every change of one month would otherwise draw all of them again.
+    protected override bool ShouldRender()
+    {
+        if (_drawnVersion == Month.Version && _drawnLayout == Layout)
+        {
+            return false;
+        }
+
+        _drawnVersion = Month.Version;
+        _drawnLayout = Layout;
+        return true;
+    }
+
+    private Task RetryAsync() => OnRetry.InvokeAsync(Month.Key);
+
+    // "123.5px": always with a dot, whatever the language of the computer.
+    private static string Px(double pixels) => pixels.ToString("0.##", CultureInfo.InvariantCulture) + "px";
+}

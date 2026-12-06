@@ -83,8 +83,8 @@ public sealed class WebShellCheck : IVisualCheck
         await shownName.WaitForAsync(new LocatorWaitForOptions { Timeout = 15_000 });
         run.Check(new Uri(page.Url).AbsolutePath == "/", $"[{size}] after login the app is on the home page");
         run.Check(string.Equals(await shownName.InnerTextAsync(), userName, StringComparison.OrdinalIgnoreCase), $"[{size}] the top bar shows the user name");
-        var greeting = await page.Locator("h1").InnerTextAsync();
-        run.Check(greeting.StartsWith("Hello, ", StringComparison.Ordinal) && greeting.Contains(userName, StringComparison.OrdinalIgnoreCase), $"[{size}] the home page greets the user by name");
+        var heading1 = await page.Locator("h1").InnerTextAsync();
+        run.Check(heading1 == "Photos", $"[{size}] the home page has the heading \"Photos\" (got \"{heading1}\")");
         run.Check(await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Log out" }).IsVisibleAsync(), $"[{size}] there is a Log out button");
         run.Check(await page.EvaluateAsync<bool>($"() => localStorage.getItem('{TokenKey}') !== null"), $"[{size}] the tokens are saved in localStorage");
         run.Check(await HasNoSidewaysScrollAsync(page), $"[{size}] home page: nothing sticks out to the side");

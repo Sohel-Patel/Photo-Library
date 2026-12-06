@@ -91,7 +91,10 @@ _Last updated: 2026-12-06 (after Phase 2.3e)_
 - `Server/Logging/LoggingSetup.cs`, `RequestLogLevel.cs`, `SignatureRedactor.cs` (hides link signatures in logs)
 - `Server/Networking/PhoneAddresses.cs` — LAN addresses (start log + `PhoneAddressService`); the adapter list is a DI `Func` that tests replace with a fake network
 
-### Photo grid (task 2.4, in progress: logic done, screen comes in 2.4b)
+### Photo grid (task 2.4, in progress: logic 2.4a and screen 2.4b done; big-library + Release check 2.4c to do)
+- Screen: `Web/Pages/Home.razor` ("Photos" + `<TimelineGrid />`) → `UI/Components/Timeline/TimelineGrid.razor` (makes its own `TimelineState`, owns the JS watcher, loads months, runs the loader) → `MonthSection.razor` (one month; plain-markup cells; drawn again only when its `Version` changed)
+- Browser side: `UI/wwwroot/js/timeline.js` (served as `_content/PhotoLibrary.UI/js/timeline.js`) — IntersectionObserver (one screen margin) reports months / "rest of month" blocks near the screen, ResizeObserver reports the grid width. Styles: "Photo grid" in `Web/wwwroot/css/app.css` (gap 4 px, header 40 px: keep in step with `GridLayout`)
+- Visual check `2.4` (`Checks/TimelineCheck.cs`, needs login, dev library): months order + counts, columns, squares, thumbnails, page height stable, multi-page month (start the server with `--AssetPageSize 5`), videos. Lazy-loading steps skip themselves on a short library (the dev library has 21 items). `PageLogin.cs` logs in through the page
 - `UI/Timeline/TimelineClient.cs` — `timeline/buckets` and `assets?month=&cursor=` as `ApiOutcome` (shared sender: `ApiOutcome.SendAsync` in `UI/Setup/ApiOutcome.cs`)
 - `UI/Timeline/TimelineState.cs` + `MonthState.cs` — plain C# rules: months from the buckets, only months NEAR the screen load (one page at a time), far months are dropped above 2,000 items, errors + retry. `AssetCells.KindOf` = thumbnail / video / grey cell
 - `UI/Timeline/GridLayout.cs` — square cells: columns from the grid width, heights of a month from its count (no photo needed)
@@ -100,7 +103,7 @@ _Last updated: 2026-12-06 (after Phase 2.3e)_
 
 ### Web app (UI)
 - `Server/WebApp/WebAppSetup.cs` — serves the WASM files; fallback to index.html for non-API paths
-- Pages: `Web/Pages/` (Home, Login, SetupPage, NotFound); layouts: `Web/Layout/`
+- Pages: `Web/Pages/` (Home = photo grid, Login, SetupPage, NotFound); layouts: `Web/Layout/`
 - Shared components: `UI/Components/` (LoginForm, TopBar — shows the server name); styles: `Web/wwwroot/css/app.css`
 
 ## Conventions

@@ -36,12 +36,24 @@ public sealed class DevApi
         return new DevApi(http);
     }
 
+    /// <summary>Every month that has photos, newest first, with its number of photos and videos.</summary>
+    public async Task<IReadOnlyList<TimelineBucket>> GetBucketsAsync(CancellationToken cancellationToken)
+    {
+        var answer = await _http.GetFromJsonAsync<TimelineBucketsResponse>("api/v1/timeline/buckets", cancellationToken);
+        return answer?.Buckets ?? [];
+    }
+
     /// <summary>Every month that has photos, newest first.</summary>
     public async Task<IReadOnlyList<string>> GetMonthsAsync(CancellationToken cancellationToken)
     {
         var answer = await _http.GetFromJsonAsync<TimelineBucketsResponse>("api/v1/timeline/buckets", cancellationToken);
         return answer?.Buckets.Select(bucket => bucket.Month).ToList() ?? [];
     }
+
+    /// <summary>Only the first page of one month (to see how big a page is, and whether the month has more than one).</summary>
+    public async Task<AssetPageResponse> GetFirstPageAsync(string month, CancellationToken cancellationToken) =>
+        await _http.GetFromJsonAsync<AssetPageResponse>($"api/v1/assets?month={Uri.EscapeDataString(month)}", cancellationToken)
+        ?? throw new VisualCheckException($"The asset list for {month} was empty.");
 
     /// <summary>All photos and videos of one month (every page), newest first.</summary>
     public async Task<IReadOnlyList<AssetSummary>> GetMonthAsync(string month, CancellationToken cancellationToken)
