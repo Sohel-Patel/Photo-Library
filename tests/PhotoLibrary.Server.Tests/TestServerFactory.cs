@@ -19,6 +19,8 @@ internal static class TestServerFactory
         new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Testing");
+            // Find the web app's files (index.html) in the build output, as "dotnet run" does in Development.
+            builder.UseStaticWebAssets();
             builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(settings));
             builder.ConfigureTestServices(services => configureServices?.Invoke(services));
         });

@@ -36,11 +36,10 @@ public sealed class ServerStartupTests : IDisposable
         });
         using var client = factory.CreateClient();
 
-        // No endpoints exist yet in Phase 0, so any path gives 404.
-        // A 404 still proves that the host started and handled the request.
-        var response = await client.GetAsync("/");
+        // The simplest request that needs no login: an answer proves that the host started.
+        var response = await client.GetAsync("/api/v1/server/info");
 
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
     [Fact]
@@ -95,7 +94,7 @@ public sealed class ServerStartupTests : IDisposable
         });
         using (var client = factory.CreateClient())
         {
-            await client.GetAsync("/does-not-exist");
+            await client.GetAsync("/api/v1/does-not-exist"); // an API address: other addresses load the web app
         }
         await factory.DisposeAsync(); // stops the server and closes the log file
 
@@ -106,7 +105,7 @@ public sealed class ServerStartupTests : IDisposable
         using var reader = new StreamReader(stream);
         var text = await reader.ReadToEndAsync();
         Assert.Contains($"started. StorageRoot: {_storageRoot}, Port: 5080, Environment: Testing", text);
-        Assert.Contains("HTTP GET /does-not-exist responded 404", text); // request logging
+        Assert.Contains("HTTP GET /api/v1/does-not-exist responded 404", text); // request logging
     }
 
     [Fact]

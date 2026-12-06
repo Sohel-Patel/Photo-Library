@@ -7,6 +7,7 @@ using PhotoLibrary.Server.StartupCheck;
 using PhotoLibrary.Server.Storage;
 using PhotoLibrary.Server.Thumbnails;
 using PhotoLibrary.Server.Uploads;
+using PhotoLibrary.Server.WebApp;
 using Serilog;
 
 Log.Logger = LoggingSetup.CreateStartupLogger();
@@ -29,10 +30,15 @@ try
 
     // One log line per HTTP request. Use the host's logger (console + file), not the
     // static start-up logger, which writes to the console only.
-    app.UseSerilogRequestLogging(options => options.Logger = app.Services.GetRequiredService<Serilog.ILogger>());
+    app.UseSerilogRequestLogging(options =>
+    {
+        options.Logger = app.Services.GetRequiredService<Serilog.ILogger>();
+        options.GetLevel = RequestLogLevel.Choose; // web app files at Debug level, API requests at Information
+    });
     app.UseAuthentication(); // reads the access token, if there is one
     app.UseAuthorization();  // refuses requests that need a login but have no valid token
     app.MapPhotoLibraryApi();
+    app.MapPhotoLibraryWebApp(); // after the API: "/" and every other non-API address load the web app
     app.LogStartupInfo();
 
     await app.RunAsync();

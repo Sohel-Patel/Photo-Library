@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.Server" />
     <PackageReference Include="Serilog.AspNetCore" />
     <PackageReference Include="Serilog.Sinks.File" />
     <PackageReference Include="tusdotnet" />
@@ -11,6 +12,8 @@
     <ProjectReference Include="..\PhotoLibrary.Core\PhotoLibrary.Core.csproj" />
     <ProjectReference Include="..\PhotoLibrary.Data\PhotoLibrary.Data.csproj" />
     <ProjectReference Include="..\PhotoLibrary.Contracts\PhotoLibrary.Contracts.csproj" />
+    <!-- The web app: the server serves it at "/" (no separate web server). -->
+    <ProjectReference Include="..\PhotoLibrary.Web\PhotoLibrary.Web.csproj" />
   </ItemGroup>
 
 </Project>

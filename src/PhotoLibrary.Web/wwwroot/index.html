@@ -4,13 +4,11 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>PhotoLibrary.Web</title>
+    <title>PhotoLibrary</title>
     <base href="/" />
-    <link rel="preload" id="webassembly" />
     <link rel="stylesheet" href="css/app.css" />
     <!-- If you add any scoped CSS files, uncomment the following to load them
     <link href="PhotoLibrary.Web.styles.css" rel="stylesheet" /> -->
-    <script type="importmap"></script>
 </head>
 
 <body>
@@ -27,7 +25,9 @@
         <a href="." class="reload">Reload</a>
         <span class="dismiss">🗙</span>
     </div>
-    <script src="_framework/blazor.webassembly#[.{fingerprint}].js"></script>
+    <!-- The plain name, without a fingerprint: the server maps it to the current version of the file.
+         (The fingerprint placeholders are not filled in when the server publishes the app, so they are not used.) -->
+    <script src="_framework/blazor.webassembly.js"></script>
 </body>
 
 </html>

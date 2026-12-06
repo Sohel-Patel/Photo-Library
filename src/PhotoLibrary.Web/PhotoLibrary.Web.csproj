@@ -1,8 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk.BlazorWebAssembly">
 
-  <PropertyGroup>
-    <OverrideHtmlAssetPlaceholders>true</OverrideHtmlAssetPlaceholders>
-  </PropertyGroup>
+  <!--
+    The web app. It is not run on its own: the server serves it at "/" (see WebAppSetup in the server).
+    No OverrideHtmlAssetPlaceholders: when the server publishes the app, the placeholders in index.html
+    are not filled in, so index.html uses plain file names instead.
+  -->
 
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" />

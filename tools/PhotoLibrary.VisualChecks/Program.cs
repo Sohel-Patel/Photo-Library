@@ -3,7 +3,7 @@ using PhotoLibrary.VisualChecks;
 using PhotoLibrary.VisualChecks.Checks;
 
 // Every check that exists. Add the check of a new task here.
-IVisualCheck[] checks = [new SignedLinksCheck()];
+IVisualCheck[] checks = [new SignedLinksCheck(), new WebAppLoadsCheck()];
 
 if (args is [] or ["--help"] or ["-h"])
 {
