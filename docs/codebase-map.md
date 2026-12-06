@@ -1,5 +1,5 @@
 # Codebase Map
-_Last updated: 2026-12-06 (after Phase 2.3e)_
+_Last updated: 2026-12-06 (after Phase 2.4c)_
 
 ## Stack
 - .NET 10 (SDK pinned in `global.json`), C#, nullable on, warnings are errors (`Directory.Build.props`)
@@ -17,8 +17,8 @@ _Last updated: 2026-12-06 (after Phase 2.3e)_
 - `src/PhotoLibrary.Web` — Blazor WASM app: pages, layouts, browser-only services
 - `tests/` — Core.Tests, Server.Tests (WebApplicationFactory), UI.Tests, VisualChecks.Tests
 - `tools/PhotoLibrary.UploadTool` — CLI that uploads a folder over tus (used for the Phase 1 gate)
-- `tools/PhotoLibrary.VisualChecks` — Playwright screenshot checks, one class per task in `Checks/`; `TempServer.cs` starts (and can restart) a real server on an empty temp folder with its own config file, for wizard checks
-- `docs/plan.md` — full plan; `docs/tasks/` — detailed notes for bigger tasks (2.2f, 2.3)
+- `tools/PhotoLibrary.VisualChecks` — Playwright screenshot checks, one class per task in `Checks/`; `TempServer.cs` starts (and can restart) a real server on an empty temp folder with its own config file, for wizard checks; `PublishedServer.cs` publishes a Release build and runs it on a temp copy of `.devdata` (`StorageCopy.cs`) on a free port, for check 2.4
+- `docs/plan.md` — full plan; `docs/tasks/` — detailed notes for bigger tasks (2.2f, 2.3, 2.4)
 
 ## Entry points
 - `src/PhotoLibrary.Server/Program.cs` — loop: build host, run, restart in-process after the setup wizard picks storage
@@ -91,10 +91,10 @@ _Last updated: 2026-12-06 (after Phase 2.3e)_
 - `Server/Logging/LoggingSetup.cs`, `RequestLogLevel.cs`, `SignatureRedactor.cs` (hides link signatures in logs)
 - `Server/Networking/PhoneAddresses.cs` — LAN addresses (start log + `PhoneAddressService`); the adapter list is a DI `Func` that tests replace with a fake network
 
-### Photo grid (task 2.4, in progress: logic 2.4a and screen 2.4b done; big-library + Release check 2.4c to do)
+### Photo grid (task 2.4, done)
 - Screen: `Web/Pages/Home.razor` ("Photos" + `<TimelineGrid />`) → `UI/Components/Timeline/TimelineGrid.razor` (makes its own `TimelineState`, owns the JS watcher, loads months, runs the loader) → `MonthSection.razor` (one month; plain-markup cells; drawn again only when its `Version` changed)
 - Browser side: `UI/wwwroot/js/timeline.js` (served as `_content/PhotoLibrary.UI/js/timeline.js`) — IntersectionObserver (one screen margin) reports months / "rest of month" blocks near the screen, ResizeObserver reports the grid width. Styles: "Photo grid" in `Web/wwwroot/css/app.css` (gap 4 px, header 40 px: keep in step with `GridLayout`)
-- Visual check `2.4` (`Checks/TimelineCheck.cs`, needs login, dev library): months order + counts, columns, squares, thumbnails, page height stable, multi-page month (start the server with `--AssetPageSize 5`), videos. Lazy-loading steps skip themselves on a short library (the dev library has 21 items). `PageLogin.cs` logs in through the page
+- Visual check `2.4` (`Checks/TimelineCheck.cs`, needs login, dev server running): steps 1-6 on the dev library (months order + counts, columns, squares, thumbnails, page height stable, multi-page month with `--AssetPageSize 5`, videos; lazy-loading steps skip themselves on a short library). Step 7 (`Checks/BigLibraryStep.cs`): a made-up library of 120 months x 800 items (`FakeLibrary.cs`, answered by Playwright routes) on the Debug dev server AND on a Release build (`PublishedServer`, ~30 s to publish); prints scroll timing (`FrameStats.cs`). `PageLogin.cs` logs in through the page (any server)
 - `UI/Timeline/TimelineClient.cs` — `timeline/buckets` and `assets?month=&cursor=` as `ApiOutcome` (shared sender: `ApiOutcome.SendAsync` in `UI/Setup/ApiOutcome.cs`)
 - `UI/Timeline/TimelineState.cs` + `MonthState.cs` — plain C# rules: months from the buckets, only months NEAR the screen load (one page at a time), far months are dropped above 2,000 items, errors + retry. `AssetCells.KindOf` = thumbnail / video / grey cell
 - `UI/Timeline/GridLayout.cs` — square cells: columns from the grid width, heights of a month from its count (no photo needed)
@@ -113,7 +113,7 @@ _Last updated: 2026-12-06 (after Phase 2.3e)_
 - New entity: `Data/Entities/` + DbSet in `PhotoLibraryDbContext`; then a migration (see Commands)
 - Shared Razor component: `UI/Components/`; page: `Web/Pages/`
 - Tests mirror the source folder: `tests/PhotoLibrary.<Project>.Tests/<Area>/<Thing>Tests.cs`
-- Visual check per task (wizard checks that need an empty server use `TempServer`): `tools/PhotoLibrary.VisualChecks/Checks/<Name>Check.cs` (implements `IVisualCheck`, listed in `CheckList.cs`)
+- Visual check per task (wizard checks that need an empty server use `TempServer`; a check on a Release build uses `PublishedServer`): `tools/PhotoLibrary.VisualChecks/Checks/<Name>Check.cs` (implements `IVisualCheck`, listed in `CheckList.cs`)
 - Task notes for multi-step work: `docs/tasks/<phase.task>-<name>.md`
 
 ## Commands
@@ -132,6 +132,6 @@ _Last updated: 2026-12-06 (after Phase 2.3e)_
 - `/api/v1/files` is anonymous on purpose: signed links are the proof
 - Blazor builds a page AGAIN when the login state changes (e.g. the wizard logs in at its last step): a page that loads data in `OnInitializedAsync` runs twice. `SetupWizard.LoadAsync` guards this (`_accountCreated`)
 - `UI` must not reference `Core` (it holds the image library): `UI/Setup/ByteFormat.cs` repeats the size formatting of `Core/Storage/StorageFolderCheck.cs`
-- `.devdata/` is the dev storage root (git-ignored)
+- `.devdata/` is the dev storage root (git-ignored). Only the dev server opens it; check 2.4's Release server works on a temp copy (`%TEMP%\PhotoLibrary.VisualChecks\2.4-<id>`, deleted at the end, leftovers deleted at the next run)
 - Skip `src/PhotoLibrary.Data/Migrations/` contents (generated)
 - `PhotoLibrary.Mobile` does not exist yet (Phase 3)

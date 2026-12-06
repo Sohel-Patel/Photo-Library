@@ -55,6 +55,21 @@ public sealed class DevApi
         await _http.GetFromJsonAsync<AssetPageResponse>($"api/v1/assets?month={Uri.EscapeDataString(month)}", cancellationToken)
         ?? throw new VisualCheckException($"The asset list for {month} was empty.");
 
+    /// <summary>The small-thumbnail link (signed by this server) of the newest photo that has one, or null.</summary>
+    public async Task<string?> FindSmallThumbnailLinkAsync(CancellationToken cancellationToken)
+    {
+        foreach (var month in await GetMonthsAsync(cancellationToken))
+        {
+            var page = await GetFirstPageAsync(month, cancellationToken);
+            if (page.Items.FirstOrDefault(item => item.Urls.Small is not null)?.Urls.Small is { } link)
+            {
+                return link;
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>All photos and videos of one month (every page), newest first.</summary>
     public async Task<IReadOnlyList<AssetSummary>> GetMonthAsync(string month, CancellationToken cancellationToken)
     {

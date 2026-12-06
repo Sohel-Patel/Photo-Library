@@ -11,14 +11,22 @@ namespace PhotoLibrary.VisualChecks.Checks;
 /// Months are in the right order with the right counts; the cells are squares in 6 (desktop) or 3 (phone) columns;
 /// thumbnails show; only the thumbnails near the screen load; scrolling loads more; a video is a play icon without
 /// a picture; the page does not change its height while photos arrive; no console errors.
-/// (The big-library and Release-build steps are added in 2.4c.)
+/// Step 7 does the same with a big made-up library (<see cref="BigLibraryStep"/>), against the dev server (Debug)
+/// and against a Release build on a temporary copy of .devdata (<see cref="PublishedServer"/>), and prints how
+/// smooth scrolling is on both.
 /// </summary>
 public sealed class TimelineCheck : IVisualCheck
 {
     public string Name => "2.4";
 
     public string Description =>
-        "Photo grid: months newest first, square thumbnails, only visible ones load, scrolling loads more, videos, desktop and phone";
+        "Photo grid: months newest first, square thumbnails, only visible ones load, scrolling loads more, videos, a big library on Debug and Release (publishes a Release build), desktop and phone";
+
+    private static readonly (string Name, int Width, int Height, bool IsMobile)[] Sizes =
+    [
+        ("desktop", 1280, 800, false),
+        ("phone", 390, 844, true),
+    ];
 
     public async Task RunAsync(CheckRun run, DevApi? api, CancellationToken cancellationToken)
     {
@@ -41,7 +49,94 @@ public sealed class TimelineCheck : IVisualCheck
         await CheckSizeAsync(run, "desktop", width: 1280, height: 800, isMobile: false, expectedColumns: 6, api, buckets, months, cancellationToken);
         await CheckSizeAsync(run, "phone", width: 390, height: 844, isMobile: true, expectedColumns: 3, api, buckets, months, cancellationToken);
 
+        // ---- 7. A big made-up library: on the dev server (Debug), then on a Release build ----
+        var timings = new List<BigLibraryStep.Timing>();
+        var debugLink = await api.FindSmallThumbnailLinkAsync(cancellationToken);
+        run.Check(debugLink is not null, "the dev library has a photo with a thumbnail (every photo of the big library uses it)");
+        if (debugLink is not null)
+        {
+            await RunBigLibraryAsync(run, run.Server, "Debug", debugLink, timings);
+            await RunOnReleaseServerAsync(run, timings, cancellationToken);
+        }
+
+        PrintTimings(run, timings);
         run.CheckBrowserErrors();
+    }
+
+    private static async Task RunBigLibraryAsync(CheckRun run, Uri server, string build, string smallLink, List<BigLibraryStep.Timing> timings)
+    {
+        foreach (var size in Sizes)
+        {
+            var timing = await BigLibraryStep.RunAsync(run, server, $"{size.Name}, {build}", size.Name, size.Width, size.Height, size.IsMobile, smallLink);
+            if (timing is not null)
+            {
+                timings.Add(timing);
+            }
+        }
+    }
+
+    // Publishes a Release build, starts it on a copy of .devdata on a free port, runs step 7 there, then stops it
+    // and checks that nothing is left: no process, a free port, no temp folder, and the originals in .devdata unchanged.
+    private static async Task RunOnReleaseServerAsync(CheckRun run, List<BigLibraryStep.Timing> timings, CancellationToken cancellationToken)
+    {
+        var repoRoot = TempServer.FindRepoRoot(AppContext.BaseDirectory);
+        var devLibrary = Path.Combine(repoRoot, ".devdata");
+        var originalsBefore = DescribeFiles(Path.Combine(devLibrary, "library"));
+
+        PublishedServer? release = null;
+        try
+        {
+            release = await PublishedServer.StartAsync(repoRoot, devLibrary, run.Note, cancellationToken);
+            run.Check(true, $"Release server started on a copy of .devdata at {release.Address} (Production environment, this computer only)");
+
+            using var http = new HttpClient { BaseAddress = release.Address };
+            var releaseApi = await DevApi.LoginAsync(http, run.Credentials, cancellationToken);
+            var releaseLink = await releaseApi.FindSmallThumbnailLinkAsync(cancellationToken);
+            run.Check(releaseLink is not null, "the Release server signs its own thumbnail link (for the big library there)");
+            if (releaseLink is not null)
+            {
+                await RunBigLibraryAsync(run, release.Address, "Release", releaseLink, timings);
+            }
+        }
+        catch (VisualCheckException ex)
+        {
+            run.Check(false, ex.Message.StartsWith("Release server did not start", StringComparison.Ordinal) ? ex.Message : $"Release server did not start: {ex.Message}");
+        }
+        finally
+        {
+            if (release is not null)
+            {
+                await release.DisposeAsync();
+                run.Check(release.ProcessGone, "Release server stopped (its process tree is gone)");
+                run.Check(release.PortFree, $"port {release.Address.Port} is free again");
+                run.Check(release.FolderDeleted && !Directory.Exists(release.Copy.Folder), "the temp folder (copy of .devdata and the Release build) is deleted");
+            }
+
+            run.Check(StorageCopy.FindLeftovers(StorageCopy.DefaultParent).Count == 0, "no temp copy of .devdata is left behind");
+            run.Check(DescribeFiles(Path.Combine(devLibrary, "library")) == originalsBefore, "the original photos in .devdata did not change");
+        }
+    }
+
+    // Names, sizes and times of every file in a folder, in one string, to see whether anything changed.
+    private static string DescribeFiles(string folder) =>
+        Directory.Exists(folder)
+            ? string.Join("\n", Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)
+                .Order(StringComparer.Ordinal)
+                .Select(file => new FileInfo(file))
+                .Select(info => $"{info.FullName}|{info.Length}|{info.LastWriteTimeUtc.Ticks}"))
+            : "";
+
+    private static void PrintTimings(CheckRun run, IReadOnlyList<BigLibraryStep.Timing> timings)
+    {
+        run.Note("");
+        run.Note("Scroll timing, big library (the Phase 2 gate is judged on the Release lines):");
+        foreach (var timing in timings)
+        {
+            run.Note($"[{timing.Label}] steady scroll: {timing.Steady}");
+            run.Note($"[{timing.Label}] fast jumps:    {timing.Jumps}");
+        }
+
+        run.Note("");
     }
 
     private static async Task CheckSizeAsync(
@@ -104,7 +199,7 @@ public sealed class TimelineCheck : IVisualCheck
 
         // "Only the near ones load" can only be seen when the library is much taller than the screen plus the
         // one screen of margin above and below it. A short library is all "near", so these steps are skipped
-        // (and the big-library step of 2.4c checks them).
+        // (step 7, the big made-up library, checks them).
         var longLibrary = heightBefore >= height * 4;
         var lastMonth = buckets[^1].Month;
         if (longLibrary)
@@ -116,7 +211,7 @@ public sealed class TimelineCheck : IVisualCheck
         }
         else
         {
-            run.Skip($"[{size}] only the near thumbnails load: the dev library is {heightBefore / height:0.0} screens tall, it needs 4 or more (the big-library step of 2.4c checks this)");
+            run.Skip($"[{size}] only the near thumbnails load: the dev library is {heightBefore / height:0.0} screens tall, it needs 4 or more (step 7, the big library, checks this)");
         }
 
         // ---- 4. Scrolling loads more ----
@@ -136,7 +231,7 @@ public sealed class TimelineCheck : IVisualCheck
         }
         else
         {
-            run.Skip($"[{size}] scrolling asks for more: the whole dev library was already near the first screen");
+            run.Skip($"[{size}] scrolling asks for more: the whole dev library was already near the first screen (step 7 checks this)");
         }
 
         var lastShown = await WaitUntilAsync(page, VisibleImagesAllLoadedScript, timeoutSeconds: 30);
@@ -212,7 +307,7 @@ public sealed class TimelineCheck : IVisualCheck
         "() => [...document.querySelectorAll('[data-testid=month-cells] img')].filter(i => { const r = i.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; }).length";
 
     // True when every thumbnail on the screen has loaded a picture (and there is at least one).
-    private const string VisibleImagesAllLoadedScript =
+    internal const string VisibleImagesAllLoadedScript =
         "() => { const shown = [...document.querySelectorAll('[data-testid=month-cells] img')].filter(i => { const r = i.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; }); return shown.length > 0 && shown.every(i => i.complete && i.naturalWidth > 0); }";
 
     private static string LabelOf(string month) =>
@@ -222,7 +317,7 @@ public sealed class TimelineCheck : IVisualCheck
         page.EvaluateAsync<bool>("() => document.documentElement.scrollWidth <= window.innerWidth");
 
     /// <summary>Waits until the script gives true. False after the time is up.</summary>
-    private static async Task<bool> WaitUntilAsync(IPage page, string script, int timeoutSeconds)
+    internal static async Task<bool> WaitUntilAsync(IPage page, string script, int timeoutSeconds)
     {
         try
         {
@@ -236,7 +331,7 @@ public sealed class TimelineCheck : IVisualCheck
     }
 
     /// <summary>Waits until the locator finds exactly this many elements. False after the time is up.</summary>
-    private static async Task<bool> WaitUntilCountAsync(ILocator locator, int count, int timeoutSeconds)
+    internal static async Task<bool> WaitUntilCountAsync(ILocator locator, int count, int timeoutSeconds)
     {
         var end = DateTime.UtcNow.AddSeconds(timeoutSeconds);
         while (DateTime.UtcNow < end)
@@ -253,7 +348,7 @@ public sealed class TimelineCheck : IVisualCheck
     }
 
     /// <summary>Waits until the number has not changed for one second (the page has stopped asking the server for things).</summary>
-    private static async Task SettleAsync(Func<int> counter)
+    internal static async Task SettleAsync(Func<int> counter)
     {
         var last = -1;
         var quiet = 0;
