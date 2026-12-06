@@ -80,4 +80,16 @@ public sealed class PhotoLibraryOptions
     /// wakes it at once; this is the safety net (for example, to try again after the disk was full).
     /// </summary>
     public int ThumbnailCheckIntervalMinutes { get; set; }
+
+    /// <summary>
+    /// An item in the trash is deleted forever (file, thumbnails and database row) this many days after it was
+    /// moved there. Until then it can be restored, and it still counts towards the storage limits.
+    /// </summary>
+    public int TrashDays { get; set; }
+
+    /// <summary>
+    /// How often, in minutes, the server deletes forever the items that were in the trash for <see cref="TrashDays"/>.
+    /// It also does this right after every start, so a server that was off for weeks catches up at once.
+    /// </summary>
+    public int TrashPurgeIntervalMinutes { get; set; }
 }

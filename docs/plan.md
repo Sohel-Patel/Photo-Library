@@ -220,7 +220,7 @@ Rule: `Core` knows nothing about HTTP or the database provider.
 | 2 Web app | Wizard, login, timeline grid, viewer, download, trash | Whole library scrolls smoothly in a browser |
 | 3 Android app | QR pairing, Backup now, status ("Backup complete" only after assets/check), browse, download | Full phone backs up; shutdown mid-upload resumes |
 | 4 Packaging + v0.1 | Windows installer, Docker, Linux script, README, release | Fresh install on another PC in under 10 minutes |
-| 5 Extras | Albums, favourites, video posters, Wi-Fi auto-backup, export | - |
+| 5 Extras | Albums, favourites, video posters, Wi-Fi auto-backup, export, selection mode (select several items in the timeline and the trash, then act on all of them) | - |
 | 6 Smart (optional) | Search, face grouping (ONNX) | - |
 
 ### Phase 1, last task: Startup check
@@ -310,6 +310,11 @@ Replaces the "Setup needed" page. Built in task 2.3 (notes in `docs/tasks/2.3-se
 The last tus PATCH does not say whether the server kept the file (see "Confirming an upload").
 The phone shows **"Backup complete"** only after `assets/check` has confirmed every photo of the
 backup. If any hash is still missing, the phone shows how many photos are not backed up yet and tries them again.
+
+**Decision needed:** should a photo deleted forever on the server be uploaded again by the phone backup if it's still
+on the phone? Option: the server remembers the fingerprints of photos deleted forever. (Today a photo in the trash
+counts as "already backed up", but after delete forever the server no longer knows it, so the phone would upload it
+again. Found in task 2.6.)
 
 ## Risks and open decisions
 

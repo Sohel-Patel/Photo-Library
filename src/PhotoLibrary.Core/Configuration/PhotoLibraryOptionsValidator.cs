@@ -93,6 +93,16 @@ public sealed class PhotoLibraryOptionsValidator : IValidateOptions<PhotoLibrary
             errors.Add($"ThumbnailCheckIntervalMinutes must be 1 or more, but it is {options.ThumbnailCheckIntervalMinutes}.");
         }
 
+        if (options.TrashDays < 1)
+        {
+            errors.Add($"TrashDays must be 1 or more, but it is {options.TrashDays}.");
+        }
+
+        if (options.TrashPurgeIntervalMinutes < 1)
+        {
+            errors.Add($"TrashPurgeIntervalMinutes must be 1 or more, but it is {options.TrashPurgeIntervalMinutes}.");
+        }
+
         return errors.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(errors);
     }
 }

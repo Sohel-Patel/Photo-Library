@@ -45,6 +45,8 @@ public class PhotoLibraryDbContext(DbContextOptions<PhotoLibraryDbContext> optio
             asset.HasIndex(a => new { a.OwnerId, a.DeletedAtUtc, a.TakenAtLocal });
             // The thumbnail job: waiting photos, oldest upload first. Without it, the job reads the whole table.
             asset.HasIndex(a => new { a.ThumbStatus, a.Type, a.UploadedAtUtc });
+            // The trash purge: rows whose "delete forever" has begun. Almost always none, so this stays tiny.
+            asset.HasIndex(a => a.PurgeRequestedAtUtc);
 
             // Restrict: a user who still has photos cannot be deleted by accident.
             asset.HasOne<AppUser>().WithMany().HasForeignKey(a => a.OwnerId).OnDelete(DeleteBehavior.Restrict);

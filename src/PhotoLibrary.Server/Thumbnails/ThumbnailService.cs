@@ -50,8 +50,9 @@ public sealed class ThumbnailService(
 
         // Photos only. Videos also wait as Pending, but they get their picture in Phase 5 ("video
         // posters"). If videos were taken here, the job would find them again and again and never finish.
+        // Not the trash: work for nothing, and the purge may delete the file meanwhile. Restore wakes the job.
         var assets = await db.Assets
-            .Where(a => a.ThumbStatus == ThumbStatus.Pending && a.Type == AssetType.Photo)
+            .Where(a => a.ThumbStatus == ThumbStatus.Pending && a.Type == AssetType.Photo && a.DeletedAtUtc == null)
             .OrderBy(a => a.UploadedAtUtc)
             .Take(settings.ThumbnailBatchSize)
             .ToListAsync(cancellationToken);

@@ -37,5 +37,13 @@ public class Asset
     public bool IsFavorite { get; set; }
     public Guid? SourceDeviceId { get; set; }
     public DateTime UploadedAtUtc { get; set; }
-    public DateTime? DeletedAtUtc { get; set; }         // in trash; purged after 30 days
+    public DateTime? DeletedAtUtc { get; set; }         // in trash since; deleted forever after TrashDays
+
+    /// <summary>
+    /// Set when deleting this item forever has begun (Delete forever, Empty trash, or TrashDays are over).
+    /// It is the written "to-do note": it is saved BEFORE the file is deleted, and the row itself is removed
+    /// only after its files are gone. A row with this note is hidden from the trash, cannot be restored, and is
+    /// finished at the next chance (also after a power cut). Null: not being deleted.
+    /// </summary>
+    public DateTime? PurgeRequestedAtUtc { get; set; }
 }

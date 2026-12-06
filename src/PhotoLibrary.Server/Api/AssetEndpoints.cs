@@ -7,6 +7,7 @@ using PhotoLibrary.Core.Configuration;
 using PhotoLibrary.Core.Thumbnails;
 using PhotoLibrary.Server.Assets;
 using PhotoLibrary.Server.Auth;
+using PhotoLibrary.Server.Trash;
 
 namespace PhotoLibrary.Server.Api;
 
@@ -19,7 +20,40 @@ internal static class AssetEndpoints
         assets.MapPost("/check", CheckAsync);
         assets.MapGet("/{id:guid}/thumbnail", ThumbnailAsync);
         assets.MapGet("/{id:guid}/original", OriginalAsync);
+        assets.MapDelete("/{id:guid}", MoveToTrashAsync);
+        assets.MapPost("/{id:guid}/restore", RestoreAsync);
     }
+
+    /// <summary>
+    /// 204: the item is in the trash now (also when it was there already). Nothing is deleted from the disk.
+    /// 404 if the item is not the user's.
+    /// </summary>
+    private static async Task<Results<NoContent, NotFound>> MoveToTrashAsync(
+        Guid id, ClaimsPrincipal user, TrashService trash, CancellationToken cancellationToken) =>
+        await trash.MoveToTrashAsync(UserId(user), id, cancellationToken)
+            ? TypedResults.NoContent()
+            : TypedResults.NotFound();
+
+    /// <summary>
+    /// 204: the item is back in the timeline (also when it was not in the trash). 404 if it is not the user's.
+    /// 409 if deleting it forever has begun, or its file is gone.
+    /// </summary>
+    private static async Task<Results<NoContent, NotFound, ProblemHttpResult>> RestoreAsync(
+        Guid id, ClaimsPrincipal user, TrashService trash, CancellationToken cancellationToken)
+    {
+        var result = await trash.RestoreAsync(UserId(user), id, cancellationToken);
+        return result switch
+        {
+            RestoreResult.Restored => TypedResults.NoContent(),
+            RestoreResult.NotFound => TypedResults.NotFound(),
+            RestoreResult.DeletingForever => Conflict("This item is being deleted forever. It cannot be restored."),
+            RestoreResult.FileMissing => Conflict("The file of this item is gone, so it cannot be restored."),
+            _ => throw new InvalidOperationException($"Unknown restore result {result}."),
+        };
+    }
+
+    private static ProblemHttpResult Conflict(string title) =>
+        TypedResults.Problem(statusCode: StatusCodes.Status409Conflict, title: title);
 
     /// <summary>
     /// A thumbnail never changes for the same asset id, so the browser may keep it for a year without asking

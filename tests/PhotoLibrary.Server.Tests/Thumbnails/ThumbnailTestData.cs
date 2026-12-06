@@ -25,8 +25,13 @@ internal static class ThumbnailTestData
     /// With <paramref name="fileBytes"/> null, only the row is made.
     /// It does NOT wake the thumbnail job (a real upload does).
     /// </summary>
+    /// <param name="deletedAtUtc">Set: the item is in the trash since then (saved in the same write as the row).</param>
     public static async Task<Guid> AddAssetAsync(
-        ApiTestServer server, byte[]? fileBytes, AssetType type = AssetType.Photo, string? relativePath = null)
+        ApiTestServer server,
+        byte[]? fileBytes,
+        AssetType type = AssetType.Photo,
+        string? relativePath = null,
+        DateTime? deletedAtUtc = null)
     {
         var id = Guid.NewGuid();
         relativePath ??= $"library/admin/2026/12/{id}.{(type == AssetType.Photo ? "jpg" : "mp4")}";
@@ -57,6 +62,7 @@ internal static class ThumbnailTestData
                 TakenAtSource = DateSource.UploadTime,
                 ThumbStatus = ThumbStatus.Pending,
                 UploadedAtUtc = now,
+                DeletedAtUtc = deletedAtUtc,
             });
             return await db.SaveChangesAsync();
         });

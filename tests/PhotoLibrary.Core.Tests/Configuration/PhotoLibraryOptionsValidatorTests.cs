@@ -24,6 +24,8 @@ public class PhotoLibraryOptionsValidatorTests
         ThumbnailWorkers = 2,
         ThumbnailBatchSize = 50,
         ThumbnailCheckIntervalMinutes = 10,
+        TrashDays = 30,
+        TrashPurgeIntervalMinutes = 60,
     };
 
     [Fact]
@@ -252,11 +254,36 @@ public class PhotoLibraryOptionsValidatorTests
             AssetPageSize = 0, MaxUploadSizeMb = 0, UploadExpirationHours = 0, UploadCleanupIntervalMinutes = 0,
             ThumbnailSmallPx = 0, ThumbnailPreviewPx = -1, ThumbnailQuality = 0, ThumbnailMemoryLimitMb = 0,
             ThumbnailWorkers = 0, ThumbnailBatchSize = 0, ThumbnailCheckIntervalMinutes = 0,
+            TrashDays = 0, TrashPurgeIntervalMinutes = 0,
         };
 
         var result = Validator.Validate(null, options);
 
-        Assert.Equal(16, result.Failures!.Count());
+        Assert.Equal(18, result.Failures!.Count());
+    }
+
+    [Fact]
+    public void TrashDaysBelowOne_IsAConfigError()
+    {
+        var options = ValidOptions();
+        options.TrashDays = 0;
+
+        var result = Validator.Validate(null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains("TrashDays", result.FailureMessage);
+    }
+
+    [Fact]
+    public void TrashPurgeIntervalBelowOne_IsAConfigError()
+    {
+        var options = ValidOptions();
+        options.TrashPurgeIntervalMinutes = 0;
+
+        var result = Validator.Validate(null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains("TrashPurgeIntervalMinutes", result.FailureMessage);
     }
 
     [Fact]

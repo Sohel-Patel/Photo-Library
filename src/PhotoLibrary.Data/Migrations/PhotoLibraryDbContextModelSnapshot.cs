@@ -252,6 +252,9 @@ namespace PhotoLibrary.Data.Migrations
                     b.Property<Guid>("OwnerId")
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTime?>("PurgeRequestedAtUtc")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("RelativePath")
                         .IsRequired()
                         .HasMaxLength(1024)
@@ -305,6 +308,8 @@ namespace PhotoLibrary.Data.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("DeletedAtUtc");
+
+                    b.HasIndex("PurgeRequestedAtUtc");
 
                     b.HasIndex("SourceDeviceId");
 

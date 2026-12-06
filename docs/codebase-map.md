@@ -78,6 +78,13 @@ _Last updated: 2026-12-06 (after Phase 2.5d)_
 - `Server/Api/FileEndpoints.cs` → `Assets/AssetFileService.cs`; links made by `Assets/FileUrlService.cs`
 - `Server/Api/TimelineEndpoints.cs` → `Assets/TimelineService.cs` (+ `Core/Assets/TimelineMonth.cs`)
 
+### Trash (task 2.6, in progress)
+- `Server/Trash/TrashService.cs` — move to trash, restore, trash list (one UPDATE each, no file touched); endpoints `DELETE /assets/{id}`, `POST /assets/{id}/restore` (`Api/AssetEndpoints.cs`), `GET /trash` (`Api/TrashEndpoints.cs`)
+- `Core/Trash/TrashRules.cs` — due date, days left; settings `TrashDays`, `TrashPurgeIntervalMinutes`
+- `Asset.PurgeRequestedAtUtc` — the "delete forever has begun" note (see the safety table in `docs/tasks/2.6-trash.md`)
+- `Server/Assets/AssetSummaries.cs` — row → `AssetSummary`, shared by timeline and trash
+- Tests: `tests/PhotoLibrary.Server.Tests/Trash/`, `tests/PhotoLibrary.Core.Tests/Trash/`
+
 ### Thumbnails (background)
 - `Server/Thumbnails/ThumbnailHostedService.cs` → `ThumbnailJob.cs` → `ThumbnailService.cs` → `Core/Thumbnails/ThumbnailGenerator.cs`
 - `ThumbnailSignal.cs` — wakes the job after an upload; `Core/Thumbnails/ThumbnailPaths.cs`, `ImageEngine.cs` (Magick.NET setup)

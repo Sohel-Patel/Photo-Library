@@ -3,7 +3,6 @@ using PhotoLibrary.Contracts.Assets;
 using PhotoLibrary.Contracts.Timeline;
 using PhotoLibrary.Core.Assets;
 using PhotoLibrary.Data;
-using PhotoLibrary.Data.Entities;
 
 namespace PhotoLibrary.Server.Assets;
 
@@ -73,22 +72,6 @@ public sealed class TimelineService(PhotoLibraryDbContext db, FileUrlService fil
             ? new AssetPageCursor(page[^1].TakenAtUtc, page[^1].Id).ToText()
             : null;
 
-        return new AssetPageResponse(page.Select(ToSummary).ToList(), nextCursor);
+        return new AssetPageResponse(page.Select(a => a.ToSummary(fileUrls)).ToList(), nextCursor);
     }
-
-    private AssetSummary ToSummary(Asset a) => new(
-        a.Id,
-        a.Type.ToString(),
-        a.MimeType,
-        a.OriginalFileName,
-        a.SizeBytes,
-        a.Width,
-        a.Height,
-        a.DurationSeconds,
-        // SQLite does not remember that this is UTC. Mark it, so the JSON gets a "Z" at the end.
-        DateTime.SpecifyKind(a.TakenAtUtc, DateTimeKind.Utc),
-        a.TakenAtLocal,
-        a.ThumbStatus.ToString(),
-        a.IsFavorite,
-        fileUrls.ForAsset(a.Id, a.OwnerId, a.ThumbStatus, a.ThumbVersion));
 }
