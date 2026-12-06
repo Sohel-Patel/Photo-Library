@@ -93,6 +93,9 @@ internal sealed class FakeTimeline
     /// <summary>The small-thumbnail link the pretend server gives to photo number <paramref name="index"/> of a month.</summary>
     public static string SmallLink(string month, int index) => $"/api/v1/files/{IdOf(month, index):N}/small?sig=fake";
 
+    /// <summary>The preview link the pretend server gives to photo number <paramref name="index"/> of a month.</summary>
+    public static string PreviewLink(string month, int index) => $"/api/v1/files/{IdOf(month, index):N}/preview?sig=fake";
+
     private static AssetSummary Item(FakeMonth fake, int index)
     {
         var id = IdOf(fake.Month, index);
@@ -113,7 +116,10 @@ internal sealed class FakeTimeline
             time,
             ThumbStatus: isReady ? "Ready" : "Pending",
             IsFavorite: false,
-            new AssetUrls(isReady ? SmallLink(fake.Month, index) : null, null, $"/api/v1/files/{id:N}/original?sig=fake"));
+            new AssetUrls(
+                isReady ? SmallLink(fake.Month, index) : null,
+                isReady ? PreviewLink(fake.Month, index) : null,
+                $"/api/v1/files/{id:N}/original?sig=fake"));
     }
 
     // The same month and number always give the same id.

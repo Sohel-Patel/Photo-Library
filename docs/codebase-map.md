@@ -1,5 +1,5 @@
 # Codebase Map
-_Last updated: 2026-12-06 (after Phase 2.4c)_
+_Last updated: 2026-12-06 (after Phase 2.5a)_
 
 ## Stack
 - .NET 10 (SDK pinned in `global.json`), C#, nullable on, warnings are errors (`Directory.Build.props`)
@@ -100,6 +100,10 @@ _Last updated: 2026-12-06 (after Phase 2.4c)_
 - `UI/Timeline/GridLayout.cs` — square cells: columns from the grid width, heights of a month from its count (no photo needed)
 - Tests: `tests/PhotoLibrary.UI.Tests/Timeline/`; pretend library `FakeTimeline.cs` (used through `FakeServer.Timeline`)
 - Details and decisions: `docs/tasks/2.4-timeline-grid.md`
+
+### Photo viewer (task 2.5, in progress: 2.5a done)
+- `UI/Viewer/ViewerState.cs` — plain C# rules: open, next/previous over pages and months, what to show (small thumbnail then preview, video original, download link), preload list, close. Uses `TimelineState.Pin/Unpin/TryFind/LoadUntilAsync`. No screen yet (2.5b)
+- Details and decisions: `docs/tasks/2.5-photo-viewer.md`
 
 ### Web app (UI)
 - `Server/WebApp/WebAppSetup.cs` — serves the WASM files; fallback to index.html for non-API paths

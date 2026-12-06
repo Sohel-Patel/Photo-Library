@@ -203,6 +203,53 @@ public sealed class TimelineStateTests : IDisposable
         Assert.All(state.Months, month => Assert.True(month.IsLoaded));
     }
 
+    // ----- The viewer shares the loader with the grid -----
+
+    [Fact]
+    public async Task PinnedMonth_IsNeverDropped()
+    {
+        Library.Months.AddRange([new("2026-12", 3), new("2026-11", 3)]);
+        var state = await StartAsync(maxLoadedItems: 3);
+        state.SetNear("2026-12", true);
+        await state.LoadPendingAsync(_ct);
+        state.SetNear("2026-12", false); // December is far from the screen now
+        state.Pin("2026-12"); // but the viewer is showing one of its photos
+
+        state.SetNear("2026-11", true);
+        await state.LoadPendingAsync(_ct); // 6 items are loaded, the limit is 3
+
+        Assert.Equal(3, Month(state, "2026-12").Items.Count);
+
+        state.Unpin("2026-12"); // the viewer is closed: December is far and may go
+
+        Assert.Empty(Month(state, "2026-12").Items);
+        Assert.Equal(3, Month(state, "2026-11").Items.Count);
+    }
+
+    [Fact]
+    public async Task GridAndViewer_NeverAskForTwoPagesAtTheSameTime()
+    {
+        Library.PageSize = 2;
+        Library.Months.AddRange([new("2026-12", 4), new("2026-11", 4)]);
+        var state = await StartAsync();
+        Library.PageGate = new TaskCompletionSource(); // pages hang on the way until the test lets them go
+        state.SetNear("2026-11", true);
+        var gridLoading = state.LoadPendingAsync(_ct);
+        await TestApp.WaitUntilAsync(() => Library.PageRequests.Count == 1);
+
+        var viewerLoading = state.LoadUntilAsync(Month(state, "2026-12"), 0, _ct); // the viewer wants a page too
+        await Task.Delay(100);
+        Assert.Single(Library.PageRequests); // it waits for the page that is on its way
+
+        Library.PageGate.SetResult();
+        await Task.WhenAll(gridLoading, viewerLoading);
+
+        Assert.Equal(1, Library.MostRequestsAtOnce);
+        Assert.True(await viewerLoading);
+        Assert.True(Month(state, "2026-12").IsLoaded);
+        Assert.True(Month(state, "2026-11").IsLoaded);
+    }
+
     // ----- Keeping the page small -----
 
     [Fact]

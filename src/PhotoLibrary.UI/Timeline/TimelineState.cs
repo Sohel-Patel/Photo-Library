@@ -18,7 +18,10 @@ public sealed class TimelineState(TimelineClient client, int maxLoadedItems = Ti
 
     private readonly List<MonthState> _months = [];
     private readonly Dictionary<string, MonthState> _monthsByKey = new(StringComparer.Ordinal);
-    private bool _loadingPages;
+    private readonly HashSet<string> _pinnedMonths = new(StringComparer.Ordinal);
+
+    // One page request at a time, for the grid loader and the viewer together.
+    private readonly SemaphoreSlim _pageLock = new(1, 1);
 
     /// <summary>Raised whenever something the page shows has changed.</summary>
     public event Action? Changed;
@@ -104,12 +107,12 @@ public sealed class TimelineState(TimelineClient client, int maxLoadedItems = Ti
     /// </summary>
     public async Task LoadPendingAsync(CancellationToken cancellationToken)
     {
-        if (_loadingPages)
+        // Someone else is loading a page (this loader, or the viewer): they will look again at what is near when done.
+        if (cancellationToken.IsCancellationRequested || !await _pageLock.WaitAsync(0, CancellationToken.None))
         {
             return;
         }
 
-        _loadingPages = true;
         try
         {
             while (!cancellationToken.IsCancellationRequested && _months.FirstOrDefault(month => month.WantsPage) is { } next)
@@ -123,8 +126,70 @@ public sealed class TimelineState(TimelineClient client, int maxLoadedItems = Ti
         }
         finally
         {
-            _loadingPages = false;
+            _pageLock.Release();
         }
+    }
+
+    /// <summary>
+    /// For the viewer: makes sure the month has loaded the item at <paramref name="index"/> (or all of its items, when
+    /// the month ends before that), one page at a time. Waits for a page that is loading already (the viewer and the
+    /// grid never ask for two pages together). Returns false when a page could not be loaded: the month then has an
+    /// <see cref="MonthState.Error"/> (the grid shows "Try again" there). Pin the month first, so it is not thrown away.
+    /// </summary>
+    public async Task<bool> LoadUntilAsync(MonthState month, int index, CancellationToken cancellationToken)
+    {
+        await _pageLock.WaitAsync(cancellationToken);
+        try
+        {
+            month.Error = null;
+            while (!month.IsComplete && month.Items.Count <= index)
+            {
+                await LoadPageAsync(month, cancellationToken);
+                if (month.Error is not null)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+        finally
+        {
+            _pageLock.Release();
+        }
+    }
+
+    /// <summary>A month the viewer is using: it is never thrown away, whatever is far from the screen. Call <see cref="Unpin"/> after.</summary>
+    public void Pin(string month) => _pinnedMonths.Add(month);
+
+    /// <summary>The month may be thrown away again when it is far from the screen.</summary>
+    public void Unpin(string month)
+    {
+        if (_pinnedMonths.Remove(month))
+        {
+            DropFarMonths();
+        }
+    }
+
+    /// <summary>Finds a loaded photo or video by its id. False when it is not loaded (any more).</summary>
+    public bool TryFind(Guid assetId, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out MonthState? month, out int index)
+    {
+        foreach (var candidate in _months)
+        {
+            for (var i = 0; i < candidate.Items.Count; i++)
+            {
+                if (candidate.Items[i].Id == assetId)
+                {
+                    month = candidate;
+                    index = i;
+                    return true;
+                }
+            }
+        }
+
+        month = null;
+        index = -1;
+        return false;
     }
 
     /// <summary>"Try again" for a month that could not be loaded.</summary>
@@ -203,7 +268,7 @@ public sealed class TimelineState(TimelineClient client, int maxLoadedItems = Ti
         for (var i = 0; i < _months.Count; i++)
         {
             var month = _months[i];
-            if (month.Items.Count == 0 || month.IsNear || month.IsRestNear)
+            if (month.Items.Count == 0 || month.IsNear || month.IsRestNear || _pinnedMonths.Contains(month.Key))
             {
                 continue;
             }
