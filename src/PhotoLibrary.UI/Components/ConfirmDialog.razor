@@ -1,9 +1,12 @@
 @using Microsoft.JSInterop
+@using PhotoLibrary.UI.Connect
 @implements IAsyncDisposable
 @inject IJSRuntime Js
+@inject IServiceProvider Services
 
 @* A question with two buttons ("Move to trash?", "Delete forever?"). Show it with an @if: it opens when it appears and is
-   gone when the parent stops drawing it. The browser's <dialog> does the hard parts (see dialog.js). Cancel gets the focus. *@
+   gone when the parent stops drawing it. The browser's <dialog> does the hard parts (see dialog.js). Cancel gets the focus.
+   In the phone app (it has a BackController) the Android Back button means Cancel while a question is open. *@
 <dialog class="confirm-dialog" @ref="_dialog" aria-labelledby="@_titleId" aria-describedby="@_messageId" data-testid="confirm-dialog">
     <h2 id="@_titleId" class="confirm-title" data-testid="confirm-title">@Title</h2>
     <p id="@_messageId" class="confirm-message" data-testid="confirm-message">@Message</p>
@@ -22,6 +25,7 @@
     private IJSObjectReference? _helper;
     private bool _disposed;
     private bool _answered;
+    private IDisposable? _backRegistration;
 
     /// <summary>The question, for example "Delete forever?".</summary>
     [Parameter, EditorRequired]
@@ -49,6 +53,12 @@
     /// <summary>Cancel, Esc, or a click next to the dialog. The parent stops drawing the dialog.</summary>
     [Parameter]
     public EventCallback OnCancel { get; set; }
+
+    // The web app has no BackController (the browser's own Back button does what it does): then there is nothing to sign in to.
+    protected override void OnInitialized() =>
+        _backRegistration = Services.GetService(typeof(BackController)) is BackController back
+            ? back.QuestionOpened(() => InvokeAsync(CancelAsync))
+            : null;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -113,6 +123,7 @@
     public async ValueTask DisposeAsync()
     {
         _disposed = true;
+        _backRegistration?.Dispose();
         await StopHelperAsync();
         _self?.Dispose();
     }

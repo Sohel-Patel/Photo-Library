@@ -1,6 +1,7 @@
 @page "/login"
 @inject ServerConnection Connection
 @inject AuthSession Session
+@inject BackController Back
 @inject NavigationManager Navigation
 
 <PageTitle>Log in</PageTitle>
@@ -39,5 +40,10 @@
 
     private void GoHome() => Navigation.NavigateTo("", replace: true);
 
-    private void ChangeServer() => Navigation.NavigateTo("connect");
+    // Back on the Connect page comes back here (BackController); replace: so the history stays one entry long and Back on Photos still leaves the app.
+    private void ChangeServer()
+    {
+        Back.ConnectIsOpenedFrom("login");
+        Navigation.NavigateTo("connect", replace: true);
+    }
 }

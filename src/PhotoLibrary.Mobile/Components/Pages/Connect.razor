@@ -92,7 +92,7 @@
             switch (await Switcher.ChooseAsync(result, CancellationToken.None))
             {
                 case ChooseOutcome.SavedNewServer:
-                    Navigation.NavigateTo("login");
+                    Navigation.NavigateTo("login", replace: true);
                     break;
                 case ChooseOutcome.SameServerNewAddress:
                     _note = "Same server, new address saved. You are still logged in.";
@@ -113,12 +113,12 @@
         var found = _askingAbout!;
         _askingAbout = null;
         await Switcher.SwitchAsync(found, CancellationToken.None);
-        Navigation.NavigateTo("login");
+        Navigation.NavigateTo("login", replace: true);
     }
 
     private void StopAsking() => _askingAbout = null;
 
-    private void GoHome() => Navigation.NavigateTo("");
+    private void GoHome() => Navigation.NavigateTo("", replace: true);
 
     public void Dispose() => Notice.Changed -= OnNoticeChanged;
 }

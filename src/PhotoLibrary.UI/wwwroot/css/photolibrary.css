@@ -329,6 +329,23 @@
     right: 12px;
 }
 
+/* A short word about the Download button in the phone app ("Saving ... to Downloads"). Same place as the error, calm colours. */
+.viewer-note {
+    position: absolute;
+    left: 50%;
+    bottom: 24px;
+    z-index: 3;
+    width: max-content;
+    max-width: calc(100% - 32px);
+    text-align: center;
+    padding: 10px 16px;
+    background: #2b2f3a;
+    border-radius: 6px;
+    color: #ffffff;
+    font-weight: 600;
+    transform: translateX(-50%);
+}
+
 .viewer-error {
     position: absolute;
     left: 50%;

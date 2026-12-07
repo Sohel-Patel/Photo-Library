@@ -3,6 +3,7 @@
 @inject ServerConnection Connection
 @inject ApiClient Api
 @inject AuthSession Session
+@inject BackController Back
 @inject NavigationManager Navigation
 
 <PageTitle>Settings - PhotoLibrary</PageTitle>
@@ -99,5 +100,10 @@
         Navigation.NavigateTo("login", replace: true);
     }
 
-    private void ChangeServer() => Navigation.NavigateTo("connect");
+    // Back on the Connect page comes back here (BackController); replace: so the history stays one entry long and Back on Photos still leaves the app.
+    private void ChangeServer()
+    {
+        Back.ConnectIsOpenedFrom("settings");
+        Navigation.NavigateTo("connect", replace: true);
+    }
 }

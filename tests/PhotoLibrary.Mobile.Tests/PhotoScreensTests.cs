@@ -146,7 +146,7 @@ public class PhotoScreensTests
         var photos = MobileProjectFiles.Read("Components", "Pages", "Photos.razor");
 
         Assert.Contains("<h1", photos);
-        Assert.Contains("<TimelineGrid HideVideoFullscreen=\"true\" />", photos); // the WebView has no video fullscreen
+        Assert.Contains("<TimelineGrid HideVideoFullscreen=\"true\" ", photos); // the WebView has no video fullscreen
         var viewer = RepoFile("src", "PhotoLibrary.UI", "Components", "Viewer", "PhotoViewer.razor");
         Assert.Contains("controlslist=\"@(HideVideoFullscreen ? \"nofullscreen\" : null)\"", viewer);
         // The attribute alone still draws a grey button in the Android WebView: the style hides it.

@@ -1,5 +1,7 @@
 using Android.App;
 using Android.Content.PM;
+using Android.OS;
+using PhotoLibrary.UI.Connect;
 
 namespace PhotoLibrary.Mobile;
 
@@ -12,4 +14,24 @@ namespace PhotoLibrary.Mobile;
     ConfigurationChanges = ConfigChanges.ScreenSize | ConfigChanges.Orientation | ConfigChanges.UiMode | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize | ConfigChanges.Density)]
 public class MainActivity : MauiAppCompatActivity
 {
+    private AppBackCallback? _backCallback;
+
+    protected override void OnCreate(Bundle? savedInstanceState)
+    {
+        base.OnCreate(savedInstanceState);
+
+        // Our part of the Back button (see AppBackCallback). MAUI keeps its own part: the page's history and leaving the app.
+        var controller = IPlatformApplication.Current?.Services.GetService<BackController>();
+        if (controller is not null)
+        {
+            _backCallback = new AppBackCallback(OnBackPressedDispatcher, controller);
+        }
+    }
+
+    protected override void OnDestroy()
+    {
+        _backCallback?.Detach();
+        _backCallback = null;
+        base.OnDestroy();
+    }
 }

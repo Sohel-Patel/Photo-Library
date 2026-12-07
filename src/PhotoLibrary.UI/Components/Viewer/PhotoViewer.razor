@@ -13,11 +13,20 @@
         </button>
         <div class="viewer-title" data-testid="viewer-date">@State.DateText</div>
         <span class="viewer-status" data-testid="viewer-status" role="status">@(State.IsDeleting ? "Moving to trash..." : State.IsLoading ? "Loading..." : "")</span>
-        @if (State.DownloadUrl is not null)
+        @if (State.DownloadUrl is not null && OnDownload is null)
         {
+            @* The web app: a normal link; the browser saves the file. *@
             <a class="viewer-button" data-testid="viewer-download" href="@State.DownloadUrl" download="@State.FileName" aria-label="Download original" title="Download original">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20h14v-2H5zM19 9h-4V3H9v6H5l7 7z" /></svg>
             </a>
+        }
+        else if (State.DownloadUrl is not null)
+        {
+            @* The phone app: a link does nothing in a WebView, so the app is asked to download (OnDownload). *@
+            <button type="button" class="viewer-button" data-testid="viewer-download" aria-label="Download original" title="Download original"
+                    disabled="@_downloading" @onclick="DownloadAsync">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20h14v-2H5zM19 9h-4V3H9v6H5l7 7z" /></svg>
+            </button>
         }
         <button type="button" class="viewer-button" data-testid="viewer-delete" aria-label="Move to trash" title="Move to trash (Delete)"
                 disabled="@(State.Current is null || State.IsDeleting)" @onclick="AskDelete">
@@ -71,6 +80,11 @@
     {
         <div class="viewer-error" role="alert" data-testid="viewer-error">@State.Error</div>
     }
+    else if (_downloadMessage is not null && _downloadFor == State.Current?.Id)
+    {
+        @* What happened to the last Download tap, for the photo it was for. *@
+        <div class="@(_downloadFailed ? "viewer-error" : "viewer-note")" role="@(_downloadFailed ? "alert" : "status")" data-testid="viewer-download-message">@_downloadMessage</div>
+    }
 
     @* The question before an item goes to the trash. It lies inside the viewer, so the viewer's own keys must stand still
        while it is open (viewer.js looks for an open dialog). *@
@@ -90,6 +104,10 @@
     private string _preloaded = "";
     private bool _disposed;
     private bool _asking; // the "Move to trash?" question is on the screen
+    private bool _downloading;     // the phone app is starting a download
+    private string? _downloadMessage;
+    private bool _downloadFailed;
+    private Guid? _downloadFor;    // the photo the message is about: it goes away when the person moves on
 
     /// <summary>The rules and what to show. It must be open.</summary>
     [Parameter, EditorRequired]
@@ -105,6 +123,13 @@
     /// <summary>Called when the person closes the viewer (button or Esc).</summary>
     [Parameter]
     public EventCallback OnClose { get; set; }
+
+    /// <summary>
+    /// The phone app sets this: the Download button asks the app to save the file (link as the page has it, file name, token).
+    /// The web app leaves it empty and keeps the normal download link.
+    /// </summary>
+    [Parameter]
+    public Func<string, string?, CancellationToken, Task<PhotoLibrary.UI.Connect.DownloadOutcome>>? OnDownload { get; set; }
 
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -157,6 +182,37 @@
     });
 
     private Task CloseAsync() => OnClose.InvokeAsync();
+
+    private async Task DownloadAsync()
+    {
+        var link = State.DownloadUrl;
+        var current = State.Current;
+        if (OnDownload is null || link is null || current is null || _downloading)
+        {
+            return;
+        }
+
+        _downloading = true;
+        _downloadFor = current.Id;
+        _downloadFailed = false;
+        _downloadMessage = "Saving to Downloads...";
+        try
+        {
+            var outcome = await OnDownload(link, State.FileName, _stop.Token);
+            _downloadFailed = !outcome.Started;
+            _downloadMessage = outcome.Started
+                ? $"Saving {outcome.FileName} to Downloads. Watch the notification."
+                : outcome.Message ?? "The download could not be started.";
+        }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested)
+        {
+            // The viewer was closed while the app was asking the server.
+        }
+        finally
+        {
+            _downloading = false;
+        }
+    }
 
     // null leaves the style attribute out
     private static string? BackgroundStyle(string? url) => url is null ? null : $"background-image:url('{url}')";

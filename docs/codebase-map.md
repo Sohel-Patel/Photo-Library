@@ -1,5 +1,5 @@
 # Codebase Map
-_Last updated: 2026-12-07 (Phase 3: tasks 3.1, 3.2a-c, 3.3a done; task 3.3b: photo screens in the app, files served through the app)_
+_Last updated: 2026-12-07 (Phase 3: tasks 3.1, 3.2a-c, 3.3a-b done; task 3.3c: Back rules and Download in the app)_
 
 ## Stack
 - .NET 10 (SDK pinned in `global.json`), C#, nullable on, warnings are errors (`Directory.Build.props`)
@@ -207,3 +207,12 @@ _Last updated: 2026-12-07 (Phase 3: tasks 3.1, 3.2a-c, 3.3a done; task 3.3b: pho
 - Screens: `Components/Layout/TabsLayout.razor` (guard: no server → Connect, no login → Login; then the page + `BottomBar`), `BottomBar.razor` (Photos / Trash / Settings, `NavigateTo(..., replace: true)`; no Backup tab before 3.8), `Pages/Photos.razor` (`<TimelineGrid HideVideoFullscreen="true" />`: the WebView has no video fullscreen; real fullscreen is a Phase 5 idea), `Pages/Trash.razor`, `Pages/Settings.razor` (old Home page; test ids still start with `home-`). `AppGate.razor` listens to `Session.LoginStateChanged`
 - Styles: `wwwroot/app.css` has the bottom bar and `--month-header-inset: 12px` (the shared `.month-header` uses `var(--month-header-inset, 0px)`); the shared viewer bar uses `env(safe-area-inset-top)`
 - Tests: `tests/PhotoLibrary.Mobile.Tests/PhotoScreensTests.cs` (app files read as text); `tests/PhotoLibrary.UI.Tests/Connect/` `FileRequestRulesTests`, `FileProxyTests`, `FileBodyStreamTests`, `LoginWatchTests`; `Timeline/FileLinksTests`
+
+### Back button and Download in the app (task 3.3c)
+- Back: Android's `OnBackPressedDispatcher` asks the newest enabled callback first. MAUI's own callback (viewer's `#viewer` history entry, leaving the app) stays. Ours (`Mobile/Platforms/Android/AppBackCallback.cs`, created in `MainActivity.OnCreate`, detached in `OnDestroy`) is enabled ONLY while `BackController.Current != LeaveToSystem`, and re-registers itself when it turns on so it sits above MAUI's. When Back is no longer ours it disables itself and passes Back on
+- `UI/Connect/BackButtonRules.cs` — pure rules: `Decide(BackSituation)` → `CancelQuestion` (a question dialog is open), `GoToPhotos` (Trash, Settings), `GoToSettings` / `GoToLogin` (Connect opened from there), else `LeaveToSystem`
+- `UI/Connect/BackController.cs` — singleton: current page (`PageChanged`), open questions (`QuestionOpened` returns an `IDisposable`), where Connect was opened from (`ConnectIsOpenedFrom`), `HandleBackAsync()`, `Navigate` callback, event `Changed`. `ConfirmDialog` registers itself when a `BackController` exists (not in the web app)
+- `Mobile/Components/BackWatch.razor` (first in `Routes.razor`) — tells the controller about every page change and gives it `NavigateTo(page, replace: true)`. RULE: every `NavigateTo` in the app uses `replace: true`, so the only extra history entry is the viewer's `#viewer` (a test checks it)
+- Download: `UI/Connect/FileDownloader.cs` repeats the guards because DownloadManager loads the link itself, outside the handler chain: link rules (`FileRequestRules`), home network, a FRESH "who are you?" question every time (`ServerTrust.Reset()` then `VerifyAsync`), then `IDownloadStarter.Start(uri, cleanName)`. `UI/Connect/DownloadFileName.cs` — `Clean` (last path part, no control or direction characters, no `: * ? " < > |`, no dots/spaces at the ends, max 120 characters keeping the extension, empty → `photo`). `Mobile/Connect/AndroidDownloadStarter.cs` — `DownloadManager.Request`, destination `Downloads` (public dir, no storage permission on Android 10+), notification when done
+- `PhotoViewer` has the parameter `OnDownload` (`TimelineGrid` passes it on). `null` (web app) → normal `<a download>` link; set (app) → `viewer-download` BUTTON + message `viewer-download-message`
+- Tests: `tests/PhotoLibrary.UI.Tests/Connect/BackButtonTests.cs`, `DownloadTests.cs`; `tests/PhotoLibrary.Mobile.Tests/BackAndDownloadTests.cs` (app files read as text)

@@ -55,7 +55,7 @@ else
         _ = InvokeAsync(() =>
         {
             Notice.Show(message);
-            Navigation.NavigateTo("connect");
+            Navigation.NavigateTo("connect", replace: true);
         });
 
     public void Dispose()

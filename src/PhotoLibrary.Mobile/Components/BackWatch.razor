@@ -1,0 +1,31 @@
+@implements IDisposable
+@inject BackController Back
+@inject NavigationManager Navigation
+
+@* Tells the Back button which page is on the screen, and lets it move to another tab (task 3.3c; the rules are in
+   BackButtonRules, the phone side is AppBackCallback). Draws nothing. The address is kept up to date on every change. *@
+
+@code {
+    protected override void OnInitialized()
+    {
+        Navigation.LocationChanged += OnLocationChanged;
+        Back.Navigate = GoToAsync;
+        Back.PageChanged(Navigation.ToBaseRelativePath(Navigation.Uri));
+    }
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e) =>
+        Back.PageChanged(Navigation.ToBaseRelativePath(e.Location));
+
+    // The tabs replace their history entry (the same as a tap on the bottom bar), so the history does not pile up.
+    private Task GoToAsync(string page) =>
+        InvokeAsync(() => Navigation.NavigateTo(page, replace: true));
+
+    public void Dispose()
+    {
+        Navigation.LocationChanged -= OnLocationChanged;
+        if (Back.Navigate == GoToAsync)
+        {
+            Back.Navigate = null;
+        }
+    }
+}
