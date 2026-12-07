@@ -224,7 +224,7 @@ Rule: `Core` knows nothing about HTTP or the database provider.
 | 2 Web app | Wizard, login, timeline grid, viewer, download, trash, video posters and swipe on videos (task 2.7) | Whole library scrolls smoothly in a browser. **Passed 2026-12-06** (see "Phase 2 gate result"). **Phase 2 done 2026-12-07:** task 2.7 (video posters, swipe on videos) passed its phone test |
 | 3 Android app | QR pairing, Backup now, status ("Backup complete" only after assets/check), browse, download | Full phone backs up; shutdown mid-upload resumes |
 | 4 Packaging + v0.1 | Windows installer, Docker, Linux script, README, release | Fresh install on another PC in under 10 minutes |
-| 5 Extras | Albums, favourites, Wi-Fi auto-backup, export, selection mode (select several items in the timeline and the trash, then act on all of them), tone-map HDR video posters (iPhone HLG videos look flat) | - |
+| 5 Extras | Albums, favourites, Wi-Fi auto-backup, export, selection mode (select several items in the timeline and the trash, then act on all of them), tone-map HDR video posters (iPhone HLG videos look flat), choose which folders of the phone to back up (Phase 3 backs up all photos and videos) | - |
 | 6 Smart (optional) | Search, face grouping (ONNX) | - |
 
 ### Phase 2 gate result
@@ -405,10 +405,17 @@ The last tus PATCH does not say whether the server kept the file (see "Confirmin
 The phone shows **"Backup complete"** only after `assets/check` has confirmed every photo of the
 backup. If any hash is still missing, the phone shows how many photos are not backed up yet and tries them again.
 
-**Decision needed:** should a photo deleted forever on the server be uploaded again by the phone backup if it's still
-on the phone? Option: the server remembers the fingerprints of photos deleted forever. (Today a photo in the trash
-counts as "already backed up", but after delete forever the server no longer knows it, so the phone would upload it
-again. Found in task 2.6.)
+**Decided 2026-12-07: a photo deleted forever is NOT uploaded again.** The server remembers the fingerprints of photos
+deleted forever, and `assets/check` does not count them as missing (task 3.6). (Before this, a photo in the trash counted
+as "already backed up", but after delete forever the server no longer knew it, so the phone would upload it again.
+Found in task 2.6.)
+
+### Phase 3 plan
+
+Tasks 3.1 to 3.9 and the owner's decisions (D1 to D7, 2026-12-07) are in `docs/tasks/3.0-phase-3-overview.md`. In short:
+package id `com.suhel.photos` (never changed); lowest Android version 10; "Backup now" takes all photos and videos on the
+phone; no backup without the photo location permission (else Android removes the GPS data while the app reads the file);
+backup runs in a foreground service; the gate run uses a new, separate storage folder.
 
 ## Risks and open decisions
 
@@ -428,6 +435,8 @@ again. Found in task 2.6.)
     an empty mount folder, so a new empty library is made on the system disk. A real risk for Raspberry Pi users.
   - Proposal for Phase 4 (packaging): a "storage marker" (a library id in the folder and in the config) so the server
     refuses to start on a wrong or empty folder, and a guided "Move library" for admins.
-- Android developer verification (global 2027) -> register before public release.
+- Android developer verification (global 2027) -> installing over USB with `adb` keeps working for development. Before
+  the app goes on family phones: a release signing key (outside the repo, with a backup copy) and a free "limited
+  distribution" account (up to 20 devices). See D2 in `docs/tasks/3.0-phase-3-overview.md`.
 
 Open: app name, license (MIT or AGPL-3.0), iOS scope, public or private repo, default port.
