@@ -1,13 +1,20 @@
 // Helper of the photo viewer (PhotoViewer.razor). It does what only a browser can do, and nothing else:
 //  1. keys: Left / Right = previous / next, Esc = close, Delete = move to trash (Left / Right stay with a video that
 //     has the focus: Chrome uses them to jump 5 seconds). While a question dialog is open, none of the keys work here;
-//  2. swipe left / right on a touch screen = next / previous (not on a video: its seek bar is dragged sideways);
+//  2. swipe left / right on a touch screen = next / previous. On a video it works on the picture, but not on the
+//     control bar at the bottom of the video (a finger that goes down there drags the seek bar or the volume), and not
+//     in fullscreen (the video has its own controls there);
 //  3. keeps the page behind from scrolling, and the keyboard focus inside the viewer;
 //  4. loads the pictures before and after the shown one in the background;
 //  5. tells the page when a picture or video could not be loaded (a class "failed" on its stage);
 //  6. while open, stops the browser from restoring scroll positions by itself (see "scrollRestoration" below).
 
 const SWIPE_MIN_PX = 50;
+
+// The control bar of a video (play, seek bar, volume) sits at the bottom of the video's box. Chrome's bar is roughly 48 to
+// 56 px high; this is a bit more, to be safe. A finger that goes down inside this zone belongs to the video, not to a
+// swipe. Browsers differ and the bar hides itself while the video plays, so the owner tests this number on the real phone.
+const VIDEO_CONTROLS_PX = 64;
 const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End']);
 
 // Starts. dotNet = the PhotoViewer component, root = the viewer element. Returns an object with preload() and dispose().
@@ -98,11 +105,19 @@ export function start(dotNet, root) {
     // browser does not scroll or zoom the page while a finger moves.
     const onPointerDown = event => {
         // (A finger on the question dialog is not a swipe either.)
-        if (event.pointerType === 'mouse' || !event.isPrimary || event.target instanceof HTMLVideoElement || event.target.closest?.('dialog')) {
+        if (event.pointerType === 'mouse' || !event.isPrimary || event.target.closest?.('dialog')
+            || document.fullscreenElement || isOnVideoControls(event)) {
             swipe = null;
             return;
         }
         swipe = { x: event.clientX, y: event.clientY, id: event.pointerId };
+    };
+    // True when the finger went down on a video, in the bottom zone where its control bar is.
+    const isOnVideoControls = event => {
+        if (!(event.target instanceof HTMLVideoElement)) {
+            return false;
+        }
+        return event.clientY > event.target.getBoundingClientRect().bottom - VIDEO_CONTROLS_PX;
     };
     const onPointerUp = event => {
         if (!swipe || swipe.id !== event.pointerId) {

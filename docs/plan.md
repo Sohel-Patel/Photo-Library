@@ -336,7 +336,7 @@ Replaces the "Setup needed" page. Built in task 2.3 (notes in `docs/tasks/2.3-se
 Found in the phone test of the Phase 2 gate. "Video posters" moves here from Phase 5 (decided 2026-12-06). Two parts, built
 in this order: **2.7a** swipe on videos (small), **2.7b** poster job on the server, **2.7c** posters in the grid, the trash
 page and the viewer, **2.7d** visual check, docs, and a new phone test. One task, one commit each, as in 2.6. Detailed notes
-go to `docs/tasks/2.7-video.md` when 2.7a starts.
+are in `docs/tasks/2.7-video-improvements.md` (approved plan; it also says what happens when `FfmpegPath` is wrong).
 
 **A. Video posters (FFmpeg stays optional)**
 

@@ -17,7 +17,7 @@ public sealed class ViewerCheck : IVisualCheck
     public string Name => "2.5";
 
     public string Description =>
-        "Photo viewer: open, next/previous over all months (keys, swipe, buttons), download, video, close and Back, same place in the grid, desktop and phone";
+        "Photo viewer: open, next/previous over all months (keys, swipe, buttons), download, video (plays, swipes), close and Back, same place in the grid, desktop and phone";
 
     private sealed record Size(string Name, int Width, int Height, bool IsMobile);
 
@@ -151,7 +151,8 @@ public sealed class ViewerCheck : IVisualCheck
         var borders = 0;
         for (var k = 1; k < order.Count && ok; k++)
         {
-            ok = await MoveAsync(c, forward: true, byGesture: k % 2 == 0 && !order[k - 1].IsVideo, expectedId: order[k].Id);
+            // On the phone a swipe works on a video too (task 2.7a). On the desktop the arrow keys stay with a focused video.
+            ok = await MoveAsync(c, forward: true, byGesture: k % 2 == 0 && (c.Phone || !order[k - 1].IsVideo), expectedId: order[k].Id);
             if (!ok)
             {
                 c.Run.Note($"stopped at item {k + 1} of {order.Count}: the viewer shows item {await PositionAsync(c, order)}");
@@ -170,7 +171,7 @@ public sealed class ViewerCheck : IVisualCheck
         ok = true;
         for (var k = order.Count - 2; k >= 0 && ok; k--)
         {
-            ok = await MoveAsync(c, forward: false, byGesture: k % 2 == 0 && !order[k + 1].IsVideo, expectedId: order[k].Id);
+            ok = await MoveAsync(c, forward: false, byGesture: k % 2 == 0 && (c.Phone || !order[k + 1].IsVideo), expectedId: order[k].Id);
             if (!ok)
             {
                 c.Run.Note($"stopped at item {k + 1} of {order.Count}: the viewer shows item {await PositionAsync(c, order)}");
@@ -265,7 +266,95 @@ public sealed class ViewerCheck : IVisualCheck
         c.Check(await ShownIdAsync(c) == video.Id, "arrow keys on the focused video do not change the item");
         await c.Page.EvaluateAsync($"() => {videoElement}.pause()");
         await c.Run.ScreenshotAsync(c.Page, $"4-video-{c.Size.Name}.png");
+
+        await VideoSwipesAsync(c, order, video);
     }
+
+    private const string VideoElementScript = "document.querySelector('[data-testid=viewer-video]')";
+
+    // ---- 4b. Swipe on a video (task 2.7a) ----
+    // A finger on the PICTURE of a video swipes (paused or playing). A finger that goes down in the bottom zone (the control
+    // bar: seek bar, volume) belongs to the video. A swipe that starts on the picture and ends over the bar still swipes.
+    // The mouse never swipes. The video is open (and paused) when this starts, and again when it ends.
+    private static async Task VideoSwipesAsync(Ctx c, List<Item> order, Item video)
+    {
+        var index = order.IndexOf(video);
+        var neighbourIsNext = index + 1 < order.Count;
+        var neighbour = order[neighbourIsNext ? index + 1 : index - 1];
+        var width = c.Size.Width;
+        var pictureY = c.Size.Height * 0.65; // the same height the walk uses: away from the buttons at the sides
+
+        if (!c.Phone)
+        {
+            // A mouse drag over the video picture does nothing (a mouse does not swipe).
+            await c.Page.Mouse.MoveAsync(width * 0.8f, (float)pictureY);
+            await c.Page.Mouse.DownAsync();
+            await c.Page.Mouse.MoveAsync(width * 0.2f, (float)pictureY, new MouseMoveOptions { Steps = 8 });
+            await c.Page.Mouse.UpAsync();
+            await c.Page.WaitForTimeoutAsync(800);
+            c.Check(await ShownIdAsync(c) == video.Id, "a mouse drag across a video does not change the item");
+
+            // A click on the picture still plays and pauses (the browser does that; our swipe code must not get in its way).
+            await WaitVideoReadyAsync(c);
+            await c.Page.EvaluateAsync($"() => {{ const v = {VideoElementScript}; v.muted = true; v.pause(); }}");
+            var picture = new LocatorClickOptions { Position = new Position { X = (float)(width * 0.5), Y = (float)(c.Size.Height * 0.45) } };
+            await c.Page.GetByTestId("viewer-video").ClickAsync(picture);
+            c.Check(await TimelineCheck.WaitUntilAsync(c.Page, $"() => !{VideoElementScript}.paused", timeoutSeconds: 10), "a click on the picture of a video still starts it");
+            await c.Page.GetByTestId("viewer-video").ClickAsync(picture);
+            c.Check(await TimelineCheck.WaitUntilAsync(c.Page, $"() => {VideoElementScript}.paused", timeoutSeconds: 10), "a second click pauses it again");
+            c.Check(await ShownIdAsync(c) == video.Id, "clicking on the video does not change the item");
+            return;
+        }
+
+        var bottom = await c.Page.EvaluateAsync<double>($"() => {VideoElementScript}.getBoundingClientRect().bottom");
+        var barY = bottom - 30; // inside the bottom 64 px of the video
+
+        // Sideways swipe: to the neighbour the way it lies (left = next, right = previous), back the other way.
+        Task SwipeToNeighbourAsync(double fromY, double toY) =>
+            SwipeAsync(c, width * (neighbourIsNext ? 0.8 : 0.2), fromY, width * (neighbourIsNext ? 0.2 : 0.8), toY);
+        Task SwipeBackAsync() =>
+            SwipeAsync(c, width * (neighbourIsNext ? 0.2 : 0.8), pictureY, width * (neighbourIsNext ? 0.8 : 0.2), pictureY);
+
+        // Goes to the neighbour (and checks it), comes back (and checks it), waits until the video is there again.
+        async Task SwipeAwayAndBackAsync(double fromY, double toY, string what)
+        {
+            await SwipeToNeighbourAsync(fromY, toY);
+            c.Check(await WaitUntilAsync(async () => await ShownIdAsync(c) == neighbour.Id, seconds: 10), $"swipe on a video: {what} goes to the next item");
+            await SwipeBackAsync();
+            c.Check(await WaitUntilAsync(async () => await ShownIdAsync(c) == video.Id, seconds: 10), $"swipe back: the video is shown again after {what}");
+            await WaitVideoReadyAsync(c);
+        }
+
+        // 1. On the picture, paused.
+        await SwipeAwayAndBackAsync(pictureY, pictureY, "a swipe on the picture of a paused video");
+
+        // 2. On the picture, while it plays.
+        await c.Page.EvaluateAsync($"async () => {{ const v = {VideoElementScript}; v.muted = true; await v.play(); }}");
+        c.Check(await TimelineCheck.WaitUntilAsync(c.Page, $"() => {VideoElementScript}.currentTime > 0.3", timeoutSeconds: 20), "the video plays before the swipe");
+        await SwipeAwayAndBackAsync(pictureY, pictureY, "a swipe on the picture of a playing video");
+
+        // 3. Starting in the bar zone: the item stays, and the video is still there.
+        await SwipeToNeighbourAsync(barY, barY);
+        await c.Page.WaitForTimeoutAsync(1000);
+        c.Check(await ShownIdAsync(c) == video.Id, "a swipe that starts in the control bar zone of a video does not change the item");
+
+        // 4. Starting on the picture, ending over the bar: still a swipe.
+        await SwipeAwayAndBackAsync(bottom - 64 - 24, bottom - 20, "a swipe from the picture into the bar");
+
+        // 5. A tap on the picture is not a swipe: the item stays. (Chrome on a phone does not play or pause on a tap on the
+        // picture, with or without our swipe code, so only "the item stays" is checked here. A click with the mouse does
+        // play and pause: that is checked in the desktop part above.)
+        await WaitVideoReadyAsync(c);
+        await c.Page.GetByTestId("viewer-video").TapAsync(new LocatorTapOptions { Position = new Position { X = (float)(width * 0.5), Y = (float)pictureY } });
+        await c.Page.WaitForTimeoutAsync(800);
+        c.Check(await ShownIdAsync(c) == video.Id, "a tap on the picture of a video does not change the item");
+        await c.Page.EvaluateAsync($"() => {VideoElementScript}.pause()");
+        await c.Run.ScreenshotAsync(c.Page, $"4b-video-swipes-{c.Size.Name}.png");
+    }
+
+    private static Task<bool> WaitVideoReadyAsync(Ctx c) =>
+        TimelineCheck.WaitUntilAsync(c.Page,
+            $"() => {{ const v = {VideoElementScript}; return !!v && v.readyState >= 1 && isFinite(v.duration); }}", timeoutSeconds: 30);
 
     // ---- 5. Close and come back to the same place ----
     private static async Task CloseStepAsync(Ctx c, List<Item> order)
