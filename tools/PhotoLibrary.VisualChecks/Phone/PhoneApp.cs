@@ -82,6 +82,78 @@ public sealed class PhoneApp(Adb adb)
         }
     }
 
+    /// <summary>The "stay awake while plugged in" setting of the phone (0 = off), so the check can put it back as it was.</summary>
+    public async Task<string> StayAwakeSettingAsync(CancellationToken cancellationToken) =>
+        (await adb.RunAsync(["shell", "settings", "get", "global", "stay_on_while_plugged_in"], cancellationToken)).Trim();
+
+    /// <summary>
+    /// Keeps the screen on while the USB cable is plugged in (a run can take minutes; a screen that goes off locks the phone,
+    /// and the check cannot type a PIN). Pass the old value to <see cref="RestoreStayAwakeAsync"/> at the end.
+    /// </summary>
+    public Task KeepScreenOnWhilePluggedInAsync(CancellationToken cancellationToken) =>
+        adb.RunAsync(["shell", "svc", "power", "stayon", "usb"], cancellationToken);
+
+    public Task RestoreStayAwakeAsync(string oldValue, CancellationToken cancellationToken) =>
+        adb.RunAsync(["shell", "settings", "put", "global", "stay_on_while_plugged_in", int.TryParse(oldValue, out var number) ? number.ToString(CultureInfo.InvariantCulture) : "0"], cancellationToken);
+
+    /// <summary>Makes the phone's port lead to a port on this computer (over the USB cable). Replaces an older link for the same phone port.</summary>
+    public async Task ReverseAsync(int phonePort, int pcPort, CancellationToken cancellationToken)
+    {
+        await RemoveReverseAsync(phonePort, cancellationToken);
+        await adb.RunAsync(PhoneInput.ReverseArguments(phonePort, pcPort), cancellationToken);
+    }
+
+    /// <summary>Takes one link away. No error when there was none.</summary>
+    public async Task RemoveReverseAsync(int phonePort, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await adb.RunAsync(PhoneInput.RemoveReverseArguments(phonePort), cancellationToken);
+        }
+        catch (VisualCheckException)
+        {
+            // "listener not found": there was no link.
+        }
+    }
+
+    /// <summary>Types with the phone's real keyboard (<c>input text</c>) into the field that has the focus.</summary>
+    public Task TypeTextAsync(string text, CancellationToken cancellationToken) =>
+        adb.RunAsync(["shell", "input", "text", PhoneInput.EscapeText(text)], cancellationToken);
+
+    /// <summary>Presses keys, for example <c>KEYCODE_DEL</c>, one after the other.</summary>
+    public Task PressKeysAsync(IEnumerable<string> keyCodes, CancellationToken cancellationToken) =>
+        adb.RunAsync(["shell", "input", "keyevent", .. keyCodes], cancellationToken);
+
+    public async Task<bool> KeyboardShownAsync(CancellationToken cancellationToken) =>
+        PhoneInput.KeyboardShown(await adb.RunAsync(["shell", "dumpsys", "input_method"], cancellationToken));
+
+    /// <summary>The package of the window in front (our app, or for example a password manager's "Save password?" sheet).</summary>
+    public async Task<string?> FocusedPackageAsync(CancellationToken cancellationToken) =>
+        PhoneInput.FocusedPackage(await adb.RunAsync(["shell", "dumpsys", "window"], cancellationToken));
+
+    /// <summary>
+    /// Every file the app keeps for itself (settings, files, databases), by relative name: read with "run-as", which works
+    /// for a Debug build only. The bytes come back to this computer, so a password can be searched for here without ever
+    /// being sent to the phone in a command.
+    /// </summary>
+    public async Task<IReadOnlyDictionary<string, byte[]>> ReadAppFilesAsync(CancellationToken cancellationToken)
+    {
+        var list = await adb.RunAsync(
+            ["shell", $"run-as {PackageId} sh -c 'find shared_prefs files databases no_backup -type f 2>/dev/null; true'"], cancellationToken);
+        var files = new Dictionary<string, byte[]>();
+        foreach (var name in list.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (PhoneInput.IsDeploymentFile(name))
+            {
+                continue; // the Debug build's own program files, not data the app keeps
+            }
+
+            files[name] = await adb.RunBytesAsync(["exec-out", "run-as", PackageId, "cat", name], cancellationToken);
+        }
+
+        return files;
+    }
+
     /// <summary>The process id of the running app, or null when it is not running.</summary>
     public async Task<int?> ProcessIdAsync(CancellationToken cancellationToken)
     {

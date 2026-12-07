@@ -228,7 +228,7 @@ Rule: `Core` knows nothing about HTTP or the database provider.
 | 0 Foundations | Git repo, solution, config, storage root, logging | `dotnet build` and `dotnet test` pass on my PC |
 | 1 Server MVP | Setup, login, upload + duplicate check, EXIF, thumbnails, timeline API, startup check (last task) | 1,000 test photos uploaded, no duplicates, all thumbnails ready |
 | 2 Web app | Wizard, login, timeline grid, viewer, download, trash, video posters and swipe on videos (task 2.7) | Whole library scrolls smoothly in a browser. **Passed 2026-12-06** (see "Phase 2 gate result"). **Phase 2 done 2026-12-07:** task 2.7 (video posters, swipe on videos) passed its phone test |
-| 3 Android app | QR pairing, Backup now, status ("Backup complete" only after assets/check), browse, download | Full phone backs up; shutdown mid-upload resumes |
+| 3 Android app | QR pairing, Backup now, status ("Backup complete" only after assets/check), browse, download | Full phone backs up; shutdown mid-upload resumes. **In progress: tasks 3.1 and 3.2 done 2026-12-07** (see "Phase 3 plan") |
 | 4 Packaging + v0.1 | Windows installer, Docker, Linux script, README, release | Fresh install on another PC in under 10 minutes |
 | 5 Extras | Albums, favourites, Wi-Fi auto-backup, export, selection mode (select several items in the timeline and the trash, then act on all of them), tone-map HDR video posters (iPhone HLG videos look flat), choose which folders of the phone to back up (Phase 3 backs up all photos and videos), remote access via Tailscale with https (Tailscale certificates; then the Tailscale range 100.64.0.0/10 can be looked at again for the app's "home network" rule, see `docs/tasks/3.2-connect-and-login.md`) | - |
 | 6 Smart (optional) | Search, face grouping (ONNX) | - |
@@ -422,6 +422,13 @@ Tasks 3.1 to 3.9 and the owner's decisions (D1 to D7, 2026-12-07) are in `docs/t
 package id `com.suhel.photos` (never changed); lowest Android version 10; "Backup now" takes all photos and videos on the
 phone; no backup without the photo location permission (else Android removes the GPS data while the app reads the file);
 backup runs in a foreground service; the gate run uses a new, separate storage folder.
+
+Progress:
+- **3.1 done (2026-12-07):** the app project runs on the phone; phone check `3.1`.
+- **3.2 done (2026-12-07):** connect by typed address, login, tokens in Android secure storage, log out, plain `http` for the
+  home network only, the server id check before any token is sent (`ServerTrust`), phone check `3.2` passes. Details and
+  results: `docs/tasks/3.2-connect-and-login.md`.
+- Next: 3.3 (photos, viewer and trash in the app).
 
 ## Risks and open decisions
 

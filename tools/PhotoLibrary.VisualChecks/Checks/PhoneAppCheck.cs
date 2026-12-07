@@ -102,7 +102,7 @@ public sealed class PhoneAppCheck : IVisualCheck
     }
 
     /// <summary>Wakes the screen. The check cannot type a PIN: if the lock screen stays, it says so and stops.</summary>
-    private static async Task WakeAndCheckUnlockedAsync(CheckRun run, Adb adb, CancellationToken cancellationToken)
+    internal static async Task WakeAndCheckUnlockedAsync(CheckRun run, Adb adb, CancellationToken cancellationToken)
     {
         await adb.RunAsync(["shell", "input", "keyevent", "KEYCODE_WAKEUP"], cancellationToken);
         await adb.RunAsync(["shell", "wm", "dismiss-keyguard"], cancellationToken);
@@ -115,7 +115,7 @@ public sealed class PhoneAppCheck : IVisualCheck
         }
     }
 
-    private static async Task<int?> WaitForProcessAsync(PhoneApp app, CancellationToken cancellationToken)
+    internal static async Task<int?> WaitForProcessAsync(PhoneApp app, CancellationToken cancellationToken)
     {
         var stopAt = DateTime.UtcNow + PageTimeout;
         while (DateTime.UtcNow < stopAt)
@@ -131,7 +131,7 @@ public sealed class PhoneAppCheck : IVisualCheck
         return null;
     }
 
-    private static async Task<PhoneWebView?> ConnectAsync(CheckRun run, Adb adb, int pid, CancellationToken cancellationToken)
+    internal static async Task<PhoneWebView?> ConnectAsync(CheckRun run, Adb adb, int pid, CancellationToken cancellationToken)
     {
         try
         {
@@ -146,13 +146,13 @@ public sealed class PhoneAppCheck : IVisualCheck
         }
     }
 
-    private static async Task ScreenshotsAsync(CheckRun run, Adb adb, IPage page, string name, CancellationToken cancellationToken)
+    internal static async Task ScreenshotsAsync(CheckRun run, Adb adb, IPage page, string name, CancellationToken cancellationToken)
     {
         await run.ScreenshotAsync(page, $"{name}-page.png");
         await run.SaveFileAsync($"{name}-screen.png", await adb.ScreenshotAsync(cancellationToken), cancellationToken);
     }
 
-    private static async Task<bool> TryWaitAsync(IPage page, string condition, TimeSpan timeout)
+    internal static async Task<bool> TryWaitAsync(IPage page, string condition, TimeSpan timeout)
     {
         if (timeout <= TimeSpan.Zero)
         {
@@ -170,6 +170,6 @@ public sealed class PhoneAppCheck : IVisualCheck
         }
     }
 
-    private static async Task<string> Text(IPage page, string testId) =>
+    internal static async Task<string> Text(IPage page, string testId) =>
         (await page.Locator($"[data-testid={testId}]").InnerTextAsync()).Trim();
 }

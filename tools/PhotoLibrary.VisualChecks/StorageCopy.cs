@@ -31,11 +31,14 @@ public sealed class StorageCopy
     /// <summary>The prefix of check 2.7's folder (one server without FFmpeg, then one with FFmpeg, on the same copy).</summary>
     public const string PrefixOfCheck27 = "2.7-";
 
+    /// <summary>The prefix of check 3.2's folders (a server on a copy, and a second small server with its own id; the phone connects to them).</summary>
+    public const string PrefixOfCheck32 = "3.2-";
+
     /// <summary>
     /// Every folder this class makes starts with one of these, so a leftover one is easy to find and safe to delete.
     /// The folders of other checks (2.3-...) are never touched.
     /// </summary>
-    public static readonly IReadOnlyList<string> KnownPrefixes = [PrefixOfCheck24, PrefixOfCheck26, PrefixOfCheck27];
+    public static readonly IReadOnlyList<string> KnownPrefixes = [PrefixOfCheck24, PrefixOfCheck26, PrefixOfCheck27, PrefixOfCheck32];
 
     // The database inside a storage root (StorageLayout in Core builds the same path; this tool does not reference Core).
     private static readonly string DatabaseRelativePath = Path.Combine("data", "library.db");
@@ -193,6 +196,22 @@ public sealed class StorageCopy
             DeleteFolder(folder);
             throw;
         }
+    }
+
+    /// <summary>
+    /// A new temp folder with an EMPTY <c>storage</c> folder (nothing copied): for the small servers of check 3.2 (A with the
+    /// dev user, and the "other server" B). The server fills the folder itself when it starts.
+    /// </summary>
+    public static StorageCopy CreateEmpty(string parent, string prefix)
+    {
+        if (!KnownPrefixes.Contains(prefix))
+        {
+            throw new ArgumentException($"Unknown folder prefix {prefix}.", nameof(prefix));
+        }
+
+        var folder = Path.Combine(parent, prefix + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(folder, "storage"));
+        return new StorageCopy(folder, prefix, 0, 0);
     }
 
     // library.db-wal, library.db-shm (and a rollback journal): a copy of them would not match the copied database.

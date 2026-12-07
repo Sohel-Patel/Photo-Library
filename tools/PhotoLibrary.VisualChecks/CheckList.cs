@@ -17,5 +17,6 @@ public static class CheckList
         new VideoPosterCheck(),
         new NetworkAccessCheck(),
         new PhoneAppCheck(),
+        new PhoneConnectCheck(),
     ];
 }
