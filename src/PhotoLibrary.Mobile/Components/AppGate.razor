@@ -35,8 +35,21 @@ else
             replace: true);
 
         Trust.DifferentServerFound += OnDifferentServerFound; // after the decision: it has its own way to say the same
+        Session.LoginStateChanged += OnLoginStateChanged;
         _decided = true;
     }
+
+    // The login ended while the app is open (the server refused the refresh token, or the person logged out). Without
+    // this the photo grid would only show an error. The rule is in LoginWatch: the Login and Connect pages stay as they are.
+    private void OnLoginStateChanged() =>
+        _ = InvokeAsync(async () =>
+        {
+            var loggedIn = await Session.IsLoggedInAsync(CancellationToken.None);
+            if (LoginWatch.ShouldGoToLogin(Navigation.ToBaseRelativePath(Navigation.Uri), loggedIn))
+            {
+                Navigation.NavigateTo("login", replace: true);
+            }
+        });
 
     private void OnDifferentServerFound(string message) =>
         _ = InvokeAsync(() =>
@@ -45,5 +58,9 @@ else
             Navigation.NavigateTo("connect");
         });
 
-    public void Dispose() => Trust.DifferentServerFound -= OnDifferentServerFound;
+    public void Dispose()
+    {
+        Trust.DifferentServerFound -= OnDifferentServerFound;
+        Session.LoginStateChanged -= OnLoginStateChanged;
+    }
 }

@@ -56,6 +56,7 @@
     align-items: baseline;
     gap: 0.5rem;
     height: 40px;
+    padding-left: var(--month-header-inset, 0px); /* the phone app sets a little inset: its grid has no page padding */
     margin: 0;
     overflow: hidden;
     font-size: 1.05rem;
@@ -190,8 +191,8 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    height: 60px;
-    padding: 8px 12px;
+    height: calc(60px + env(safe-area-inset-top, 0px)); /* the phone app: the bar starts below the status bar (0 in a browser) */
+    padding: calc(8px + env(safe-area-inset-top, 0px)) 12px 8px;
     background: linear-gradient(rgba(0, 0, 0, 0.7), rgba(0, 0, 0, 0));
 }
 
@@ -248,7 +249,7 @@
 /* The picture area: under the top bar, as big as the screen allows. */
 .viewer-stage {
     position: absolute;
-    inset: 60px 0 0 0;
+    inset: calc(60px + env(safe-area-inset-top, 0px)) 0 0 0;
 }
 
 .viewer-img {
@@ -268,6 +269,12 @@
 
 .viewer-preview.loaded {
     opacity: 1;
+}
+
+/* The phone app has no video fullscreen (task 3.3b). `controlslist="nofullscreen"` alone still draws a grey button in the
+   Android WebView, so the button is also hidden here. Real fullscreen is a Phase 5 idea. */
+.viewer-video.no-fullscreen::-webkit-media-controls-fullscreen-button {
+    display: none;
 }
 
 .viewer-video {

@@ -7,12 +7,12 @@ namespace PhotoLibrary.UI.Trash;
 /// <summary>
 /// The API calls of the trash: move to the trash, restore, the trash list, delete forever, empty the trash.
 /// Every call gives an <see cref="ApiOutcome"/>: a call that cannot reach the server does not throw.
-/// The file links in the trash list are made ready for the page by <paramref name="fileLinks"/> (see <see cref="FileLinks"/>);
-/// none given: they stay as the server sent them.
+/// The file links in the trash list are checked by <paramref name="fileLinks"/> (see <see cref="FileLinks"/>);
+/// none given: the default check (links stay app-origin, links to other hosts are dropped).
 /// </summary>
 public sealed class TrashClient(HttpClient http, FileLinks? fileLinks = null)
 {
-    private readonly FileLinks _links = fileLinks ?? FileLinks.Relative;
+    private readonly FileLinks _links = fileLinks ?? FileLinks.Default;
 
     /// <summary>Moves a photo or video to the trash. Nothing is deleted yet: it can be restored for 30 days.</summary>
     public Task<ApiOutcome<Unit>> MoveToTrashAsync(Guid assetId, CancellationToken cancellationToken) =>

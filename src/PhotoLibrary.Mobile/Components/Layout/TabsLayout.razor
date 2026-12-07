@@ -1,0 +1,36 @@
+@inherits LayoutComponentBase
+@inject ServerConnection Connection
+@inject AuthSession Session
+@inject NavigationManager Navigation
+
+@* The frame of the three tab pages (Photos, Trash, Settings): the page, and the bottom bar under it.
+   The pages are not drawn before the check "is there a server and a login?" is done, so the grid never starts to load
+   without a login. (Connect and Login use MainLayout: no bottom bar there.) *@
+@if (_ready)
+{
+    <div class="tabs-page" data-testid="tabs-page">
+        @Body
+    </div>
+    <BottomBar />
+}
+
+@code {
+    private bool _ready;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Connection.Current is null)
+        {
+            Navigation.NavigateTo("connect", replace: true);
+            return;
+        }
+
+        if (!await Session.IsLoggedInAsync(CancellationToken.None))
+        {
+            Navigation.NavigateTo("login", replace: true);
+            return;
+        }
+
+        _ready = true;
+    }
+}

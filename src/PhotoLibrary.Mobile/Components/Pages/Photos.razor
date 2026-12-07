@@ -1,0 +1,10 @@
+@page "/"
+@layout TabsLayout
+@using PhotoLibrary.UI.Components.Timeline
+
+<PageTitle>Photos - PhotoLibrary</PageTitle>
+
+@* The Photos tab: the same grid and viewer as the web app. The grid has no side padding (its width is what the columns are
+   worked out from); the heading has its own. *@
+<h1 class="tab-title">Photos</h1>
+<TimelineGrid HideVideoFullscreen="true" />

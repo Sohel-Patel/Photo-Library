@@ -42,8 +42,9 @@
                 case ViewerKind.Video:
                     @* The poster (the 1,920 px preview) shows before Play. The small poster is the video's CSS background, so
                        something is on the screen at once. Both are missing for a video without a poster: it stays black. *@
-                    <video class="viewer-video" data-testid="viewer-video" controls playsinline preload="metadata" src="@State.VideoUrl"
-                           poster="@State.PosterUrl" style="@BackgroundStyle(State.PosterPlaceholderUrl)"></video>
+                    <video class="@(HideVideoFullscreen ? "viewer-video no-fullscreen" : "viewer-video")" data-testid="viewer-video" controls playsinline preload="metadata" src="@State.VideoUrl"
+                           poster="@State.PosterUrl" style="@BackgroundStyle(State.PosterPlaceholderUrl)"
+                           controlslist="@(HideVideoFullscreen ? "nofullscreen" : null)"></video>
                     <p class="viewer-message viewer-fail">This video cannot be played in the browser. Use Download.</p>
                     break;
                 default:
@@ -93,6 +94,13 @@
     /// <summary>The rules and what to show. It must be open.</summary>
     [Parameter, EditorRequired]
     public ViewerState State { get; set; } = null!;
+
+    /// <summary>
+    /// True in the phone app: its WebView has no fullscreen for video (the button is greyed out and does nothing, checked on the
+    /// phone), so the button is hidden (<c>controlsList="nofullscreen"</c>). "Real video fullscreen in the app" is a Phase 5 idea.
+    /// </summary>
+    [Parameter]
+    public bool HideVideoFullscreen { get; set; }
 
     /// <summary>Called when the person closes the viewer (button or Esc).</summary>
     [Parameter]

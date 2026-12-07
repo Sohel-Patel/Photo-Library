@@ -5,36 +5,26 @@ using PhotoLibrary.UI.Trash;
 namespace PhotoLibrary.UI.Tests.Timeline;
 
 /// <summary>
-/// The links to pictures and videos. The server sends short links (<c>/api/v1/files/...</c>); in the phone app they
-/// need the server's address in front, in the web app they stay as they are.
+/// The links to pictures and videos. The server sends short links (<c>/api/v1/files/...</c>). They stay short in both apps:
+/// in the web app they go to the server, in the phone app they go to the app itself, which fetches the file from the server
+/// (<c>FileProxy</c>). A link to any other host is never used.
 /// </summary>
 public sealed class FileLinksTests : IDisposable
 {
     private const string ShortLink = "/api/v1/files/0123abcd/small?u=1&v=2&exp=1799999999&sig=abc";
-
-    private static readonly Uri PhoneServer = new("http://192.168.1.20:5080/");
 
     private readonly TestApp _app = new();
     private readonly CancellationToken _ct = CancellationToken.None;
 
     public void Dispose() => _app.Dispose();
 
-    private static FileLinks InTheApp(Uri? address = null) => new(() => address ?? PhoneServer);
-
     // ----- One link -----
 
     [Fact]
-    public void RelativeFileLink_GetsTheServerAddressInFront()
+    public void FileLink_StaysAnAppOriginLink_WithoutTheServerAddress()
     {
-        var link = InTheApp().Complete(ShortLink);
-
-        Assert.Equal("http://192.168.1.20:5080/api/v1/files/0123abcd/small?u=1&v=2&exp=1799999999&sig=abc", link);
-    }
-
-    [Fact]
-    public void WebApp_FileLinksStayRelative()
-    {
-        Assert.Equal(ShortLink, FileLinks.Relative.Complete(ShortLink));
+        // The phone page is https://0.0.0.1/ : the link must NOT get the server's http address (the WebView would block it).
+        Assert.Equal(ShortLink, FileLinks.Default.Complete(ShortLink));
     }
 
     [Theory]
@@ -44,12 +34,12 @@ public sealed class FileLinksTests : IDisposable
     public void SignatureOfTheLink_IsKeptExactly(string link)
     {
         // The server signed these letters. A tidied-up copy (other escaping, other order) would be refused.
-        Assert.Equal("http://192.168.1.20:5080" + link, InTheApp().Complete(link));
-        Assert.Equal(link, FileLinks.Relative.Complete(link));
+        Assert.Equal(link, FileLinks.Default.Complete(link));
     }
 
     [Theory]
     [InlineData("http://evil.example/api/v1/files/1/small?sig=a")]
+    [InlineData("http://192.168.1.20:5080/api/v1/files/1/small?sig=a")] // even the server's own address: the app adds it, not the server
     [InlineData("https://192.168.1.20:5080/api/v1/files/1/small?sig=a")]
     [InlineData("//evil.example/api/v1/files/1/small?sig=a")]
     [InlineData("/\\evil.example/api/v1/files/1/small?sig=a")]
@@ -59,8 +49,7 @@ public sealed class FileLinksTests : IDisposable
     [InlineData(null)]
     public void LinkToAnotherHost_IsDropped(string? link)
     {
-        Assert.Null(InTheApp().Complete(link));
-        Assert.Null(FileLinks.Relative.Complete(link));
+        Assert.Null(FileLinks.Default.Complete(link));
     }
 
     [Fact]
@@ -68,7 +57,7 @@ public sealed class FileLinksTests : IDisposable
     {
         var asset = AssetWithLinks("http://evil.example/s", "//evil.example/p", "http://evil.example/o");
 
-        var completed = InTheApp().Complete(asset);
+        var completed = FileLinks.Default.Complete(asset);
 
         Assert.Null(completed.Urls.Small);
         Assert.Null(completed.Urls.Preview);
@@ -80,58 +69,30 @@ public sealed class FileLinksTests : IDisposable
     {
         var asset = AssetWithLinks(null, null, ShortLink);
 
-        var completed = InTheApp().Complete(asset);
+        var completed = FileLinks.Default.Complete(asset);
 
         Assert.Null(completed.Urls.Small);
         Assert.Null(completed.Urls.Preview);
-        Assert.StartsWith("http://192.168.1.20:5080/", completed.Urls.Original);
+        Assert.Equal(ShortLink, completed.Urls.Original);
     }
 
     // ----- Through the clients -----
 
     [Fact]
-    public async Task NewAddressOfTheSameServer_IsUsedForTheNextPage()
-    {
-        _app.Server.Timeline.Months.Add(new("2026-12", 2));
-        await _app.LoginAsync();
-        var address = new Uri("http://192.168.1.20:5080/");
-        var client = new TimelineClient(_app.Api, new FileLinks(() => address));
-
-        var before = await client.GetPageAsync("2026-12", null, _ct);
-        address = new Uri("http://192.168.1.77:5080/"); // the router gave the server a new address
-        var after = await client.GetPageAsync("2026-12", null, _ct);
-
-        Assert.All(before.Value!.Items, item => Assert.StartsWith("http://192.168.1.20:5080/api/v1/files/", item.Urls.Small));
-        Assert.All(after.Value!.Items, item => Assert.StartsWith("http://192.168.1.77:5080/api/v1/files/", item.Urls.Small));
-    }
-
-    [Fact]
-    public async Task GridAndTrashPages_HaveFullLinksInTheApp()
+    public async Task GridAndTrashPages_KeepTheirAppOriginLinks()
     {
         _app.Server.Timeline.Months.Add(new("2026-12", 4));
         var inTrash = _app.Server.Timeline.PutInTrash("2026-12", 2);
         await _app.LoginAsync();
-        var links = InTheApp();
-
-        var grid = await new TimelineClient(_app.Api, links).GetPageAsync("2026-12", null, _ct);
-        var trash = await new TrashClient(_app.Api, links).GetPageAsync(null, _ct);
-
-        Assert.NotEmpty(grid.Value!.Items);
-        Assert.All(grid.Value.Items, AssertAllLinksAreFull);
-        var trashed = Assert.Single(trash.Value!.Items);
-        Assert.Equal(inTrash, trashed.Asset.Id);
-        AssertAllLinksAreFull(trashed.Asset);
-    }
-
-    [Fact]
-    public async Task WithoutFileLinks_TheClientsKeepTheLinksShort()
-    {
-        _app.Server.Timeline.Months.Add(new("2026-12", 2));
-        await _app.LoginAsync();
 
         var grid = await new TimelineClient(_app.Api).GetPageAsync("2026-12", null, _ct);
+        var trash = await new TrashClient(_app.Api).GetPageAsync(null, _ct);
 
-        Assert.All(grid.Value!.Items, item => Assert.StartsWith("/api/v1/files/", item.Urls.Small));
+        Assert.NotEmpty(grid.Value!.Items);
+        Assert.All(grid.Value.Items, AssertAllLinksAreAppOrigin);
+        var trashed = Assert.Single(trash.Value!.Items);
+        Assert.Equal(inTrash, trashed.Asset.Id);
+        AssertAllLinksAreAppOrigin(trashed.Asset);
     }
 
     [Fact]
@@ -141,24 +102,24 @@ public sealed class FileLinksTests : IDisposable
         _app.Server.Timeline.MonthsThatFail.Add("2026-12");
         await _app.LoginAsync();
 
-        var outcome = await new TimelineClient(_app.Api, InTheApp()).GetPageAsync("2026-12", null, _ct);
+        var outcome = await new TimelineClient(_app.Api).GetPageAsync("2026-12", null, _ct);
 
         Assert.False(outcome.Ok);
         Assert.Null(outcome.Value);
         Assert.Equal(500, outcome.StatusCode);
     }
 
-    private static void AssertAllLinksAreFull(AssetSummary asset)
+    private static void AssertAllLinksAreAppOrigin(AssetSummary asset)
     {
         foreach (var link in new[] { asset.Urls.Small, asset.Urls.Preview, asset.Urls.Original })
         {
             if (link is not null)
             {
-                Assert.StartsWith("http://192.168.1.20:5080/api/v1/files/", link);
+                Assert.StartsWith("/api/v1/files/", link);
             }
         }
 
-        Assert.StartsWith("http://192.168.1.20:5080/api/v1/files/", asset.Urls.Original);
+        Assert.StartsWith("/api/v1/files/", asset.Urls.Original);
     }
 
     private static AssetSummary AssetWithLinks(string? small, string? preview, string original) => new(

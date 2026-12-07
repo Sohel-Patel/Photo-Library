@@ -1,0 +1,59 @@
+@implements IDisposable
+@inject NavigationManager Navigation
+
+@* The bottom bar: Photos, Trash, Settings. The Backup tab comes in task 3.8.
+   A tap REPLACES the history entry (replace: true), so tapping around does not pile up history that the Back button
+   would have to walk through. *@
+<nav class="bottom-bar" aria-label="Main" data-testid="bottom-bar">
+    @foreach (var tab in Tabs)
+    {
+        <a href="@tab.Path" class="bottom-tab @(IsActive(tab) ? "active" : "")" data-testid="@tab.TestId"
+           aria-current="@(IsActive(tab) ? "page" : null)"
+           @onclick="() => Open(tab)" @onclick:preventDefault>
+            @tab.Icon
+            <span>@tab.Label</span>
+        </a>
+    }
+</nav>
+
+@code {
+    private sealed record Tab(string Path, string Label, string TestId, MarkupString Icon);
+
+    // 24 x 24 pictures, drawn with the text colour of the tab.
+    private static readonly Tab[] Tabs =
+    [
+        new("", "Photos", "tab-photos", new MarkupString(
+            "<svg viewBox=\"0 0 24 24\" width=\"24\" height=\"24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linejoin=\"round\" aria-hidden=\"true\">" +
+            "<rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"2\"/><circle cx=\"9\" cy=\"10\" r=\"1.5\"/><path d=\"M3 17l5-4 4 3 3-2 6 4\"/></svg>")),
+        new("trash", "Trash", "tab-trash", new MarkupString(
+            "<svg viewBox=\"0 0 24 24\" width=\"24\" height=\"24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linejoin=\"round\" stroke-linecap=\"round\" aria-hidden=\"true\">" +
+            "<path d=\"M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6\"/></svg>")),
+        new("settings", "Settings", "tab-settings", new MarkupString(
+            "<svg viewBox=\"0 0 24 24\" width=\"24\" height=\"24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" aria-hidden=\"true\">" +
+            "<path d=\"M4 7h10M18 7h2M4 17h2M10 17h10\"/><circle cx=\"16\" cy=\"7\" r=\"2\"/><circle cx=\"8\" cy=\"17\" r=\"2\"/></svg>")),
+    ];
+
+    protected override void OnInitialized() => Navigation.LocationChanged += OnLocationChanged;
+
+    // The path of this page without "?..." and "#viewer": the grid adds "#viewer" while a photo is open.
+    private string CurrentPath()
+    {
+        var path = Navigation.ToBaseRelativePath(Navigation.Uri);
+        var end = path.IndexOfAny(['?', '#']);
+        return end < 0 ? path : path[..end];
+    }
+
+    private bool IsActive(Tab tab) => CurrentPath() == tab.Path;
+
+    private void Open(Tab tab)
+    {
+        if (!IsActive(tab))
+        {
+            Navigation.NavigateTo(tab.Path, replace: true);
+        }
+    }
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e) => StateHasChanged();
+
+    public void Dispose() => Navigation.LocationChanged -= OnLocationChanged;
+}

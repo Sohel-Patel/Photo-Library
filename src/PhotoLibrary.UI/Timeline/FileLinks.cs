@@ -4,24 +4,25 @@ using PhotoLibrary.Contracts.Trash;
 namespace PhotoLibrary.UI.Timeline;
 
 /// <summary>
-/// Makes the file links of the server (<c>/api/v1/files/...</c>) work where the page runs.
+/// Checks the file links of the server (<c>/api/v1/files/...</c>) before a page uses them, and keeps them as app-origin
+/// links, that is, without a host:
 /// <list type="bullet">
-/// <item>Web app: the page comes from the server, so a short link works as it is. Links stay short.</item>
-/// <item>Phone app: the page is at <c>https://0.0.0.1/</c>, so a short link would go to the app itself. The
-/// address of the chosen server is put in front: <c>http://192.168.1.20:5080/api/v1/files/...</c>.</item>
+/// <item>Web app: the page comes from the server, so a short link goes to the server.</item>
+/// <item>Phone app: the page is at <c>https://0.0.0.1/</c>, so the same short link goes to the APP. The app catches it and
+/// fetches the file from the chosen server (<see cref="Connect.FileProxy"/>). The server's address is never in the link:
+/// Android's WebView would block a plain-http picture in an https page. Because the address is not in the links, a new
+/// address of the same server needs no change here.</item>
 /// </list>
-/// The address is read again for every answer, so a changed address of the same server is used at once.
-/// A link that already names another host is never used: it is dropped, so no picture is asked from a place the
-/// person did not choose. The part after the path (<c>?u=&amp;v=&amp;exp=&amp;sig=</c>) is kept letter for letter: the
-/// server's signature covers it.
+/// A link that names another host is never used: it is dropped, so no picture is asked from a place the person did not
+/// choose. The part after the path (<c>?u=&amp;v=&amp;exp=&amp;sig=</c>) is kept letter for letter: the server's signature
+/// covers it.
 /// </summary>
-/// <param name="serverAddress">The chosen server's address, or null (web app) to keep the links short.</param>
-public sealed class FileLinks(Func<Uri?> serverAddress)
+public sealed class FileLinks
 {
-    /// <summary>The web app: links stay short.</summary>
-    public static FileLinks Relative { get; } = new(() => null);
+    /// <summary>The one instance: the rule has no settings.</summary>
+    public static FileLinks Default { get; } = new();
 
-    /// <summary>The summary with every link made ready for this page.</summary>
+    /// <summary>The summary with every link checked.</summary>
     public AssetSummary Complete(AssetSummary asset) =>
         asset with { Urls = new AssetUrls(Complete(asset.Urls.Small), Complete(asset.Urls.Preview), Complete(asset.Urls.Original) ?? "") };
 
@@ -31,7 +32,7 @@ public sealed class FileLinks(Func<Uri?> serverAddress)
     public TrashPageResponse Complete(TrashPageResponse page) =>
         page with { Items = [.. page.Items.Select(item => item with { Asset = Complete(item.Asset) })] };
 
-    /// <summary>One link made ready, or null when there is no link or it must not be used.</summary>
+    /// <summary>The link as it is when it is ours, or null when there is no link or it must not be used.</summary>
     public string? Complete(string? link)
     {
         // Only "/path" links are ours. "//host/path" (same scheme, other host), "http://host/path" and "/\host" are not.
@@ -40,17 +41,6 @@ public sealed class FileLinks(Func<Uri?> serverAddress)
             return null;
         }
 
-        var address = serverAddress();
-        if (address is null)
-        {
-            return link;
-        }
-
-        // Plain text, not Uri: a Uri would write the query again in its own way, and the signature would not fit.
-        var full = address.GetLeftPart(UriPartial.Authority) + link;
-        return Uri.TryCreate(full, UriKind.Absolute, out var parsed)
-            && parsed.GetLeftPart(UriPartial.Authority) == address.GetLeftPart(UriPartial.Authority)
-                ? full
-                : null;
+        return link;
     }
 }

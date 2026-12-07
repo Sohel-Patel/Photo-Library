@@ -1,16 +1,19 @@
-@page "/"
+@page "/settings"
+@layout TabsLayout
 @inject ServerConnection Connection
 @inject ApiClient Api
 @inject AuthSession Session
 @inject NavigationManager Navigation
 
-<PageTitle>PhotoLibrary</PageTitle>
+<PageTitle>Settings - PhotoLibrary</PageTitle>
 
-@* The home screen of task 3.2: who is logged in, on which server. The photo grid replaces most of it in task 3.3. *@
+@* The Settings tab (the home screen of task 3.2 before the photos came): which server, who is logged in, Change server,
+   Log out. The test ids still start with "home-": check 3.2 knows them. *@
 @if (_ready)
 {
+  <div class="app-page">
     <p class="brand" data-testid="home-server-name">@(Connection.Current?.ServerName ?? "PhotoLibrary")</p>
-    <h1 data-testid="home-title">Logged in</h1>
+    <h1 data-testid="home-title">Settings</h1>
     <p class="hint" data-testid="home-server-address">@Connection.Current?.Address.Authority</p>
 
     @if (_userName is not null)
@@ -31,6 +34,9 @@
         <button type="button" class="button-secondary" data-testid="change-server" @onclick="ChangeServer">Change server</button>
         <button type="button" class="button-secondary" data-testid="logout" disabled="@_busy" @onclick="LogOutAsync">Log out</button>
     </div>
+
+    <p class="app-version" data-testid="app-version">Version @AppInfo.Current.VersionString on Android @DeviceInfo.Current.VersionString</p>
+  </div>
 }
 
 @code {

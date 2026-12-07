@@ -170,3 +170,57 @@ button:disabled {
     width: 100%;
     z-index: 1;
 }
+
+/* ---- The three tab pages: Photos, Trash, Settings ---- */
+
+/* Room under the content for the bottom bar (and Android's gesture area under it), so the last row is not hidden. */
+.tabs-page {
+    padding-bottom: calc(var(--bottom-bar-height) + env(safe-area-inset-bottom, 0px));
+}
+
+:root {
+    --bottom-bar-height: 56px;
+    --month-header-inset: 12px; /* the photo grid has no side padding, so its month headers get a little inset */
+}
+
+/* The grid has no side padding (its width decides the columns); the heading and the Trash page have. */
+.tab-title {
+    margin: 12px 12px 4px;
+}
+
+.tab-content {
+    padding: 12px;
+    padding-left: max(12px, env(safe-area-inset-left, 0px));
+    padding-right: max(12px, env(safe-area-inset-right, 0px));
+}
+
+.bottom-bar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 10; /* under the viewer (1000) and the question dialog: they cover the bar */
+    display: flex;
+    padding-bottom: env(safe-area-inset-bottom, 0px); /* above Android's gesture area */
+    background: #fff;
+    border-top: 1px solid var(--border);
+}
+
+.bottom-tab {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    min-height: var(--bottom-bar-height);
+    color: var(--muted);
+    font-size: 0.75rem;
+    font-weight: 600;
+    text-decoration: none;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.bottom-tab.active {
+    color: var(--primary);
+}

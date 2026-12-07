@@ -40,7 +40,8 @@ public class ConnectSettingsTests
         // Both HttpClients (login and pages) are built from the same chain; nothing else creates an HttpClient.
         Assert.Contains("ServerHandlers.Create(", program);
         Assert.DoesNotContain("new HttpClient()", program);
-        Assert.Contains("new HttpClient(", program);
+        Assert.Contains("private static HttpClient NewPageClient(", program); // the clients are made here, as "new(NewChain(...))"
+        Assert.Contains("private static HttpClient NewClient(", program);
         var sourceFiles = Directory.EnumerateFiles(MobileProjectFiles.Folder, "*.*", SearchOption.AllDirectories)
             .Where(file => !file.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}") && !file.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}"))
             .Where(file => file.EndsWith(".cs", StringComparison.Ordinal) || file.EndsWith(".razor", StringComparison.Ordinal))

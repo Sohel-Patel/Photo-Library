@@ -3,6 +3,8 @@ using PhotoLibrary.Mobile.Auth;
 using PhotoLibrary.Mobile.Connect;
 using PhotoLibrary.UI.Auth;
 using PhotoLibrary.UI.Connect;
+using PhotoLibrary.UI.Timeline;
+using PhotoLibrary.UI.Trash;
 
 namespace PhotoLibrary.Mobile;
 
@@ -54,12 +56,18 @@ public static class MauiProgram
             services.GetRequiredService<ICrossTabLock>(),
             services.GetRequiredService<TimeProvider>()));
 
-        // The HttpClient for pages: adds the access token and refreshes it when needed.
-        services.AddSingleton(services => new ApiClient(new HttpClient(
-            new AuthorizingHandler(services.GetRequiredService<AuthSession>()) { InnerHandler = NewChain(services) }, disposeHandler: false)
-        {
-            BaseAddress = ServerAddressHandler.PlaceholderBase,
-        }));
+        // The HttpClients for pages: they add the access token and refresh it when needed. The photo grid and the Trash page
+        // use the very same chain as ApiClient (address, home network, identity, token): no call goes around it.
+        services.AddSingleton(services => new ApiClient(NewPageClient(services)));
+
+        services.AddSingleton(services => new TimelineClient(NewPageClient(services)));
+        services.AddSingleton(services => new TrashClient(NewPageClient(services)));
+
+        // Photos and videos: the page asks the APP's address (https://0.0.0.1/api/v1/files/...: the server's links stay short,
+        // see FileLinks) and the app fetches the file from the chosen server, through the same chain but with no token
+        // handler (a signed link needs none). Android's WebView would block a plain-http picture in an https page.
+        services.AddSingleton(services => new FileProxy(NewClient(services)));
+        services.AddSingleton<AppFileRequests>();
 
         services.AddSingleton<ServerSwitcher>();
         services.AddSingleton<AppStart>();
@@ -71,6 +79,12 @@ public static class MauiProgram
             services.GetRequiredService<HomeNetwork>(),
             services.GetRequiredService<ServerTrust>(),
             services.GetRequiredService<HttpMessageHandler>());
+
+    private static HttpClient NewPageClient(IServiceProvider services) =>
+        new(new AuthorizingHandler(services.GetRequiredService<AuthSession>()) { InnerHandler = NewChain(services) }, disposeHandler: false)
+        {
+            BaseAddress = ServerAddressHandler.PlaceholderBase,
+        };
 
     private static HttpClient NewClient(IServiceProvider services) =>
         new(NewChain(services), disposeHandler: false) { BaseAddress = ServerAddressHandler.PlaceholderBase };

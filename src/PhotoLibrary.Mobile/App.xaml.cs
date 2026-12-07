@@ -1,3 +1,4 @@
+using PhotoLibrary.Mobile.Connect;
 using PhotoLibrary.UI.Connect;
 
 namespace PhotoLibrary.Mobile;
@@ -5,10 +6,12 @@ namespace PhotoLibrary.Mobile;
 public partial class App : Application
 {
     private readonly ServerTrust _trust;
+    private readonly AppFileRequests _files;
 
-    public App(ServerTrust trust)
+    public App(ServerTrust trust, AppFileRequests files)
     {
         _trust = trust;
+        _files = files;
         InitializeComponent();
 
         // The network changed (Wi-Fi to mobile data, home to a café, ...): the server at the saved address may be another one now.
@@ -18,7 +21,7 @@ public partial class App : Application
 
     protected override Window CreateWindow(IActivationState? activationState)
     {
-        var window = new Window(new MainPage()) { Title = "PhotoLibrary" };
+        var window = new Window(new MainPage(_files)) { Title = "PhotoLibrary" };
 
         // Back on the screen after a while (the phone may have changed network without telling an app that was not running).
         window.Resumed += (_, _) => _trust.Reset();

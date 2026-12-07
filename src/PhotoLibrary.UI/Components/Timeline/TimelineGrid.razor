@@ -43,10 +43,14 @@ else if (_state.IsEmpty)
    to the same place. *@
 @if (_viewer.IsOpen)
 {
-    <PhotoViewer State="_viewer" OnClose="RequestCloseAsync" />
+    <PhotoViewer State="_viewer" OnClose="RequestCloseAsync" HideVideoFullscreen="HideVideoFullscreen" />
 }
 
 @code {
+    /// <summary>Passed to the viewer: the phone app hides the video fullscreen button (see <see cref="PhotoViewer.HideVideoFullscreen"/>).</summary>
+    [Parameter]
+    public bool HideVideoFullscreen { get; set; }
+
     private readonly CancellationTokenSource _stop = new();
     private TimelineState _state = null!;
     private ViewerState _viewer = null!;
