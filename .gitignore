@@ -483,3 +483,6 @@ $RECYCLE.BIN/
 
 # PhotoLibrary: local development storage root
 .devdata/
+
+# Claude Code worktrees (each is its own checkout)
+.claude/worktrees/
