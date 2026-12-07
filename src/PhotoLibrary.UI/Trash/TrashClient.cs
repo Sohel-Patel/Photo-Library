@@ -1,14 +1,19 @@
 using PhotoLibrary.Contracts.Trash;
 using PhotoLibrary.UI.Setup;
+using PhotoLibrary.UI.Timeline;
 
 namespace PhotoLibrary.UI.Trash;
 
 /// <summary>
 /// The API calls of the trash: move to the trash, restore, the trash list, delete forever, empty the trash.
 /// Every call gives an <see cref="ApiOutcome"/>: a call that cannot reach the server does not throw.
+/// The file links in the trash list are made ready for the page by <paramref name="fileLinks"/> (see <see cref="FileLinks"/>);
+/// none given: they stay as the server sent them.
 /// </summary>
-public sealed class TrashClient(HttpClient http)
+public sealed class TrashClient(HttpClient http, FileLinks? fileLinks = null)
 {
+    private readonly FileLinks _links = fileLinks ?? FileLinks.Relative;
+
     /// <summary>Moves a photo or video to the trash. Nothing is deleted yet: it can be restored for 30 days.</summary>
     public Task<ApiOutcome<Unit>> MoveToTrashAsync(Guid assetId, CancellationToken cancellationToken) =>
         ApiOutcome.SendAsync<Unit>(() => http.DeleteAsync($"api/v1/assets/{assetId:D}", cancellationToken), cancellationToken);
@@ -19,10 +24,11 @@ public sealed class TrashClient(HttpClient http)
             () => http.PostAsync($"api/v1/assets/{assetId:D}/restore", content: null, cancellationToken), cancellationToken);
 
     /// <summary>One page of the trash, the item moved there last first. No cursor: the first page.</summary>
-    public Task<ApiOutcome<TrashPageResponse>> GetPageAsync(string? cursor, CancellationToken cancellationToken)
+    public async Task<ApiOutcome<TrashPageResponse>> GetPageAsync(string? cursor, CancellationToken cancellationToken)
     {
         var url = "api/v1/trash" + (string.IsNullOrEmpty(cursor) ? "" : $"?cursor={Uri.EscapeDataString(cursor)}");
-        return ApiOutcome.SendAsync<TrashPageResponse>(() => http.GetAsync(url, cancellationToken), cancellationToken);
+        var outcome = await ApiOutcome.SendAsync<TrashPageResponse>(() => http.GetAsync(url, cancellationToken), cancellationToken);
+        return outcome.WithValue(_links.Complete);
     }
 
     /// <summary>Deletes one item of the trash forever. It cannot be undone.</summary>

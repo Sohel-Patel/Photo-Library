@@ -1,20 +1,9 @@
-/* Styles of the phone app (task 3.2): connect, login and home screens. The look follows the web app (Web/wwwroot/css/app.css).
-   The shared styles for the grid, viewer, trash and dialog move into PhotoLibrary.UI in task 3.3; until then the dialog is here. */
+/* Styles of the phone app: connect, login and home screens. The colours, the photo grid, the viewer, the question dialog
+   and the Trash page are in PhotoLibrary.UI/wwwroot/css/photolibrary.css (linked before this file in index.html). */
 
 :root {
-    --bg: #f4f5f7;
-    --card: #ffffff;
-    --text: #1d2430;
-    --muted: #5b6575;
-    --primary: #1b6ec2;
-    --primary-dark: #155a9f;
-    --border: #d5d9e0;
-    --danger-bg: #fdecec;
-    --danger-border: #f1b5b5;
-    --danger-text: #9b1c1c;
     --note-bg: #eaf2fb;
     --note-border: #b7d3f0;
-    --radius: 10px;
 }
 
 *, *::before, *::after {
@@ -73,10 +62,6 @@ code {
     font-size: 0.875rem;
 }
 
-.status-text {
-    text-align: center;
-}
-
 .app-version {
     margin-top: 2rem;
 }
@@ -132,11 +117,6 @@ button:disabled {
     margin-top: 12px;
 }
 
-.button-secondary {
-    background: #fff;
-    color: var(--primary);
-}
-
 .button-row {
     display: flex;
     flex-wrap: wrap;
@@ -150,62 +130,13 @@ button:disabled {
 
 .error-box, .note-box {
     margin: 16px 0;
-    padding: 10px 12px;
-    border-radius: 6px;
-}
-
-.error-box {
-    background: var(--danger-bg);
-    border: 1px solid var(--danger-border);
-    color: var(--danger-text);
 }
 
 .note-box {
+    padding: 10px 12px;
     background: var(--note-bg);
     border: 1px solid var(--note-border);
-}
-
-/* The shared question dialog (ConfirmDialog in PhotoLibrary.UI). */
-.confirm-dialog {
-    width: min(420px, calc(100vw - 32px));
-    padding: 24px;
-    background: var(--card);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
-    color: var(--text);
-    text-align: left;
-}
-
-.confirm-dialog::backdrop {
-    background: rgba(0, 0, 0, 0.55);
-}
-
-.confirm-title {
-    margin: 0 0 8px;
-    font-size: 1.25rem;
-    line-height: 1.3;
-}
-
-.confirm-message {
-    margin: 0 0 20px;
-    color: var(--muted);
-}
-
-.confirm-buttons {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: 12px;
-}
-
-.confirm-buttons button {
-    flex: 1;
-}
-
-.button-danger {
-    background: #c62828;
-    border-color: #c62828;
+    border-radius: 6px;
 }
 
 #blazor-error-ui {

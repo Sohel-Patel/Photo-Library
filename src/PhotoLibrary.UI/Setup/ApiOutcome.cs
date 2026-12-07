@@ -111,6 +111,16 @@ public class ApiOutcome
 public sealed class ApiOutcome<T> : ApiOutcome
 {
     public T? Value { get; init; }
+
+    /// <summary>The same outcome with the value changed by <paramref name="change"/> (a failed call has no value and stays as it is).</summary>
+    public ApiOutcome<T> WithValue(Func<T, T> change) => new()
+    {
+        Ok = Ok,
+        StatusCode = StatusCode,
+        Message = Message,
+        FieldErrors = FieldErrors,
+        Value = Value is null ? default : change(Value),
+    };
 }
 
 /// <summary>"No value": for calls whose answer has no body.</summary>

@@ -83,7 +83,7 @@ public sealed class ViewerState(TimelineState timeline, TrashClient trash)
     public string? PreviewUrl => Kind == ViewerKind.Photo ? Current?.Urls.Preview : null;
 
     /// <summary>The original of a video, for the video tag (the server supports Range, so the video can jump).</summary>
-    public string? VideoUrl => Kind == ViewerKind.Video ? Current?.Urls.Original : null;
+    public string? VideoUrl => Kind == ViewerKind.Video ? NoneIfEmpty(Current?.Urls.Original) : null;
 
     /// <summary>The 1,920 px poster of a video (the picture shown before Play), or null when the video has no poster.</summary>
     public string? PosterUrl => Kind == ViewerKind.Video && HasPoster(Current) ? Current!.Urls.Preview : null;
@@ -92,7 +92,10 @@ public sealed class ViewerState(TimelineState timeline, TrashClient trash)
     public string? PosterPlaceholderUrl => Kind == ViewerKind.Video && HasPoster(Current) ? Current!.Urls.Small : null;
 
     /// <summary>The original file, for the download button.</summary>
-    public string? DownloadUrl => Current?.Urls.Original;
+    public string? DownloadUrl => NoneIfEmpty(Current?.Urls.Original);
+
+    // FileLinks gives an empty original link when the server sent one that must not be used.
+    private static string? NoneIfEmpty(string? link) => string.IsNullOrEmpty(link) ? null : link;
 
     /// <summary>The name the file had on the phone. The server sends it too, so the browser saves it with this name.</summary>
     public string? FileName => Current?.OriginalFileName;

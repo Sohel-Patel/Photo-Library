@@ -1,0 +1,474 @@
+/* Styles shared by the web app and the phone app (PhotoLibrary.UI): the colours, the photo grid, the photo viewer,
+   the question dialog and the Trash page. Each app links this file BEFORE its own app.css. */
+
+:root {
+    --bg: #f4f5f7;
+    --card: #ffffff;
+    --text: #1d2430;
+    --muted: #5b6575;
+    --primary: #1b6ec2;
+    --primary-dark: #155a9f;
+    --border: #d5d9e0;
+    --danger-bg: #fdecec;
+    --danger-border: #f1b5b5;
+    --danger-text: #9b1c1c;
+    --radius: 10px;
+}
+
+.status-text {
+    color: var(--muted);
+    text-align: center;
+}
+
+.button-secondary {
+    background: #fff;
+    color: var(--primary);
+}
+
+.button-secondary:hover:not(:disabled) {
+    background: #eaf2fb;
+    border-color: var(--primary);
+}
+
+.error-box {
+    margin-top: 16px;
+    padding: 10px 12px;
+    background: var(--danger-bg);
+    border: 1px solid var(--danger-border);
+    border-radius: 6px;
+    color: var(--danger-text);
+}
+
+/* ---- Photo grid ----
+   Every cell is a square, so the height of a month is known before its photos load (GridLayout.cs works it out
+   with the same numbers: gap 4 px, header 40 px). Keep the two in step. */
+
+.timeline-grid {
+    width: 100%; /* no padding: its width is what the columns are worked out from */
+}
+
+.month {
+    margin-bottom: 8px;
+}
+
+.month-header {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    height: 40px;
+    margin: 0;
+    overflow: hidden;
+    font-size: 1.05rem;
+    white-space: nowrap;
+}
+
+.month-count {
+    color: var(--muted);
+    font-size: 0.875rem;
+    font-weight: 400;
+}
+
+.month-count::before {
+    content: "\00b7\00a0";
+}
+
+.month-cells {
+    display: grid;
+    grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr));
+    gap: 4px;
+}
+
+.cell {
+    position: relative;
+    aspect-ratio: 1;
+    overflow: hidden;
+    background: #e4e7ec;
+    border-radius: 2px;
+}
+
+.cell img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.cell-video {
+    background: #2b3240;
+}
+
+.play-icon {
+    position: absolute;
+    inset: 0;
+    width: 36%;
+    height: 36%;
+    margin: auto;
+    fill: #fff;
+    opacity: 0.9;
+}
+
+/* The play badge on the corner of a video poster: a dark see-through circle with a white triangle. The thin light
+   ring keeps it visible on a dark poster; the dark circle keeps the triangle visible on a light one. */
+.play-badge {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    width: 24px;
+    height: 24px;
+    pointer-events: none;
+    filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.5));
+}
+
+.play-badge circle {
+    fill: rgba(0, 0, 0, 0.55);
+    stroke: rgba(255, 255, 255, 0.75);
+    stroke-width: 1;
+}
+
+.play-badge path {
+    fill: #fff;
+}
+
+/* Where the photos of a month that is not loaded (yet) will be. */
+.month-placeholder {
+    overflow: hidden;
+    background: #eceff3;
+    border-radius: 4px;
+}
+
+/* The not yet loaded end of a month. It starts on a new row, one gap below the photos. */
+.month-rest {
+    margin-top: 4px;
+    overflow: hidden;
+    background: #eceff3;
+    border-radius: 4px;
+}
+
+.month-error {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    padding: 12px;
+    color: var(--danger-text);
+    font-weight: 600;
+}
+
+/* ---- Photo viewer ----
+   A black layer over the whole screen, on top of the grid (the grid stays underneath, so it keeps its place).
+   "touch-action: none": a finger on the viewer swipes between photos; the browser must not scroll or zoom the page. */
+
+.cell {
+    cursor: pointer;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.cell:focus-visible {
+    outline: 3px solid var(--primary);
+    outline-offset: -3px;
+}
+
+.viewer {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    overflow: hidden;
+    background: #000;
+    color: #fff;
+    outline: none;
+    overscroll-behavior: contain;
+    touch-action: none;
+}
+
+.viewer-bar {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    height: 60px;
+    padding: 8px 12px;
+    background: linear-gradient(rgba(0, 0, 0, 0.7), rgba(0, 0, 0, 0));
+}
+
+.viewer-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    font-size: 0.95rem;
+    text-align: center;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.viewer-status {
+    min-width: 5em;
+    font-size: 0.8rem;
+    color: #c9ced8;
+}
+
+/* The round icon buttons (close, download, previous, next). They must not look like the blue page buttons. */
+.viewer-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 44px;
+    height: 44px;
+    min-height: 0;
+    padding: 0;
+    background: rgba(255, 255, 255, 0.14);
+    border: 0;
+    border-radius: 50%;
+    color: #fff;
+    text-decoration: none;
+}
+
+.viewer-button:hover:not(:disabled),
+.viewer-button:focus-visible {
+    background: rgba(255, 255, 255, 0.3);
+    border-color: transparent;
+}
+
+.viewer-button:focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: 2px;
+}
+
+.viewer-button svg {
+    width: 24px;
+    height: 24px;
+    fill: currentColor;
+}
+
+/* The picture area: under the top bar, as big as the screen allows. */
+.viewer-stage {
+    position: absolute;
+    inset: 60px 0 0 0;
+}
+
+.viewer-img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    user-select: none;
+}
+
+/* The preview lies on top of the small thumbnail and fades in when it has loaded (onload adds "loaded"). */
+.viewer-preview {
+    opacity: 0;
+    transition: opacity 0.15s ease-out;
+}
+
+.viewer-preview.loaded {
+    opacity: 1;
+}
+
+.viewer-video {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    background-color: #000;
+    /* The small poster (already in the browser cache from the grid) shows at once, behind the video's own poster. */
+    background-position: center;
+    background-repeat: no-repeat;
+    background-size: contain;
+}
+
+.viewer-message {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: 0;
+    padding: 24px;
+    color: #c9ced8;
+    text-align: center;
+}
+
+/* Only shown when the picture or video could not be loaded (viewer.js adds "failed"). */
+.viewer-fail {
+    display: none;
+    z-index: 1;
+    background: #000;
+}
+
+.viewer-stage.failed .viewer-fail {
+    display: flex;
+}
+
+.viewer-nav {
+    position: absolute;
+    top: 50%;
+    z-index: 2;
+    width: 56px;
+    height: 56px;
+    transform: translateY(-50%);
+}
+
+.viewer-prev {
+    left: 12px;
+}
+
+.viewer-next {
+    right: 12px;
+}
+
+.viewer-error {
+    position: absolute;
+    left: 50%;
+    bottom: 24px;
+    z-index: 3;
+    max-width: calc(100% - 32px);
+    padding: 10px 16px;
+    background: var(--danger-bg);
+    border-radius: 6px;
+    color: var(--danger-text);
+    font-weight: 600;
+    transform: translateX(-50%);
+}
+
+@media (max-width: 600px) {
+    .viewer-nav {
+        width: 44px;
+        height: 44px;
+        opacity: 0.85;
+    }
+
+    .viewer-prev {
+        left: 6px;
+    }
+
+    .viewer-next {
+        right: 6px;
+    }
+
+    .viewer-status {
+        display: none;
+    }
+}
+
+/* ---- Question dialog ("Move to trash?", "Delete forever?") ----
+   A native <dialog> opened with showModal(): the browser draws the dark area behind it and keeps the focus inside.
+   It can lie inside the black viewer, so its colours are set here and not inherited. */
+
+.button-danger {
+    background: #c62828;
+    border-color: #c62828;
+}
+
+.button-danger:hover:not(:disabled) {
+    background: #a31f1f;
+    border-color: #a31f1f;
+}
+
+.confirm-dialog {
+    width: min(420px, calc(100vw - 32px));
+    padding: 24px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+    color: var(--text);
+    text-align: left;
+}
+
+.confirm-dialog::backdrop {
+    background: rgba(0, 0, 0, 0.55);
+}
+
+.confirm-title {
+    margin: 0 0 8px;
+    font-size: 1.25rem;
+    line-height: 1.3;
+}
+
+.confirm-message {
+    margin: 0 0 20px;
+    color: var(--muted);
+}
+
+.confirm-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 12px;
+}
+
+@media (max-width: 600px) {
+    .confirm-buttons button {
+        flex: 1;
+    }
+}
+
+/* ---- Trash page ---- */
+
+.trash-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+.trash-note {
+    margin: 0;
+    color: var(--muted);
+}
+
+.trash-count {
+    margin: 0;
+    font-weight: 600;
+}
+
+/* Wider than the photo grid's cells on a phone (2 per row), so two buttons fit under each item. */
+.trash-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+    gap: 16px 12px;
+}
+
+.trash-item {
+    min-width: 0;
+}
+
+/* The cells of the photo grid open the viewer; here they are only pictures. */
+.trash-item .cell {
+    cursor: default;
+}
+
+.trash-days {
+    margin: 6px 0;
+    color: var(--muted);
+    font-size: 0.875rem;
+}
+
+.trash-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.button-danger-outline {
+    border-color: var(--danger-border);
+    color: var(--danger-text);
+}
+
+.button-danger-outline:hover:not(:disabled) {
+    background: var(--danger-bg);
+    border-color: var(--danger-text);
+}
+
+.trash-more {
+    margin-top: 20px;
+    text-align: center;
+}

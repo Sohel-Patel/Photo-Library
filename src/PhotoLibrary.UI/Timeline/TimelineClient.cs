@@ -7,9 +7,13 @@ namespace PhotoLibrary.UI.Timeline;
 /// <summary>
 /// The API calls of the photo grid. Every call gives an <see cref="ApiOutcome"/>: a call that cannot reach
 /// the server does not throw, so the grid can show a message and a "Try again" button.
+/// The file links in an answer are made ready for the page by <paramref name="fileLinks"/> (see <see cref="FileLinks"/>);
+/// none given: they stay as the server sent them.
 /// </summary>
-public sealed class TimelineClient(HttpClient http)
+public sealed class TimelineClient(HttpClient http, FileLinks? fileLinks = null)
 {
+    private readonly FileLinks _links = fileLinks ?? FileLinks.Relative;
+
     /// <summary>Every month that has photos, newest month first, with its number of photos and videos.</summary>
     public Task<ApiOutcome<TimelineBucketsResponse>> GetBucketsAsync(CancellationToken cancellationToken) =>
         ApiOutcome.SendAsync<TimelineBucketsResponse>(
@@ -19,10 +23,11 @@ public sealed class TimelineClient(HttpClient http)
     /// One page of a month (<c>yyyy-MM</c>), newest first. Pass no cursor for the first page, and the
     /// <c>NextCursor</c> of the page before for the next one.
     /// </summary>
-    public Task<ApiOutcome<AssetPageResponse>> GetPageAsync(string month, string? cursor, CancellationToken cancellationToken)
+    public async Task<ApiOutcome<AssetPageResponse>> GetPageAsync(string month, string? cursor, CancellationToken cancellationToken)
     {
         var url = $"api/v1/assets?month={Uri.EscapeDataString(month)}"
             + (string.IsNullOrEmpty(cursor) ? "" : $"&cursor={Uri.EscapeDataString(cursor)}");
-        return ApiOutcome.SendAsync<AssetPageResponse>(() => http.GetAsync(url, cancellationToken), cancellationToken);
+        var outcome = await ApiOutcome.SendAsync<AssetPageResponse>(() => http.GetAsync(url, cancellationToken), cancellationToken);
+        return outcome.WithValue(_links.Complete);
     }
 }
