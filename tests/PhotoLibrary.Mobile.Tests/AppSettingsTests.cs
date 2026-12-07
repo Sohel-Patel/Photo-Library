@@ -1,0 +1,68 @@
+using System.Text.RegularExpressions;
+
+namespace PhotoLibrary.Mobile.Tests;
+
+public class AppSettingsTests
+{
+    [Fact]
+    public void PackageId_IsComSuhelPhotos()
+    {
+        // Decision D2: a new package id is a new app, so this must never change.
+        Assert.Equal("com.suhel.photos", MobileProjectFiles.Setting("ApplicationId"));
+    }
+
+    [Fact]
+    public void LowestAndroidVersion_IsAndroid10()
+    {
+        // Decision D5: Android 10 is API level 29.
+        Assert.Equal("29.0", MobileProjectFiles.Setting("SupportedOSPlatformVersion"));
+    }
+
+    [Fact]
+    public void AppIsBuiltForAndroidOnly()
+    {
+        Assert.Equal("net10.0-android", MobileProjectFiles.Setting("TargetFramework"));
+        Assert.Null(MobileProjectFiles.Setting("TargetFrameworks"));
+    }
+
+    [Fact]
+    public void AndroidCloudBackup_IsOff()
+    {
+        var manifest = MobileProjectFiles.Read("Platforms", "Android", "AndroidManifest.xml");
+
+        Assert.Contains("android:allowBackup=\"false\"", manifest);
+    }
+
+    [Fact]
+    public void StartScreen_HasAFixedName()
+    {
+        var activity = MobileProjectFiles.Read("Platforms", "Android", "MainActivity.cs");
+
+        Assert.Contains("Name = \"com.suhel.photos.MainActivity\"", activity);
+    }
+
+    [Fact]
+    public void WebViewDebugging_IsOnlyInDebugBuilds()
+    {
+        var program = MobileProjectFiles.Read("MauiProgram.cs");
+
+        // Every use of the developer tools must sit between "#if DEBUG" and "#endif".
+        var insideDebugBlocks = Regex.Matches(program, @"#if DEBUG(.*?)#endif", RegexOptions.Singleline)
+            .Select(m => m.Groups[1].Value);
+        var allUses = Regex.Matches(program, "AddBlazorWebViewDeveloperTools").Count;
+        var usesInsideDebug = insideDebugBlocks.Sum(block => Regex.Matches(block, "AddBlazorWebViewDeveloperTools").Count);
+
+        Assert.Equal(1, allUses);
+        Assert.Equal(allUses, usesInsideDebug);
+    }
+
+    [Fact]
+    public void MobileUsesTheSharedUi()
+    {
+        var references = MobileProjectFiles.Project()
+            .Descendants("ProjectReference")
+            .Select(e => (string?)e.Attribute("Include") ?? "");
+
+        Assert.Contains(references, r => r.EndsWith("PhotoLibrary.UI.csproj", StringComparison.Ordinal));
+    }
+}

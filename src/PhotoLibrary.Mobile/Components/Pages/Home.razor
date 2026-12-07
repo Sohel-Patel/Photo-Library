@@ -1,0 +1,44 @@
+@page "/"
+
+@* Placeholder page of task 3.1. It proves two things: the app shows a page, and a component from the shared
+   PhotoLibrary.UI project (the question dialog and its JavaScript) works inside the app. Replaced in task 3.2. *@
+<h1 data-testid="app-title">PhotoLibrary</h1>
+<p data-testid="app-version">Version @AppInfo.Current.VersionString on Android @DeviceInfo.Current.VersionString</p>
+
+<button type="button" data-testid="open-dialog" @onclick="OpenDialog">Test the shared dialog</button>
+
+@if (_dialogOpen)
+{
+    <ConfirmDialog Title="Shared dialog"
+                   Message="This question comes from the shared PhotoLibrary.UI project."
+                   ConfirmText="OK"
+                   Danger="false"
+                   OnConfirm="AnswerOk"
+                   OnCancel="AnswerCancel" />
+}
+
+@if (_answer is not null)
+{
+    <p data-testid="dialog-answer">Answer: @_answer</p>
+}
+
+@code {
+    private bool _dialogOpen;
+    private string? _answer;
+
+    private void OpenDialog()
+    {
+        _answer = null;
+        _dialogOpen = true;
+    }
+
+    private void AnswerOk() => Answer("OK");
+
+    private void AnswerCancel() => Answer("Cancel");
+
+    private void Answer(string answer)
+    {
+        _answer = answer;
+        _dialogOpen = false;
+    }
+}

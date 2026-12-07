@@ -3,12 +3,14 @@
     <Project Path="src/PhotoLibrary.Contracts/PhotoLibrary.Contracts.csproj" />
     <Project Path="src/PhotoLibrary.Core/PhotoLibrary.Core.csproj" />
     <Project Path="src/PhotoLibrary.Data/PhotoLibrary.Data.csproj" />
+    <Project Path="src/PhotoLibrary.Mobile/PhotoLibrary.Mobile.csproj" />
     <Project Path="src/PhotoLibrary.Server/PhotoLibrary.Server.csproj" />
     <Project Path="src/PhotoLibrary.UI/PhotoLibrary.UI.csproj" />
     <Project Path="src/PhotoLibrary.Web/PhotoLibrary.Web.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/PhotoLibrary.Core.Tests/PhotoLibrary.Core.Tests.csproj" />
+    <Project Path="tests/PhotoLibrary.Mobile.Tests/PhotoLibrary.Mobile.Tests.csproj" />
     <Project Path="tests/PhotoLibrary.Server.Tests/PhotoLibrary.Server.Tests.csproj" />
     <Project Path="tests/PhotoLibrary.UI.Tests/PhotoLibrary.UI.Tests.csproj" />
     <Project Path="tests/PhotoLibrary.VisualChecks.Tests/PhotoLibrary.VisualChecks.Tests.csproj" />

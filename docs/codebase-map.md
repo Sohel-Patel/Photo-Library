@@ -1,5 +1,5 @@
 # Codebase Map
-_Last updated: 2026-12-07 (Phase 2 done: task 2.7 finished and its phone test passed; next is Phase 3)_
+_Last updated: 2026-12-07 (Phase 3 started: task 3.1a, the Android app project, runs on the phone)_
 
 ## Stack
 - .NET 10 (SDK pinned in `global.json`), C#, nullable on, warnings are errors (`Directory.Build.props`)
@@ -15,7 +15,8 @@ _Last updated: 2026-12-07 (Phase 2 done: task 2.7 finished and its phone test pa
 - `src/PhotoLibrary.Contracts` — DTOs shared by server and clients, one folder per API area
 - `src/PhotoLibrary.UI` — Razor Class Library: shared components + login/token logic (reused by mobile later)
 - `src/PhotoLibrary.Web` — Blazor WASM app: pages, layouts, browser-only services
-- `tests/` — Core.Tests, Server.Tests (WebApplicationFactory), UI.Tests, VisualChecks.Tests
+- `src/PhotoLibrary.Mobile` — the Android app (.NET MAUI Blazor Hybrid, Android only); see "Mobile app (Phase 3)"
+- `tests/` — Core.Tests, Server.Tests (WebApplicationFactory), UI.Tests, VisualChecks.Tests, Mobile.Tests
 - `tools/PhotoLibrary.UploadTool` — CLI that uploads a folder over tus (used for the Phase 1 gate)
 - `tools/PhotoLibrary.VisualChecks` — Playwright screenshot checks, one class per task in `Checks/`; `TempServer.cs` starts (and can restart) a real server on an empty temp folder with its own config file, for wizard checks; `PublishedServer.cs` publishes a Release build and runs it on a temp copy of `.devdata` (`StorageCopy.cs`) on a free port, for check 2.4; `CopyServer.cs` runs the built Debug server on such a copy, for checks 2.6 (deleting) and 2.7 (`StopKeepingCopyAsync` stops it but keeps the copy, so a second server can start on it). `StorageCopy` makes `2.4-<id>` / `2.6-<id>` / `2.7-<id>` folders in the check folder `PhotoLibrary.VisualChecks` (see "Where the temp copies go" in docs/codebase-map.md) and copies the database with the SQLite backup API. Helpers for check 2.7: `CopyDatabase.cs` (SQL on a copy), `TusUpload.cs` (uploads a made-up file over tus), `FfmpegTools.cs` (ffmpeg/ffprobe on the PATH: makes test clips, reads a video's upright size)
 - `docs/plan.md` — full plan; `docs/tasks/` — detailed notes for bigger tasks (2.2f, 2.3, 2.4, 2.5, 2.6, 2.7; Phase 3 overview `3.0-phase-3-overview.md`)
@@ -134,6 +135,15 @@ _Last updated: 2026-12-07 (Phase 2 done: task 2.7 finished and its phone test pa
 - `viewer.js` sets `history.scrollRestoration = 'manual'` while the viewer is open: otherwise, after Back, the browser can put the page back to its saved scroll position AFTER the grid scrolled to the last photo shown
 - Details and decisions: `docs/tasks/2.5-photo-viewer.md`
 
+### Mobile app (Phase 3, task 3.1a done)
+- Plan and decisions: `docs/tasks/3.0-phase-3-overview.md`, `docs/tasks/3.1-app-project.md`
+- `src/PhotoLibrary.Mobile/PhotoLibrary.Mobile.csproj` — ONE target `net10.0-android` (replaces the `net10.0` of `Directory.Build.props`); `ApplicationId` `com.suhel.photos` (NEVER change), lowest Android 29, version 0.1 / 1; references `PhotoLibrary.UI`. The MAUI packages are versioned `$(MauiVersion)` in `Directory.Packages.props` (they follow the installed workload)
+- Start-up: `MauiProgram.cs` (`AddMauiBlazorWebView`; `AddBlazorWebViewDeveloperTools` only inside `#if DEBUG`, so Chrome / the phone check can inspect the page), `App.xaml(.cs)`, `MainPage.xaml(.cs)` (the one `BlazorWebView`, root component `Components/Routes.razor`)
+- Pages: `Components/Pages/Home.razor` (placeholder: title, version, button that opens the shared `ConfirmDialog` of `PhotoLibrary.UI`; replaced in 3.2), `NotFound.razor`; `Components/Layout/MainLayout.razor`; web assets `wwwroot/index.html` (has `viewport-fit=cover` and the `status-bar-safe-area` element: the page starts below the status bar) and `wwwroot/app.css` (placeholder styles; the shared grid / viewer / trash / dialog styles are still in `Web/wwwroot/css/app.css` and move to `PhotoLibrary.UI` in 3.3)
+- Android: `Platforms/Android/AndroidManifest.xml` (`INTERNET`, `ACCESS_NETWORK_STATE`, `allowBackup="false"`), `MainActivity.cs` (fixed name `com.suhel.photos.MainActivity`, so `adb shell am start -n com.suhel.photos/.MainActivity` works), `MainApplication.cs`
+- Tests: `tests/PhotoLibrary.Mobile.Tests/AppSettingsTests.cs` reads the project files as text (no MAUI, no phone): package id, lowest Android version, Android-only, cloud backup off, fixed start name, debugging only in Debug builds, shared UI referenced. Helper `MobileProjectFiles.cs`
+- Run on the phone: see "Commands" in CLAUDE.md. Next: 3.1b, the phone check `--check 3.1` (`tools/PhotoLibrary.VisualChecks/Phone/`)
+
 ### Web app (UI)
 - `Server/WebApp/WebAppSetup.cs` — serves the WASM files; fallback to index.html for non-API paths
 - Pages: `Web/Pages/` (Home = photo grid, TrashPage, Login, SetupPage, NotFound); layouts: `Web/Layout/`
@@ -170,4 +180,4 @@ _Last updated: 2026-12-07 (Phase 2 done: task 2.7 finished and its phone test pa
 - `UI` must not reference `Core` (it holds the image library): `UI/Setup/ByteFormat.cs` repeats the size formatting of `Core/Storage/StorageFolderCheck.cs`
 - `.devdata/` is the dev storage root (git-ignored). Only the dev server opens it; checks that start their own server work on a temp copy (`<parent>\2.4-<id>` for check 2.4, `2.6-<id>` for check 2.6, `2.7-<id>` for check 2.7; deleted at the end, leftovers of all kinds deleted at the next run). **Where the temp copies go:** `StorageCopy.DefaultParent` = a folder `PhotoLibrary.VisualChecks` NEXT TO the repository (here `D:\Workspace\PhotoLibrary.VisualChecks`), not `%TEMP%` on C: (the copy is 4.7 GB; C: was nearly full, and a copy there plus Windows Defender is the suspected cause of the single slow frames in check 2.4). The environment variable `PL_VISUALCHECKS_FOLDER` chooses another folder (the last folder is always named `PhotoLibrary.VisualChecks`: only such a folder is ever cleaned). Only check 2.3's tiny wizard server still uses `%TEMP%`. A check that deletes things (2.6) must NEVER run on `.devdata` itself
 - Skip `src/PhotoLibrary.Data/Migrations/` contents (generated)
-- `PhotoLibrary.Mobile` does not exist yet (Phase 3)
+- Building `src/PhotoLibrary.Mobile` (also part of a plain `dotnet build`) takes about 3 minutes the first time and needs the `maui-android` workload + `ANDROID_HOME` / `JAVA_HOME`; `dotnet test` does not build it. The Android resource tool (aapt2) fails when the project folder path is very long (it failed at about 107 characters before `src\`; 83 is fine)

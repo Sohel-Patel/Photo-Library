@@ -27,13 +27,14 @@ If you change the project structure, update the map.
 - src/PhotoLibrary.Contracts: DTOs shared by server, web and mobile
 - src/PhotoLibrary.UI: Razor Class Library with shared components
 - src/PhotoLibrary.Web: Blazor WebAssembly client
-- src/PhotoLibrary.Mobile: .NET MAUI Blazor Hybrid, Android (Phase 3). Not created yet: it needs the MAUI workload and Android SDK, so it is added in Phase 3
+- src/PhotoLibrary.Mobile: .NET MAUI Blazor Hybrid, Android only (Phase 3). `dotnet build` of the whole solution needs the `maui-android` workload, the Android SDK and a JDK (`ANDROID_HOME`, `JAVA_HOME`)
 - tests/: xUnit projects; server tests use WebApplicationFactory and a temp storage root
 
 ## Commands
 - Build: `dotnet build`
 - Test: `dotnet test`
 - Run the server: `dotnet run --project src/PhotoLibrary.Server`
+- Run the app on the phone (USB cable, USB debugging on, phone unlocked): `dotnet build src/PhotoLibrary.Mobile -t:Run` builds, installs and starts it. `-t:Install` installs only. Never install a Debug build with `adb install`: it uses fast deployment, so the `.apk` alone is not a working app. `adb` is in `%ANDROID_HOME%\platform-tools` (not on the PATH). Build from a folder that is not much deeper than `D:\Workspace\PhotoLibraryDev\.claude\worktrees\<name>` (the Android resource tool fails on very long paths)
 - Visual check (server running, login in PL_DEV_USER / PL_DEV_PASSWORD): `dotnet run --project tools/PhotoLibrary.VisualChecks -- --server http://localhost:5080 --check <task>`. Screenshots go to Pictures\PhotoLibrary-visual-checks\<task>. Add each task's check in tools/PhotoLibrary.VisualChecks/Checks
 - Visual check of the setup wizard (`--check 2.3`) needs no login and no running server: it starts and stops its own temporary empty server (`TempServer`) on the port of `--server`, so run `dotnet build` first and keep that port free (use `--server http://localhost:5091`). It uses its own temp config file and never touches the real `%ProgramData%\PhotoLibrary\config.json`
 - Visual check of the photo grid (`--check 2.4`, dev server running on 5080): besides the dev library it also runs a big made-up library (120 months x 800 items) on the dev server AND on a Release build: it runs `dotnet publish -c Release` (about 30 s) and starts a second server on a free port, on a temporary copy of `.devdata` that is deleted at the end. It prints the scroll timing for Debug and judges Release (at least 55 frames/s, no frame over 100 ms)

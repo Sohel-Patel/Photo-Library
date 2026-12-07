@@ -27,6 +27,11 @@
     <PackageVersion Include="Microsoft.AspNetCore.Components.WebAssembly" Version="10.0.15" />
     <PackageVersion Include="Microsoft.AspNetCore.Components.WebAssembly.DevServer" Version="10.0.15" />
 
+    <!-- Mobile (Android app). The two MAUI packages follow the installed "maui-android" workload ($(MauiVersion) is set by the MAUI SDK), so they always match it. -->
+    <PackageVersion Include="Microsoft.Maui.Controls" Version="$(MauiVersion)" />
+    <PackageVersion Include="Microsoft.AspNetCore.Components.WebView.Maui" Version="$(MauiVersion)" />
+    <PackageVersion Include="Microsoft.Extensions.Logging.Debug" Version="10.0.15" />
+
     <!-- Tools -->
     <PackageVersion Include="Microsoft.Playwright" Version="1.65.2" />
     <!-- The check tool reads and changes the database of a temp COPY (check 2.6) and copies it with the backup API. Same version as the one EF Core uses. -->

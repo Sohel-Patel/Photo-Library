@@ -1,0 +1,60 @@
+/* Placeholder styles of task 3.1. The shared styles (grid, viewer, trash, dialog) move into PhotoLibrary.UI in task 3.3. */
+
+html, body {
+    margin: 0;
+    font-family: system-ui, 'Helvetica Neue', Helvetica, Arial, sans-serif;
+    --maui-status-bar-safe-area-background: #2b0b98;
+}
+
+.app-page {
+    padding: 1rem;
+    padding-left: max(1rem, env(safe-area-inset-left, 0px));
+    padding-right: max(1rem, env(safe-area-inset-right, 0px));
+}
+
+button {
+    font: inherit;
+    padding: 0.7rem 1.1rem;
+}
+
+.confirm-dialog {
+    max-width: 22rem;
+}
+
+.confirm-buttons {
+    display: flex;
+    gap: 0.75rem;
+    justify-content: flex-end;
+}
+
+#blazor-error-ui {
+    color-scheme: light only;
+    background: lightyellow;
+    bottom: 0;
+    box-shadow: 0 -1px 2px rgba(0, 0, 0, 0.2);
+    box-sizing: border-box;
+    display: none;
+    left: 0;
+    padding: 0.6rem 1.25rem 0.7rem 1.25rem;
+    position: fixed;
+    width: 100%;
+    z-index: 1000;
+}
+
+    #blazor-error-ui .dismiss {
+        cursor: pointer;
+        position: absolute;
+        right: 0.75rem;
+        top: 0.5rem;
+    }
+
+/* Keeps the page below the status bar. */
+.status-bar-safe-area {
+    display: flex;
+    position: sticky;
+    top: 0;
+    height: env(safe-area-inset-top, 0px);
+    background-color: var(--maui-status-bar-safe-area-background, transparent);
+    width: 100%;
+    z-index: 1;
+}
