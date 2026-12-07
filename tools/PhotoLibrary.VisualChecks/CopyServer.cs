@@ -9,21 +9,27 @@ namespace PhotoLibrary.VisualChecks;
 /// The server that is already built (Debug, <c>dotnet build</c> first) on a TEMPORARY COPY of the dev library
 /// (<see cref="StorageCopy"/>), on a free port, for checks that delete things (check 2.6). It has its own config file,
 /// listens on this computer only, and <b>refuses to start</b> unless its storage root is inside
-/// <c>%TEMP%\PhotoLibrary.VisualChecks</c>: whatever a check does to the library, it can never reach <c>.devdata</c>.
+/// the check folder <c>PhotoLibrary.VisualChecks</c> (<see cref="StorageCopy.DefaultParent"/>): whatever a check does to the library, it can never reach <c>.devdata</c>.
 /// When it is disposed the process tree is stopped, the port is checked, and the whole temp folder is deleted.
 /// </summary>
 public sealed class CopyServer : IAsyncDisposable
 {
     private readonly Process _process;
     private readonly StreamWriter _log;
+    private bool _stopped;
 
-    private CopyServer(StorageCopy copy, Uri address, Process process, StreamWriter log)
+    // internal: the tests of this tool start a harmless process instead of a real server (see InternalsVisibleTo in the project file).
+    internal CopyServer(StorageCopy copy, Uri address, Process process, StreamWriter log, string logFile)
     {
         Copy = copy;
         Address = address;
         _process = process;
         _log = log;
+        LogFile = logFile;
     }
+
+    /// <summary>What this server printed. A second server on the same copy has its own file (<see cref="StorageCopy.NextLogFile"/>).</summary>
+    public string LogFile { get; }
 
     public StorageCopy Copy { get; }
 
@@ -87,8 +93,9 @@ public sealed class CopyServer : IAsyncDisposable
 
         var port = PublishedServer.FindFreePort();
         var address = new Uri($"http://localhost:{port}/");
-        var (process, log) = StartProcess(repoRoot, copy, BuildArguments(copy.ConfigFile, copy.StorageRoot, port, extraArguments));
-        var server = new CopyServer(copy, address, process, log);
+        var logFile = copy.NextLogFile();
+        var (process, log) = StartProcess(repoRoot, logFile, BuildArguments(copy.ConfigFile, copy.StorageRoot, port, extraArguments));
+        var server = new CopyServer(copy, address, process, log, logFile);
         try
         {
             await server.WaitUntilAnswersAsync(cancellationToken);
@@ -103,7 +110,7 @@ public sealed class CopyServer : IAsyncDisposable
 
     // Like TempServer: "dotnet run --no-build" of the server project, Development (the web app's files are found next to
     // the build), and nothing of this developer's own PHOTOLIBRARY_ settings: that could point it at the real library.
-    private static (Process Process, StreamWriter Log) StartProcess(string repoRoot, StorageCopy copy, IReadOnlyList<string> arguments)
+    private static (Process Process, StreamWriter Log) StartProcess(string repoRoot, string logFile, IReadOnlyList<string> arguments)
     {
         var startInfo = new ProcessStartInfo("dotnet")
         {
@@ -125,7 +132,7 @@ public sealed class CopyServer : IAsyncDisposable
             startInfo.Environment.Remove(name);
         }
 
-        var log = new StreamWriter(copy.LogFile, append: false) { AutoFlush = true };
+        var log = new StreamWriter(logFile, append: false) { AutoFlush = true };
         var process = new Process { StartInfo = startInfo };
         process.OutputDataReceived += (_, e) => WriteLine(log, e.Data);
         process.ErrorDataReceived += (_, e) => WriteLine(log, e.Data);
@@ -191,7 +198,7 @@ public sealed class CopyServer : IAsyncDisposable
     {
         try
         {
-            using var stream = new FileStream(Copy.LogFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var stream = new FileStream(LogFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             using var reader = new StreamReader(stream);
             return reader.ReadToEnd().Split('\n').Select(line => line.TrimEnd('\r')).ToList();
         }
@@ -207,6 +214,23 @@ public sealed class CopyServer : IAsyncDisposable
     /// <summary>Stops the server and its child processes, checks the port is free, and deletes the temp folder.</summary>
     public async ValueTask DisposeAsync()
     {
+        await StopKeepingCopyAsync();
+        FolderDeleted = Copy.Delete();
+    }
+
+    /// <summary>
+    /// Stops the server and its child processes and checks the port is free, but KEEPS the copy (its folder, database and
+    /// files), so a second server can start on it (check 2.7: first without FFmpeg, then with). Afterwards
+    /// <see cref="ProcessGone"/> and <see cref="PortFree"/> tell how it went. Does nothing when the server is already stopped.
+    /// </summary>
+    public async Task StopKeepingCopyAsync()
+    {
+        if (_stopped)
+        {
+            return;
+        }
+
+        _stopped = true;
         try
         {
             if (!_process.HasExited)
@@ -230,7 +254,6 @@ public sealed class CopyServer : IAsyncDisposable
 
         _process.Dispose();
         PortFree = await NothingAnswersAsync(Address.Port);
-        FolderDeleted = Copy.Delete();
     }
 
     private static bool HasExited(Process process)
@@ -245,18 +268,31 @@ public sealed class CopyServer : IAsyncDisposable
         }
     }
 
+    // The process tree is killed, but Windows may close the last socket a moment later (the child of "dotnet run" ends after
+    // its parent). So: free means "nothing answered" at least once within 10 seconds (found by check 2.7, where a
+    // one-time look right after the stop saw the old server for the last time).
     private static async Task<bool> NothingAnswersAsync(int port)
     {
-        using var tcp = new TcpClient();
-        try
+        var giveUpAt = DateTime.UtcNow.AddSeconds(10);
+        while (true)
         {
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
-            await tcp.ConnectAsync("localhost", port, timeout.Token);
-            return false;
-        }
-        catch (Exception ex) when (ex is SocketException or OperationCanceledException)
-        {
-            return true;
+            using var tcp = new TcpClient();
+            try
+            {
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+                await tcp.ConnectAsync("localhost", port, timeout.Token);
+            }
+            catch (Exception ex) when (ex is SocketException or OperationCanceledException)
+            {
+                return true;
+            }
+
+            if (DateTime.UtcNow >= giveUpAt)
+            {
+                return false;
+            }
+
+            await Task.Delay(500);
         }
     }
 }

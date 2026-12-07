@@ -1,5 +1,6 @@
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using PhotoLibrary.Contracts.Admin;
 using PhotoLibrary.Contracts.Assets;
 using PhotoLibrary.Contracts.Auth;
 using PhotoLibrary.Contracts.Timeline;
@@ -100,6 +101,11 @@ public sealed class DevApi
             throw new VisualCheckException($"Moving {assetId:D} to the trash failed ({(int)response.StatusCode}).");
         }
     }
+
+    /// <summary>The library report (counts, thumbnail status, failed items with their reason). The dev user must be an admin.</summary>
+    public async Task<LibraryReportResponse> GetLibraryReportAsync(CancellationToken cancellationToken) =>
+        await _http.GetFromJsonAsync<LibraryReportResponse>("api/v1/admin/library-report", cancellationToken)
+        ?? throw new VisualCheckException("The library report was empty.");
 
     /// <summary>All photos and videos of one month (every page), newest first.</summary>
     public async Task<IReadOnlyList<AssetSummary>> GetMonthAsync(string month, CancellationToken cancellationToken)

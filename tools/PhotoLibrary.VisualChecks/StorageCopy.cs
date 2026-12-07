@@ -8,7 +8,7 @@ namespace PhotoLibrary.VisualChecks;
 /// opens <c>.devdata</c> itself: a second server on the same folder would run its own startup check, thumbnail job,
 /// upload clean-up and trash purge there. The copy is thrown away at the end.
 /// <code>
-/// %TEMP%\PhotoLibrary.VisualChecks\2.4-&lt;id&gt;\   (or 2.6-&lt;id&gt;)
+/// &lt;DefaultParent&gt;\2.4-&lt;id&gt;\   (or 2.6-&lt;id&gt;, 2.7-&lt;id&gt;)
 ///   storage\       the copy of .devdata; the database (data\library.db) is copied with SQLite's backup API
 ///   publish\       the Release build (dotnet publish; check 2.4 only)
 ///   config.json    the server's own (empty) config file
@@ -19,7 +19,7 @@ namespace PhotoLibrary.VisualChecks;
 /// </summary>
 public sealed class StorageCopy
 {
-    /// <summary>The name of the folder that holds every temp folder of the visual checks (inside %TEMP%).</summary>
+    /// <summary>The name of the folder that holds every temp folder of the visual checks (see <see cref="DefaultParent"/>).</summary>
     public const string ParentFolderName = "PhotoLibrary.VisualChecks";
 
     /// <summary>The prefix of check 2.4's folders (a Release server on a copy).</summary>
@@ -28,11 +28,14 @@ public sealed class StorageCopy
     /// <summary>The prefix of check 2.6's folders (a server on a copy, where items are deleted).</summary>
     public const string PrefixOfCheck26 = "2.6-";
 
+    /// <summary>The prefix of check 2.7's folder (one server without FFmpeg, then one with FFmpeg, on the same copy).</summary>
+    public const string PrefixOfCheck27 = "2.7-";
+
     /// <summary>
     /// Every folder this class makes starts with one of these, so a leftover one is easy to find and safe to delete.
     /// The folders of other checks (2.3-...) are never touched.
     /// </summary>
-    public static readonly IReadOnlyList<string> KnownPrefixes = [PrefixOfCheck24, PrefixOfCheck26];
+    public static readonly IReadOnlyList<string> KnownPrefixes = [PrefixOfCheck24, PrefixOfCheck26, PrefixOfCheck27];
 
     // The database inside a storage root (StorageLayout in Core builds the same path; this tool does not reference Core).
     private static readonly string DatabaseRelativePath = Path.Combine("data", "library.db");
@@ -48,7 +51,7 @@ public sealed class StorageCopy
     /// <summary>The temp folder <c>&lt;prefix&gt;&lt;id&gt;</c> (copy, publish output, config file, log).</summary>
     public string Folder { get; }
 
-    /// <summary>"2.4-" or "2.6-".</summary>
+    /// <summary>"2.4-", "2.6-" or "2.7-".</summary>
     public string Prefix { get; }
 
     /// <summary>The copied library: the copy server's StorageRoot.</summary>
@@ -61,7 +64,20 @@ public sealed class StorageCopy
 
     public string ConfigFile => Path.Combine(Folder, "config.json");
 
+    /// <summary>The log of the first server on this copy. A second server on the same copy (check 2.7) writes <c>server-2.log</c>.</summary>
     public string LogFile => Path.Combine(Folder, "server.log");
+
+    /// <summary>The log file for the next server that starts on this copy: <c>server.log</c>, then <c>server-2.log</c>, ...</summary>
+    public string NextLogFile()
+    {
+        var file = LogFile;
+        for (var n = 2; File.Exists(file); n++)
+        {
+            file = Path.Combine(Folder, $"server-{n}.log");
+        }
+
+        return file;
+    }
 
     /// <summary>How many files were copied (the database counts as one).</summary>
     public int Files { get; }
@@ -69,8 +85,46 @@ public sealed class StorageCopy
     /// <summary>How many bytes were copied.</summary>
     public long Bytes { get; }
 
-    /// <summary>The usual parent folder: %TEMP%\PhotoLibrary.VisualChecks.</summary>
-    public static string DefaultParent => Path.Combine(Path.GetTempPath(), ParentFolderName);
+    /// <summary>Set this environment variable to choose the DRIVE or folder where the copies go (see <see cref="ResolveParent"/>).</summary>
+    public const string FolderVariable = "PL_VISUALCHECKS_FOLDER";
+
+    /// <summary>
+    /// Where the copies go: a folder called <c>PhotoLibrary.VisualChecks</c> NEXT TO the repository (same drive, outside it),
+    /// for example <c>D:\Workspace\PhotoLibrary.VisualChecks</c>. The copies are several GB, and the system drive may be
+    /// nearly full (a copy there plus busy Windows Defender gave slow frames in check 2.4). Set
+    /// <see cref="FolderVariable"/> to put the folder somewhere else. Falls back to %TEMP% when the repository is not found.
+    /// </summary>
+    public static string DefaultParent { get; } = ResolveParent(
+        Environment.GetEnvironmentVariable(FolderVariable), FindRepoRootOrNull());
+
+    /// <summary>
+    /// The parent folder of the copies: <c>&lt;overrideFolder&gt;\PhotoLibrary.VisualChecks</c> if an override is given,
+    /// else <c>&lt;folder above the repository&gt;\PhotoLibrary.VisualChecks</c>, else <c>%TEMP%\PhotoLibrary.VisualChecks</c>.
+    /// The last folder is always named <see cref="ParentFolderName"/>: only a folder with that name is ever cleaned up.
+    /// </summary>
+    public static string ResolveParent(string? overrideFolder, string? repoRoot)
+    {
+        if (!string.IsNullOrWhiteSpace(overrideFolder))
+        {
+            return Path.Combine(Path.GetFullPath(overrideFolder.Trim()), ParentFolderName);
+        }
+
+        return repoRoot is not null && Directory.GetParent(repoRoot) is { } above
+            ? Path.Combine(above.FullName, ParentFolderName)
+            : Path.Combine(Path.GetTempPath(), ParentFolderName);
+    }
+
+    private static string? FindRepoRootOrNull()
+    {
+        try
+        {
+            return TempServer.FindRepoRoot(AppContext.BaseDirectory);
+        }
+        catch (VisualCheckException)
+        {
+            return null;
+        }
+    }
 
     /// <summary>
     /// Makes a new <c>&lt;prefix&gt;&lt;id&gt;</c> folder in <paramref name="parent"/> and copies every file of
@@ -161,7 +215,7 @@ public sealed class StorageCopy
     /// <summary>Deletes the whole temp folder (copy, publish output, log). True when it is gone.</summary>
     public bool Delete() => DeleteFolder(Folder);
 
-    /// <summary>The <c>2.4-&lt;id&gt;</c> and <c>2.6-&lt;id&gt;</c> folders in <paramref name="parent"/>: left behind by a run that crashed.</summary>
+    /// <summary>The <c>2.4-&lt;id&gt;</c>, <c>2.6-&lt;id&gt;</c> and <c>2.7-&lt;id&gt;</c> folders in <paramref name="parent"/>: left behind by a run that crashed.</summary>
     public static IReadOnlyList<string> FindLeftovers(string parent) =>
         Directory.Exists(parent)
             ? Directory.EnumerateDirectories(parent).Where(IsOurFolder).ToList()

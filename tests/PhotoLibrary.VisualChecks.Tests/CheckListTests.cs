@@ -40,6 +40,12 @@ public sealed class CheckListTests
     }
 
     [Fact]
+    public void VideoPosterCheck_NeedsTheDevLogin()
+    {
+        Assert.True(CheckList.All.Single(check => check.Name == "2.7").NeedsLogin);
+    }
+
+    [Fact]
     public void ChecksThatLogIn_AreTheDefault()
     {
         Assert.All(CheckList.All.Where(check => check.Name != "2.3"), check => Assert.True(check.NeedsLogin));

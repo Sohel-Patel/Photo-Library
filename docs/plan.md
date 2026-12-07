@@ -221,7 +221,7 @@ Rule: `Core` knows nothing about HTTP or the database provider.
 | --- | --- | --- |
 | 0 Foundations | Git repo, solution, config, storage root, logging | `dotnet build` and `dotnet test` pass on my PC |
 | 1 Server MVP | Setup, login, upload + duplicate check, EXIF, thumbnails, timeline API, startup check (last task) | 1,000 test photos uploaded, no duplicates, all thumbnails ready |
-| 2 Web app | Wizard, login, timeline grid, viewer, download, trash, video posters and swipe on videos (task 2.7) | Whole library scrolls smoothly in a browser. **Passed 2026-12-06** (see "Phase 2 gate result") |
+| 2 Web app | Wizard, login, timeline grid, viewer, download, trash, video posters and swipe on videos (task 2.7) | Whole library scrolls smoothly in a browser. **Passed 2026-12-06** (see "Phase 2 gate result"). **Phase 2 done 2026-12-07:** task 2.7 (video posters, swipe on videos) passed its phone test |
 | 3 Android app | QR pairing, Backup now, status ("Backup complete" only after assets/check), browse, download | Full phone backs up; shutdown mid-upload resumes |
 | 4 Packaging + v0.1 | Windows installer, Docker, Linux script, README, release | Fresh install on another PC in under 10 minutes |
 | 5 Extras | Albums, favourites, Wi-Fi auto-backup, export, selection mode (select several items in the timeline and the trash, then act on all of them), tone-map HDR video posters (iPhone HLG videos look flat) | - |
@@ -389,6 +389,15 @@ are in `docs/tasks/2.7-video-improvements.md` (approved plan; it also says what 
   means videos stay Pending and the job ends; a failing video becomes Failed with a reason; a good one gets both files, Ready and
   a new version; videos in the trash are skipped; the cell kinds in the grid. One real-FFmpeg test runs only when FFmpeg is installed.
 - **Gate for 2.7:** the owner's phone test: a month full of videos shows pictures with a play icon, and swiping works on a video.
+
+**Task 2.7 result (done 2026-12-07; the owner's phone test passed)**
+
+- **Done:** 2.7a swipe on videos, 2.7b poster job (FFmpeg optional), 2.7c posters in the grid, Trash page and viewer, 2.7d visual check `2.7` and these docs. `dotnet test`: 1,011 tests pass.
+- **Visual check 2.7** (one temporary copy of `.devdata`, two servers on it): without FFmpeg (`FfmpegPath` pointing at an empty folder) the log says so with the path, nothing is tried and every video stays a grey cell; with FFmpeg all 23 videos and 2 made-up clips get posters in about 15 s, the broken clip fails with a reason, a trashed video waits and gets its poster after Restore. Every poster is a 200 WebP, small enough and upright like `ffprobe` says (21 of the 24 are portrait). Grid, viewer (a poster before Play, a touch swipe on the phone) and Trash page work at desktop and phone size; `.devdata` was not changed. Checks 2.5 (109 steps) and 2.6 (161 steps) pass. Check 2.4 needed a third run: the first two each had ONE Release frame of 100.x ms in "fast jumps" (limit: at most 100 ms; not loosened), the third passed with 58.6 to 58.7 frames/s and 83 ms at most. Details: `docs/tasks/2.7-video-improvements.md`.
+- **Phone test (by the project owner, 2026-12-07): passed.** A month full of videos shows pictures with a play badge; the poster shows before Play; swiping works on a paused and on a playing video; dragging the seek bar does not change the item (64 px bar zone is right on the owner's phone); trash and restore work.
+- **HDR poster:** one video of the library is HDR (`IMG_5623.MOV`) and its poster is a little flat. Decided: leave it. Tone-mapping is in the Phase 5 ideas (roadmap table).
+- **Where the checks' temp copies go (decided 2026-12-07):** C: is almost full (about 12 GB free) and each copy is 4.7 GB, so the visual checks now put their copies in `PhotoLibrary.VisualChecks` next to the repo (`D:\Workspace\PhotoLibrary.VisualChecks`; `PL_VISUALCHECKS_FOLDER` chooses another place). The 100 ms limit of check 2.4 stays. After the change check 2.4 passed in its one run (Release 58.2 to 58.7 frames/s, slowest frame 84 ms). One run does not prove the cause (a copy on C: plus Windows Defender was only a guess); if a single slow frame comes back, look again.
+- **Phase 2 is done.** Next: Phase 3, the Android app.
 
 ### Phase 3 note: when a backup is complete
 

@@ -14,6 +14,7 @@ public static class CheckList
         new TimelineCheck(),
         new ViewerCheck(),
         new TrashCheck(),
+        new VideoPosterCheck(),
         new NetworkAccessCheck(),
     ];
 }

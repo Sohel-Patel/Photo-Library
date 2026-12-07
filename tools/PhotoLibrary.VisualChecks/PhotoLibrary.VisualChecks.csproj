@@ -17,6 +17,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="PhotoLibrary.VisualChecks.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\PhotoLibrary.Contracts\PhotoLibrary.Contracts.csproj" />
   </ItemGroup>
 
