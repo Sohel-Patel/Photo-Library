@@ -103,6 +103,11 @@ public sealed class PhotoLibraryOptionsValidator : IValidateOptions<PhotoLibrary
             errors.Add($"TrashPurgeIntervalMinutes must be 1 or more, but it is {options.TrashPurgeIntervalMinutes}.");
         }
 
+        if (options.VideoFrameTimeoutSeconds < 1)
+        {
+            errors.Add($"VideoFrameTimeoutSeconds must be 1 or more, but it is {options.VideoFrameTimeoutSeconds}.");
+        }
+
         return errors.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(errors);
     }
 }

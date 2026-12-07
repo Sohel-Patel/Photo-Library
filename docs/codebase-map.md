@@ -1,5 +1,5 @@
 # Codebase Map
-_Last updated: 2026-12-06 (after Phase 2.6e and the Phase 2 gate; task 2.7 is planned in `docs/plan.md`, not built)_
+_Last updated: 2026-12-07 (after task 2.7b, the FFmpeg poster job; 2.7c to 2.7d not built yet)_
 
 ## Stack
 - .NET 10 (SDK pinned in `global.json`), C#, nullable on, warnings are errors (`Directory.Build.props`)
@@ -31,7 +31,7 @@ _Last updated: 2026-12-06 (after Phase 2.6e and the Phase 2 gate; task 2.7 is pl
 
 ### Configuration
 - `Server/Configuration/ConfigurationSetup.cs` — source order: appsettings → appsettings.{Env} → OS config file → `PHOTOLIBRARY_` env vars → command line
-- `Core/Configuration/PhotoLibraryOptions.cs` (+ `...Validator.cs`) — StorageRoot, Port, limits; `AuthOptions.cs` for `Auth:*`
+- `Core/Configuration/PhotoLibraryOptions.cs` (+ `...Validator.cs`) — StorageRoot, Port, limits, `FfmpegPath`, `VideoFrameTimeoutSeconds`; `AuthOptions.cs` for `Auth:*`
 - `Core/Configuration/ConfigFileLocator.cs` — `%ProgramData%\PhotoLibrary\config.json` or `/etc/photolibrary/config.json`
 - `Core/Configuration/ConfigFileWriter.cs` — writes the config file (used by the setup wizard)
 - Defaults: `Server/appsettings.json`; dev StorageRoot `.devdata/` in `appsettings.Development.json`
@@ -94,7 +94,14 @@ _Last updated: 2026-12-06 (after Phase 2.6e and the Phase 2 gate; task 2.7 is pl
 
 ### Thumbnails (background)
 - `Server/Thumbnails/ThumbnailHostedService.cs` → `ThumbnailJob.cs` → `ThumbnailService.cs` → `Core/Thumbnails/ThumbnailGenerator.cs`
-- `ThumbnailSignal.cs` — wakes the job after an upload; `Core/Thumbnails/ThumbnailPaths.cs`, `ImageEngine.cs` (Magick.NET setup)
+- `ThumbnailSignal.cs` — wakes the job after an upload; `Core/Thumbnails/ThumbnailPaths.cs` (also `GetFramePath`: `thumbs/tmp/<id>-frame.png`), `ImageEngine.cs` (Magick.NET setup)
+
+### Video posters (task 2.7b, done; grid / viewer screens are 2.7c)
+- FFmpeg is optional. `Core/Video/FfmpegLocator.cs` finds it (setting `FfmpegPath` = folder or file; empty = PATH; a set-but-wrong setting = "not found", the PATH is NOT tried). `Server/Thumbnails/VideoToolsStarter.cs` (called in `ThumbnailHostedService.StartAsync`) runs `ffmpeg -version` once and writes ONE log line ("FFmpeg found: ..." or "FFmpeg not found: ... Video posters are skipped.", with the path when the setting is wrong); the answer is kept in the singleton `Core/Video/VideoTools.cs`
+- `Core/Video/IVideoFrameReader.cs` (real: `FfmpegFrameReader.cs` over `ProcessRunner.cs`: ArgumentList, no shell, `file:` prefix, whole process tree killed on time limit / cancel) → `Core/Thumbnails/VideoPosterGenerator.cs`: frame at 1 s, else at 0 s, then the normal `ThumbnailGenerator` makes the WebP files; the temp frame is always deleted
+- `ThumbnailService` takes videos only while `VideoTools.FfmpegFound`; `ThumbnailException` (broken video, `VideoFrameTimeoutSeconds` passed) → Failed; anything else (FFmpeg cannot start) → stays Pending. A video gets its upright Width/Height from the frame. `DurationSeconds` is still empty
+- Tests: `Core.Tests/Video/` (`FakeVideoFrameReader`, shared with Server.Tests by a linked file; `RealFfmpegTests` use `[FfmpegFact]` = skipped without FFmpeg); `Server.Tests/Thumbnails/VideoPosterTests.cs`. `TestServerFactory` gives every test server "FFmpeg not found" (a wrong `FfmpegPath`) and the fake reader; a test calls `ThumbnailTestData.FfmpegWasFound(server)` to switch FFmpeg "on"
+- Details and decisions: `docs/tasks/2.7-video-improvements.md`
 
 ### Startup check
 - `Server/StartupCheck/StartupCheckHostedService.cs` → `LeftoverUploadFinisher.cs`, `MissingRowRepair.cs` (fix state after a crash)

@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using PhotoLibrary.Core.Configuration;
+using PhotoLibrary.Core.Tests.Video;
+using PhotoLibrary.Core.Video;
 
 namespace PhotoLibrary.Server.Tests;
 
@@ -49,7 +51,18 @@ internal static class TestServerFactory
                 }
             }
 
-            builder.ConfigureTestServices(services => configureServices?.Invoke(services));
+            // No test may depend on FFmpeg being installed on this computer: FFmpeg is "not found" unless the
+            // test gives its own FfmpegPath, and the program is a pretend one (FakeVideoFrameReader).
+            if (!settings.ContainsKey(nameof(PhotoLibraryOptions.FfmpegPath)))
+            {
+                builder.UseSetting(nameof(PhotoLibraryOptions.FfmpegPath), Path.Combine(Path.GetTempPath(), "PhotoLibraryTests", "no-ffmpeg-here"));
+            }
+
+            builder.ConfigureTestServices(services =>
+            {
+                services.AddSingleton<IVideoFrameReader>(new FakeVideoFrameReader());
+                configureServices?.Invoke(services);
+            });
         });
 
     /// <summary>

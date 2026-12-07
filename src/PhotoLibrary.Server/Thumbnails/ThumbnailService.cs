@@ -4,6 +4,7 @@ using PhotoLibrary.Core.Assets;
 using PhotoLibrary.Core.Configuration;
 using PhotoLibrary.Core.Storage;
 using PhotoLibrary.Core.Thumbnails;
+using PhotoLibrary.Core.Video;
 using PhotoLibrary.Data;
 using PhotoLibrary.Data.Entities;
 
@@ -25,6 +26,7 @@ public sealed record ThumbnailBatchResult(int Ready, int Failed, int TryAgainLat
 
 /// <summary>
 /// Makes thumbnails for one batch of waiting photos (ThumbStatus = Pending) and saves the result.
+/// Videos are done too (their poster comes from FFmpeg), but only when FFmpeg was found.
 /// The database is the queue: a photo is waiting as long as its row says Pending. So nothing is lost
 /// when the server stops in the middle; the photo is simply done after the next start.
 /// </summary>
@@ -33,6 +35,8 @@ public sealed class ThumbnailService(
     StorageLayout layout,
     ThumbnailPaths paths,
     ThumbnailGenerator generator,
+    VideoPosterGenerator posterGenerator,
+    VideoTools videoTools,
     IOptions<PhotoLibraryOptions> options,
     ILogger<ThumbnailService> logger)
 {
@@ -48,11 +52,12 @@ public sealed class ThumbnailService(
     {
         var settings = options.Value;
 
-        // Photos only. Videos also wait as Pending, but they get their picture in Phase 5 ("video
-        // posters"). If videos were taken here, the job would find them again and again and never finish.
+        // Videos are taken only when FFmpeg was found. Without it they stay Pending (and are not even looked
+        // at), so the job still ends: if videos were taken here, it would find them again and again.
         // Not the trash: work for nothing, and the purge may delete the file meanwhile. Restore wakes the job.
+        var videosToo = videoTools.FfmpegFound;
         var assets = await db.Assets
-            .Where(a => a.ThumbStatus == ThumbStatus.Pending && a.Type == AssetType.Photo && a.DeletedAtUtc == null)
+            .Where(a => a.ThumbStatus == ThumbStatus.Pending && (a.Type == AssetType.Photo || videosToo) && a.DeletedAtUtc == null)
             .OrderBy(a => a.UploadedAtUtc)
             .Take(settings.ThumbnailBatchSize)
             .ToListAsync(cancellationToken);
@@ -71,10 +76,9 @@ public sealed class ThumbnailService(
             CancellationToken = cancellationToken,
         };
 
-        await Parallel.ForEachAsync(Enumerable.Range(0, assets.Count), parallel, (index, token) =>
+        await Parallel.ForEachAsync(Enumerable.Range(0, assets.Count), parallel, async (index, token) =>
         {
-            outcomes[index] = MakeThumbnails(assets[index], token);
-            return ValueTask.CompletedTask;
+            outcomes[index] = await MakeThumbnailsAsync(assets[index], token);
         });
 
         for (var i = 0; i < assets.Count; i++)
@@ -117,7 +121,7 @@ public sealed class ThumbnailService(
     private static string? ShortReason(string? reason) =>
         reason is { Length: > Asset.MaxThumbErrorLength } ? reason[..(Asset.MaxThumbErrorLength - 3)] + "..." : reason;
 
-    private Outcome MakeThumbnails(Asset asset, CancellationToken cancellationToken)
+    private async Task<Outcome> MakeThumbnailsAsync(Asset asset, CancellationToken cancellationToken)
     {
         string originalPath;
         try
@@ -132,23 +136,25 @@ public sealed class ThumbnailService(
 
         try
         {
-            var size = generator.Create(
-                originalPath,
-                paths.GetPath(asset.Id, ThumbnailSize.Small),
-                paths.GetPath(asset.Id, ThumbnailSize.Preview),
-                cancellationToken);
+            var smallPath = paths.GetPath(asset.Id, ThumbnailSize.Small);
+            var previewPath = paths.GetPath(asset.Id, ThumbnailSize.Preview);
+
+            // A video: the picture comes from FFmpeg. A photo: straight from the file.
+            var size = asset.Type == AssetType.Video
+                ? await posterGenerator.CreateAsync(asset.Id, originalPath, smallPath, previewPath, cancellationToken)
+                : generator.Create(originalPath, smallPath, previewPath, cancellationToken);
 
             return new Outcome(ThumbStatus.Ready, size);
         }
         catch (ThumbnailException ex)
         {
-            // The photo itself is the problem. Trying again will not help.
+            // The photo or video itself is the problem (or FFmpeg needed too long for it). Trying again will not help.
             logger.LogWarning("No thumbnails for {RelativePath} (asset {AssetId}): {Reason}", asset.RelativePath, asset.Id, ex.Message);
             return Failed(ex.Message); // saved in the row, so the library report can show it
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            // Something around the photo is the problem (disk full, folder not writable ...). Keep it
+            // Something around the file is the problem (disk full, folder not writable, FFmpeg cannot start ...). Keep it
             // Pending, so it is tried again later.
             logger.LogError(ex, "Thumbnails for {RelativePath} (asset {AssetId}) failed. They are tried again later", asset.RelativePath, asset.Id);
             return new Outcome(ThumbStatus.Pending);

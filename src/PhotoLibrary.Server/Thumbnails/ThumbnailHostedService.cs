@@ -16,18 +16,21 @@ namespace PhotoLibrary.Server.Thumbnails;
 public sealed class ThumbnailHostedService(
     ThumbnailJob job,
     ThumbnailSignal signal,
+    VideoToolsStarter videoToolsStarter,
     StorageLayout layout,
     IOptions<PhotoLibraryOptions> options,
     ILogger<ThumbnailHostedService> logger) : BackgroundService
 {
     /// <summary>
-    /// Runs before the server accepts requests: set up the image library and clean its temp folder.
-    /// Quick, so it does not slow down the start. The thumbnails themselves are made later, in the background.
+    /// Runs before the server accepts requests: set up the image library, clean its temp folder and look
+    /// for FFmpeg. Quick (FFmpeg is asked once, 10 seconds at most), so it does not slow down the start.
+    /// The thumbnails themselves are made later, in the background.
     /// </summary>
     public override async Task StartAsync(CancellationToken cancellationToken)
     {
         ImageEngine.Configure(options.Value.ThumbnailMemoryLimitMb, layout.ThumbsTmp);
-        DeleteLeftoverTempFiles();
+        DeleteLeftoverTempFiles(); // also the pictures of videos (thumbs/tmp/<id>-frame.png) left by a sudden stop
+        await videoToolsStarter.RunAsync(cancellationToken);
         await base.StartAsync(cancellationToken);
     }
 

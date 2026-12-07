@@ -28,6 +28,8 @@
     <Compile Include="..\PhotoLibrary.Core.Tests\TestFiles.cs" Link="Shared\TestFiles.cs" />
     <Compile Include="..\PhotoLibrary.Core.Tests\TempFolder.cs" Link="Shared\TempFolder.cs" />
     <Compile Include="..\PhotoLibrary.Core.Tests\TestImages.cs" Link="Shared\TestImages.cs" />
+    <!-- The pretend FFmpeg: no server test needs FFmpeg to be installed. -->
+    <Compile Include="..\PhotoLibrary.Core.Tests\Video\FakeVideoFrameReader.cs" Link="Shared\FakeVideoFrameReader.cs" />
   </ItemGroup>
 
 </Project>

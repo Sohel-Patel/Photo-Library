@@ -26,6 +26,7 @@ public class PhotoLibraryOptionsValidatorTests
         ThumbnailCheckIntervalMinutes = 10,
         TrashDays = 30,
         TrashPurgeIntervalMinutes = 60,
+        VideoFrameTimeoutSeconds = 30,
     };
 
     [Fact]
@@ -254,12 +255,12 @@ public class PhotoLibraryOptionsValidatorTests
             AssetPageSize = 0, MaxUploadSizeMb = 0, UploadExpirationHours = 0, UploadCleanupIntervalMinutes = 0,
             ThumbnailSmallPx = 0, ThumbnailPreviewPx = -1, ThumbnailQuality = 0, ThumbnailMemoryLimitMb = 0,
             ThumbnailWorkers = 0, ThumbnailBatchSize = 0, ThumbnailCheckIntervalMinutes = 0,
-            TrashDays = 0, TrashPurgeIntervalMinutes = 0,
+            TrashDays = 0, TrashPurgeIntervalMinutes = 0, VideoFrameTimeoutSeconds = 0,
         };
 
         var result = Validator.Validate(null, options);
 
-        Assert.Equal(18, result.Failures!.Count());
+        Assert.Equal(19, result.Failures!.Count());
     }
 
     [Fact]
@@ -284,6 +285,27 @@ public class PhotoLibraryOptionsValidatorTests
 
         Assert.True(result.Failed);
         Assert.Contains("TrashPurgeIntervalMinutes", result.FailureMessage);
+    }
+
+    [Fact]
+    public void VideoFrameTimeout_MustBeAtLeastOneSecond()
+    {
+        var options = ValidOptions();
+        options.VideoFrameTimeoutSeconds = 0;
+
+        var result = Validator.Validate(null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains("VideoFrameTimeoutSeconds", result.FailureMessage);
+    }
+
+    [Fact]
+    public void EmptyFfmpegPath_IsAllowed_FfmpegIsOptional()
+    {
+        var options = ValidOptions();
+        options.FfmpegPath = "";
+
+        Assert.True(Validator.Validate(null, options).Succeeded);
     }
 
     [Fact]

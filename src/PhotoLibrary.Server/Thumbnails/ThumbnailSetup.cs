@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Options;
 using PhotoLibrary.Core.Configuration;
 using PhotoLibrary.Core.Thumbnails;
+using PhotoLibrary.Core.Video;
 
 namespace PhotoLibrary.Server.Thumbnails;
 
@@ -12,6 +13,11 @@ public static class ThumbnailSetup
         services.AddSingleton<ThumbnailPaths>();
         services.AddSingleton(sp => new ThumbnailGenerator(
             ThumbnailSettings.FromOptions(sp.GetRequiredService<IOptions<PhotoLibraryOptions>>().Value)));
+        services.AddSingleton<VideoTools>();
+        services.AddSingleton<IVideoFrameReader>(sp => new FfmpegFrameReader(
+            TimeSpan.FromSeconds(sp.GetRequiredService<IOptions<PhotoLibraryOptions>>().Value.VideoFrameTimeoutSeconds)));
+        services.AddSingleton<VideoPosterGenerator>();
+        services.AddSingleton<VideoToolsStarter>();
         services.AddScoped<ThumbnailService>();
         services.AddSingleton<ThumbnailJob>();
         services.AddSingleton<ThumbnailSignal>();

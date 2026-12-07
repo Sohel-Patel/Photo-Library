@@ -9,7 +9,8 @@ public sealed class ThumbnailJob(IServiceScopeFactory scopeFactory)
     /// Runs batches until there is nothing left to do, then returns.
     /// It stops in two cases:
     /// <list type="bullet">
-    /// <item>No waiting photo was found. (Waiting VIDEOS are not counted: they are left for Phase 5.)</item>
+    /// <item>No waiting photo or video was found. (Without FFmpeg, waiting VIDEOS are not counted: they
+    /// stay Pending until a server start that finds FFmpeg.)</item>
     /// <item>A batch made no progress: every photo in it had a problem that may pass (for example,
     /// disk full). Trying again at once would only repeat the same error, so we wait for the next timer tick.</item>
     /// </list>

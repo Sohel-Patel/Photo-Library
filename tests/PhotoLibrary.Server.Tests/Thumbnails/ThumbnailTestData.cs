@@ -2,7 +2,9 @@ using System.Net;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using PhotoLibrary.Core.Assets;
+using PhotoLibrary.Core.Tests.Video;
 using PhotoLibrary.Core.Thumbnails;
+using PhotoLibrary.Core.Video;
 using PhotoLibrary.Data.Entities;
 using PhotoLibrary.Server.Tests.Auth;
 
@@ -68,6 +70,16 @@ internal static class ThumbnailTestData
         });
 
         return id;
+    }
+
+    /// <summary>
+    /// The pretend FFmpeg of the test server. Calling this also says "FFmpeg was found", as the start-up does
+    /// when FFmpeg is installed. (Without this call the server has no FFmpeg, like a fresh test server.)
+    /// </summary>
+    public static FakeVideoFrameReader FfmpegWasFound(ApiTestServer server)
+    {
+        server.Factory.Services.GetRequiredService<VideoTools>().SetFound("pretend-ffmpeg", "ffmpeg version fake");
+        return (FakeVideoFrameReader)server.Factory.Services.GetRequiredService<IVideoFrameReader>();
     }
 
     public static Task<Asset> GetAssetAsync(ApiTestServer server, Guid id) =>

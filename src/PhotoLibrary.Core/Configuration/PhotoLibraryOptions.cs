@@ -92,4 +92,17 @@ public sealed class PhotoLibraryOptions
     /// It also does this right after every start, so a server that was off for weeks catches up at once.
     /// </summary>
     public int TrashPurgeIntervalMinutes { get; set; }
+
+    /// <summary>
+    /// Where FFmpeg is: the folder that holds it, or the ffmpeg file itself. FFmpeg makes the pictures (posters)
+    /// of videos. Empty: the server looks for it on the PATH. If this is set but wrong, FFmpeg counts as
+    /// "not found" (the PATH is not searched) and videos get no posters. FFmpeg is optional.
+    /// </summary>
+    public string FfmpegPath { get; set; } = "";
+
+    /// <summary>
+    /// The most seconds FFmpeg may take to read one picture of a video. When it needs longer, it is stopped and
+    /// the video is marked as failed (so one bad file is not tried forever).
+    /// </summary>
+    public int VideoFrameTimeoutSeconds { get; set; }
 }
