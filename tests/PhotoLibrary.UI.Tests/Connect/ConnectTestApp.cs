@@ -1,0 +1,124 @@
+using System.Net;
+using Microsoft.Extensions.Time.Testing;
+using PhotoLibrary.Contracts.Server;
+using PhotoLibrary.UI.Auth;
+using PhotoLibrary.UI.Connect;
+
+namespace PhotoLibrary.UI.Tests.Connect;
+
+/// <summary>Keeps the chosen server in memory, like the phone's Preferences do.</summary>
+internal sealed class MemoryServerStore : IServerStore
+{
+    public SavedServer? Saved { get; set; }
+
+    public Task<SavedServer?> ReadAsync(CancellationToken cancellationToken) => Task.FromResult(Saved);
+
+    public Task SaveAsync(SavedServer server, CancellationToken cancellationToken)
+    {
+        Saved = server;
+        return Task.CompletedTask;
+    }
+
+    public Task DeleteAsync(CancellationToken cancellationToken)
+    {
+        Saved = null;
+        return Task.CompletedTask;
+    }
+}
+
+/// <summary>A made-up name lookup: the names a test teaches it, nothing else. Counts the questions.</summary>
+internal sealed class FakeResolver : IHostResolver
+{
+    public Dictionary<string, IPAddress[]> Names { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public int Questions { get; private set; }
+
+    public Task<IReadOnlyList<IPAddress>> ResolveAsync(string host, CancellationToken cancellationToken)
+    {
+        Questions++;
+        return Task.FromResult<IReadOnlyList<IPAddress>>(Names.TryGetValue(host, out var found) ? found : []);
+    }
+}
+
+/// <summary>Writes down the address of every request that gets through to the "network".</summary>
+internal sealed class RecordingHandler : DelegatingHandler
+{
+    public List<Uri> Requests { get; } = [];
+
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        Requests.Add(request.RequestUri!);
+        return base.SendAsync(request, cancellationToken);
+    }
+}
+
+/// <summary>
+/// The phone app's connect parts around the pretend server: the chosen server (in memory), the handlers that put its
+/// address in front of requests, the login session, the connector, the switcher and the start decision.
+/// </summary>
+internal sealed class ConnectTestApp : IDisposable
+{
+    public const string HomeAddress = "http://192.168.1.20:5080/";
+
+    public static readonly Guid OtherServerId = Guid.Parse("22222222-2222-2222-2222-222222222222");
+
+    public ConnectTestApp()
+    {
+        Server = new FakeServer(Clock) { ServerName = "Home PC" };
+        Recorder = new RecordingHandler { InnerHandler = Server };
+        Home = new HomeNetwork(Resolver);
+        Connection = new ServerConnection(ServerStore);
+        Session = new AuthSession(NewClient(), TokenStore, new NoCrossTabLock(), Clock, () => 0);
+        Connector = new ServerConnector(Server, Home, Clock);
+        Switcher = new ServerSwitcher(Connection, Connector, Session);
+        Start = new AppStart(Connection, Connector, Session);
+    }
+
+    public FakeTimeProvider Clock { get; } = new(new DateTimeOffset(2026, 12, 7, 10, 0, 0, TimeSpan.Zero));
+
+    public FakeServer Server { get; }
+
+    public RecordingHandler Recorder { get; }
+
+    public FakeResolver Resolver { get; } = new();
+
+    public HomeNetwork Home { get; }
+
+    public MemoryServerStore ServerStore { get; } = new();
+
+    public MemoryTokenStore TokenStore { get; } = new();
+
+    public ServerConnection Connection { get; }
+
+    public AuthSession Session { get; }
+
+    public ServerConnector Connector { get; }
+
+    public ServerSwitcher Switcher { get; }
+
+    public AppStart Start { get; }
+
+    /// <summary>An HttpClient like the app's: short paths in, the chosen server's address and the home-network rule on the way.</summary>
+    public HttpClient NewClient() =>
+        new(ServerHandlers.Create(Connection, Home, Recorder), disposeHandler: false) { BaseAddress = ServerAddressHandler.PlaceholderBase };
+
+    /// <summary>The app already knows a server (the one the pretend server pretends to be).</summary>
+    public async Task SaveServerAsync(string address = HomeAddress, Guid? id = null) =>
+        await Connection.SaveAsync(new SavedServer(new Uri(address), id ?? FakeServer.DefaultServerId, "Home PC"), CancellationToken.None);
+
+    public async Task LoginAsync()
+    {
+        var result = await Session.LoginAsync(FakeServer.UserName, FakeServer.Password, "Galaxy S21 FE", CancellationToken.None);
+        Assert.True(result.Succeeded, result.ErrorMessage);
+    }
+
+    /// <summary>What <see cref="ServerConnector"/> would give for a good server with this id at this address.</summary>
+    public static ConnectResult FoundServer(string address, Guid id, string name = "Other PC") =>
+        new(ConnectProblem.None, null, new Uri(address), new ServerInfoResponse(ProductInfo.Name, "1.0.0", true, true, name, id));
+
+    public void Dispose()
+    {
+        Session.Dispose();
+        Server.Dispose();
+    }
+}

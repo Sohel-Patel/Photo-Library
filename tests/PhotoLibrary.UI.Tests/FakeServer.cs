@@ -45,6 +45,9 @@ internal sealed class FakeServer(FakeTimeProvider deviceClock) : HttpMessageHand
 
     public int TestCalls { get; private set; }
 
+    /// <summary>How many requests carried an access token (the app must not send one to a server it did not log in to).</summary>
+    public int RequestsWithToken { get; private set; }
+
     public DateTimeOffset ServerNow => deviceClock.GetUtcNow() + ServerClockAhead;
 
     /// <summary>The pretend library behind <c>timeline/buckets</c> and <c>assets</c> (empty to begin with). Both need a login.</summary>
@@ -61,6 +64,17 @@ internal sealed class FakeServer(FakeTimeProvider deviceClock) : HttpMessageHand
     public string? StorageFolder { get; set; } = @"D:\PhotoLibrary";
 
     public string? ServerName { get; set; }
+
+    /// <summary>The id that <c>server/info</c> gives (the real server makes a random one once).</summary>
+    public Guid? ServerId { get; set; } = DefaultServerId;
+
+    public static readonly Guid DefaultServerId = Guid.Parse("11111111-1111-1111-1111-111111111111");
+
+    /// <summary>
+    /// When set, <c>server/info</c> answers with this instead of the normal answer: another website's HTML page, a
+    /// server that waits, or an exception (a certificate problem). The token is the caller's cancellation.
+    /// </summary>
+    public Func<CancellationToken, Task<HttpResponseMessage>>? InfoAnswer { get; set; }
 
     public int? FixedMaxStorageGb { get; set; }
 
@@ -139,6 +153,11 @@ internal sealed class FakeServer(FakeTimeProvider deviceClock) : HttpMessageHand
             throw new HttpRequestException("The fake server is down.");
         }
 
+        if (request.Headers.Authorization is not null)
+        {
+            RequestsWithToken++;
+        }
+
         // The trash routes need the HTTP method too (DELETE assets/{id}, POST assets/{id}/restore, trash...), so they are
         // handled before the switch below, which looks at the path only.
         var path = request.RequestUri!.AbsolutePath;
@@ -156,7 +175,14 @@ internal sealed class FakeServer(FakeTimeProvider deviceClock) : HttpMessageHand
                 }
 
                 FinishRestart();
-                return Json(new ServerInfoResponse("PhotoLibrary", "1.0.0", SetupDone, StorageReady: StorageFolder is not null, ServerName));
+                if (InfoAnswer is not null)
+                {
+                    return await InfoAnswer(cancellationToken);
+                }
+
+                return Json(new ServerInfoResponse(
+                    "PhotoLibrary", "1.0.0", SetupDone, StorageReady: StorageFolder is not null, ServerName,
+                    ServerId: StorageFolder is null ? null : ServerId)); // like the real server: no id in setup mode
 
             case "/api/v1/setup/state":
                 return SetupDone ? Conflict("Setup is already done.") : Json(new SetupStateResponse(

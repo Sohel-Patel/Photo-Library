@@ -12,5 +12,10 @@ namespace PhotoLibrary.Contracts.Server;
 /// true after it chose the folder, because the server then restarts.
 /// </param>
 /// <param name="ServerName">The name the owner gave this server in the setup wizard. Null before setup is done.</param>
+/// <param name="ServerId">
+/// A random id, made once when the server first starts with a storage folder and kept in its database (so it moves with
+/// the library). The phone app saves it: with it, it knows that an address still belongs to the same server (a new address
+/// keeps the login), and that it does NOT (then no token is sent there). Null in setup mode (no storage folder yet).
+/// </param>
 public sealed record ServerInfoResponse(
-    string Name, string Version, bool SetupDone, bool StorageReady = true, string? ServerName = null);
+    string Name, string Version, bool SetupDone, bool StorageReady = true, string? ServerName = null, Guid? ServerId = null);

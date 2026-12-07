@@ -146,7 +146,7 @@ public class Asset
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| GET | `/api/v1/server/info` | No login. Name, version, `SetupDone`, `StorageReady` (false in setup mode), `ServerName` (null before setup). Online check (free space: Phase 3) |
+| GET | `/api/v1/server/info` | No login. Name, version, `SetupDone`, `StorageReady` (false in setup mode), `ServerName` (null before setup), `ServerId` (random id made once at the first start with a storage folder, kept in the database; null in setup mode; the phone app saves it to know "same server, new address" from "another server"). Online check (free space: Phase 3) |
 | GET | `/api/v1/setup/state` | No login, before setup only (409 after). Storage folder + its free space and messages (null in setup mode), a limit fixed in the config file, minimum password length, suggested server name |
 | GET | `/api/v1/setup/drives` | Setup mode only. Drives with free space and a suggested folder (409 once the folder is chosen) |
 | POST | `/api/v1/setup/check-folder` | Setup mode only. Checks a folder (errors, warnings, existing library), writes nothing |
@@ -190,6 +190,12 @@ public class Asset
   setup mode says which address to open.
   The startup log says which address to open on the phone. The Windows Firewall must allow the port on Private
   networks only (see docs/tasks/2.2f-phone-access.md).
+- Android app (task 3.2): plain `http` only to the home network (10.x, 172.16-31.x, 192.168.x, link-local, this phone
+  itself, private IPv6; NOT 100.64.0.0/10, which providers use for CGNAT). Android only knows "plain http: yes or no" for the
+  whole app, so the app allows it and enforces the rule itself, in front of every request (`HomeNetworkOnlyHandler`);
+  `https` works to any address. The app never sends a token to an address whose `ServerId` is not the one the person
+  logged in to. Tokens are kept in the phone's secure storage (Android Keystore), the address and `ServerId` in
+  Preferences; Android's cloud backup is off.
 - Signing key generated on first run, never in the repository. No telemetry.
 - Web app: both tokens are kept in the browser's localStorage (shared by all tabs, survives a reload). The app
   refreshes them when 20 % of the access token's life is left (timed with the server's `Date` header), inside a

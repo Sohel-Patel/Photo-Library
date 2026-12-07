@@ -180,6 +180,24 @@ public sealed class AuthSessionTests : IDisposable
     }
 
     [Fact]
+    public async Task TokenThatEndedWhileTheServerWasOff_IsRefreshedWhenItIsBack()
+    {
+        // The phone is away from home: the server is off for hours. The person must still be logged in when it is back.
+        await _app.LoginAsync();
+        _app.Server.IsDown = true;
+        _app.Clock.Advance(TimeSpan.FromHours(3)); // the access token ended long ago, the refresh timer failed meanwhile
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => _app.Api.GetAsync("api/v1/test"));
+        Assert.NotNull(_app.Store.Tokens); // a server that is off never logs anybody out
+
+        _app.Server.IsDown = false;
+        var response = await _app.Api.GetAsync("api/v1/test");
+
+        Assert.Equal(System.Net.HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("refresh-2", _app.Store.Tokens?.RefreshToken); // a new pair was fetched with the old refresh token
+    }
+
+    [Fact]
     public async Task TokensNewerInStore_AreUsed_InsteadOfRefreshingAgain()
     {
         await _app.LoginAsync();

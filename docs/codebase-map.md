@@ -1,5 +1,5 @@
 # Codebase Map
-_Last updated: 2026-12-07 (Phase 3: task 3.1 done, the Android app project and its phone check `--check 3.1`)_
+_Last updated: 2026-12-07 (Phase 3: task 3.1 done; task 3.2a done: server id + the connect rules in `UI/Connect`)_
 
 ## Stack
 - .NET 10 (SDK pinned in `global.json`), C#, nullable on, warnings are errors (`Directory.Build.props`)
@@ -44,6 +44,7 @@ _Last updated: 2026-12-07 (Phase 3: task 3.1 done, the Android app project and i
   - `Server/Setup/ServerRestart.cs` — flag read by `Program.cs` to restart in normal mode
 - Admin, server name, storage limit (normal mode): `Server/Api/SetupEndpoints.cs` (`POST /setup`, `GET /setup/state`) → `Server/Auth/SetupService.cs` (checks name + limit, saves all in one transaction)
 - Server name + wizard storage limit live in the `ServerSetting` table: `Server/Settings/ServerSettingsService.cs` (keys in `ServerSettingKeys`; a `MaxStorageGb` in config wins over the wizard's)
+- `ServerId` (task 3.2a): a random Guid in the same table, made ONCE by `ServerIdHostedService` (in `Settings/SettingsSetup.cs`, runs right after the database is ready, so before any request), read by `GET /server/info` (`ServerInfoResponse.ServerId`; null in setup mode). It moves with the library folder. The app name lives in `Contracts/Server/ProductInfo.cs` (`AppVersion.ProductName` points to it); the apps compare it with `server/info`'s `Name`
 - Last page: `GET /api/v1/admin/phone-addresses` → `Server/Networking/PhoneAddressService.cs`
 - DTOs: `Contracts/Setup/` (storage step), `Contracts/Auth/SetupRequest.cs`, `Contracts/Admin/PhoneAddressesResponse.cs`
 - Web, rules in plain C# (testable): `UI/Setup/SetupWizard.cs` (5 steps, validation, restart wait, login at the end) ← `SetupClient.cs` (API calls, results as `ApiOutcome`); `UI/Auth/ServerInfoState.cs` (last server/info, shared with `StartGate`)
@@ -134,6 +135,16 @@ _Last updated: 2026-12-07 (Phase 3: task 3.1 done, the Android app project and i
 - Swipe on videos (task 2.7a): `viewer.js` swipes on the picture of a `<video>`, but not when the finger goes down in the bottom `VIDEO_CONTROLS_PX` (64 px) of the video (its control bar) and not in fullscreen. Check 2.5 has the steps (`ViewerCheck.VideoSwipesAsync`). Chrome on a phone does not play/pause on a tap on the picture (a mouse click does): not caused by us. Plan and later steps: `docs/tasks/2.7-video-improvements.md`
 - `viewer.js` sets `history.scrollRestoration = 'manual'` while the viewer is open: otherwise, after Back, the browser can put the page back to its saved scroll position AFTER the grid scrolled to the last photo shown
 - Details and decisions: `docs/tasks/2.5-photo-viewer.md`
+
+### Connect to a server (task 3.2a done: the rules; screens come in 3.2b)
+- All in `UI/Connect/`, plain C#, no MAUI (tested in `tests/PhotoLibrary.UI.Tests/Connect/`; helpers `ConnectTestApp.cs`: `MemoryServerStore`, `FakeResolver`, `RecordingHandler`). Plan and decisions: `docs/tasks/3.2-connect-and-login.md`
+- `ServerAddress.cs` — typed text → clean `Uri` (`http://` and port `DefaultPort` 5080 added; the same number as the server's `appsettings.json`, a test checks it) or the "not a server address" message
+- `HomeNetwork.cs` — "plain http only on the home network" (`IsHomeAddress`, `CheckAsync`; names are looked up through `IHostResolver`, whose real DNS version belongs in the Mobile project because `Dns` is not allowed in browser code). 100.64.0.0/10 is NOT home (CGNAT)
+- `ServerHandlers.cs` — `ServerAddressHandler` (puts the chosen server's address in front of short paths; client `BaseAddress` = `PlaceholderBase`; refuses any other host, because the token is added to everything), `HomeNetworkOnlyHandler` (stops plain http to the internet before sending), `ServerHandlers.Create(...)` builds the chain. The handler that really sends must have `AllowAutoRedirect = false`
+- `ServerConnection.cs` — the chosen server (`SavedServer`: address, `ServerId`, name) + `IServerStore` (phone: Preferences)
+- `ServerConnector.cs` — `server/info` with a 5 s limit (`TimeProvider`, so tests do not wait) → `ConnectResult` (`ConnectProblem` + the message in `ConnectTexts`); sends no token; answer over 64 KB = "not a PhotoLibrary server"
+- `ServerSwitcher.cs` — same `ServerId` at a new address keeps the login; another server asks first (`NeedsLogoutFirst`), then `SwitchAsync` tells the old server only if it still answers with its own id, else deletes the tokens on the phone only (`AuthSession.ForgetLocallyAsync`)
+- `AppStart.cs` — first screen: no server → Connect, server without login → Login, logged in → asks the server who it is (no token): same id → Home; no answer → Home still logged in (`ServerReachable` false); anything else → Connect with a notice
 
 ### Mobile app (Phase 3, task 3.1 done)
 - Plan and decisions: `docs/tasks/3.0-phase-3-overview.md`, `docs/tasks/3.1-app-project.md`

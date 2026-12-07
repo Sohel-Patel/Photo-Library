@@ -14,6 +14,9 @@ public static class ServerSettingKeys
 
     /// <summary>The storage limit chosen in the setup wizard (a whole number of GB). Not saved when there is no limit.</summary>
     public const string MaxStorageGb = "MaxStorageGb";
+
+    /// <summary>The server's random id (a Guid), made once at the first start. See <c>ServerInfoResponse.ServerId</c>.</summary>
+    public const string ServerId = "ServerId";
 }
 
 /// <summary>
@@ -39,6 +42,26 @@ public sealed class ServerSettingsService(PhotoLibraryDbContext db, IOptions<Pho
 
         var text = await GetAsync(ServerSettingKeys.MaxStorageGb, cancellationToken);
         return int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var gb) && gb > 0 ? gb : null;
+    }
+
+    /// <summary>The server's id, or null if it was not made yet (only before <see cref="EnsureServerIdAsync"/> ran at start).</summary>
+    public async Task<Guid?> GetServerIdAsync(CancellationToken cancellationToken) =>
+        Guid.TryParse(await GetAsync(ServerSettingKeys.ServerId, cancellationToken), out var id) ? id : null;
+
+    /// <summary>
+    /// Makes the server's id if there is none yet, and returns it. Called once at start-up (see
+    /// <see cref="ServerIdHostedService"/>), never from a request: two requests at the same moment must not make two ids.
+    /// </summary>
+    public async Task<Guid> EnsureServerIdAsync(CancellationToken cancellationToken)
+    {
+        if (await GetServerIdAsync(cancellationToken) is { } existing)
+        {
+            return existing;
+        }
+
+        var id = Guid.NewGuid();
+        await SetAsync(ServerSettingKeys.ServerId, id.ToString("D"), cancellationToken);
+        return id;
     }
 
     public Task SetServerNameAsync(string name, CancellationToken cancellationToken) =>

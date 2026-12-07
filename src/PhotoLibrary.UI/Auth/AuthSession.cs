@@ -189,6 +189,16 @@ public sealed class AuthSession(
         LoginStateChanged?.Invoke();
     }
 
+    /// <summary>
+    /// Deletes the tokens on this device only, without telling the server. For when the person leaves a server that cannot
+    /// be told (it is off, or another server answers at its address, and it must not get the old server's token).
+    /// </summary>
+    public async Task ForgetLocallyAsync(CancellationToken cancellationToken)
+    {
+        await ForgetTokensAsync(cancellationToken);
+        LoginStateChanged?.Invoke();
+    }
+
     private async Task<StoredTokens> SaveAsync(HttpResponseMessage response, CancellationToken cancellationToken)
     {
         var answer = await response.Content.ReadFromJsonAsync<TokenResponse>(cancellationToken)
