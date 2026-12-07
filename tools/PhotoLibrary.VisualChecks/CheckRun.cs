@@ -67,8 +67,18 @@ public sealed class CheckRun(IBrowser browser, Uri server, string outputFolder, 
     /// </summary>
     public async Task<IPage> NewTabAsync(IPage page) => Watch(await page.Context.NewPageAsync());
 
+    /// <summary>The browser type of the check's Chrome. A check that connects to another browser (the phone's WebView) uses it.</summary>
+    public IBrowserType BrowserType => browser.BrowserType;
+
+    /// <summary>Saves bytes (for example a phone screenshot) in the output folder and prints the name.</summary>
+    public async Task SaveFileAsync(string fileName, byte[] bytes, CancellationToken cancellationToken)
+    {
+        await File.WriteAllBytesAsync(Path.Combine(outputFolder, fileName), bytes, cancellationToken);
+        Note($"screenshot: {fileName}");
+    }
+
     /// <summary>Starts watching a page for console errors and error answers (judged in <see cref="CheckBrowserErrors"/>).</summary>
-    private IPage Watch(IPage page)
+    public IPage Watch(IPage page)
     {
         page.Console += (_, message) =>
         {

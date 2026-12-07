@@ -16,5 +16,6 @@ public static class CheckList
         new TrashCheck(),
         new VideoPosterCheck(),
         new NetworkAccessCheck(),
+        new PhoneAppCheck(),
     ];
 }

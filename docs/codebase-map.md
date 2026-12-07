@@ -1,5 +1,5 @@
 # Codebase Map
-_Last updated: 2026-12-07 (Phase 3 started: task 3.1a, the Android app project, runs on the phone)_
+_Last updated: 2026-12-07 (Phase 3: task 3.1 done, the Android app project and its phone check `--check 3.1`)_
 
 ## Stack
 - .NET 10 (SDK pinned in `global.json`), C#, nullable on, warnings are errors (`Directory.Build.props`)
@@ -18,7 +18,7 @@ _Last updated: 2026-12-07 (Phase 3 started: task 3.1a, the Android app project, 
 - `src/PhotoLibrary.Mobile` — the Android app (.NET MAUI Blazor Hybrid, Android only); see "Mobile app (Phase 3)"
 - `tests/` — Core.Tests, Server.Tests (WebApplicationFactory), UI.Tests, VisualChecks.Tests, Mobile.Tests
 - `tools/PhotoLibrary.UploadTool` — CLI that uploads a folder over tus (used for the Phase 1 gate)
-- `tools/PhotoLibrary.VisualChecks` — Playwright screenshot checks, one class per task in `Checks/`; `TempServer.cs` starts (and can restart) a real server on an empty temp folder with its own config file, for wizard checks; `PublishedServer.cs` publishes a Release build and runs it on a temp copy of `.devdata` (`StorageCopy.cs`) on a free port, for check 2.4; `CopyServer.cs` runs the built Debug server on such a copy, for checks 2.6 (deleting) and 2.7 (`StopKeepingCopyAsync` stops it but keeps the copy, so a second server can start on it). `StorageCopy` makes `2.4-<id>` / `2.6-<id>` / `2.7-<id>` folders in the check folder `PhotoLibrary.VisualChecks` (see "Where the temp copies go" in docs/codebase-map.md) and copies the database with the SQLite backup API. Helpers for check 2.7: `CopyDatabase.cs` (SQL on a copy), `TusUpload.cs` (uploads a made-up file over tus), `FfmpegTools.cs` (ffmpeg/ffprobe on the PATH: makes test clips, reads a video's upright size)
+- `tools/PhotoLibrary.VisualChecks` — Playwright screenshot checks, one class per task in `Checks/`; `TempServer.cs` starts (and can restart) a real server on an empty temp folder with its own config file, for wizard checks; `PublishedServer.cs` publishes a Release build and runs it on a temp copy of `.devdata` (`StorageCopy.cs`) on a free port, for check 2.4; `CopyServer.cs` runs the built Debug server on such a copy, for checks 2.6 (deleting) and 2.7 (`StopKeepingCopyAsync` stops it but keeps the copy, so a second server can start on it). `Phone/` has the helpers of the phone check 3.1 (see "Mobile app (Phase 3)"). `StorageCopy` makes `2.4-<id>` / `2.6-<id>` / `2.7-<id>` folders in the check folder `PhotoLibrary.VisualChecks` (see "Where the temp copies go" in docs/codebase-map.md) and copies the database with the SQLite backup API. Helpers for check 2.7: `CopyDatabase.cs` (SQL on a copy), `TusUpload.cs` (uploads a made-up file over tus), `FfmpegTools.cs` (ffmpeg/ffprobe on the PATH: makes test clips, reads a video's upright size)
 - `docs/plan.md` — full plan; `docs/tasks/` — detailed notes for bigger tasks (2.2f, 2.3, 2.4, 2.5, 2.6, 2.7; Phase 3 overview `3.0-phase-3-overview.md`)
 
 ## Entry points
@@ -135,14 +135,15 @@ _Last updated: 2026-12-07 (Phase 3 started: task 3.1a, the Android app project, 
 - `viewer.js` sets `history.scrollRestoration = 'manual'` while the viewer is open: otherwise, after Back, the browser can put the page back to its saved scroll position AFTER the grid scrolled to the last photo shown
 - Details and decisions: `docs/tasks/2.5-photo-viewer.md`
 
-### Mobile app (Phase 3, task 3.1a done)
+### Mobile app (Phase 3, task 3.1 done)
 - Plan and decisions: `docs/tasks/3.0-phase-3-overview.md`, `docs/tasks/3.1-app-project.md`
 - `src/PhotoLibrary.Mobile/PhotoLibrary.Mobile.csproj` — ONE target `net10.0-android` (replaces the `net10.0` of `Directory.Build.props`); `ApplicationId` `com.suhel.photos` (NEVER change), lowest Android 29, version 0.1 / 1; references `PhotoLibrary.UI`. The MAUI packages are versioned `$(MauiVersion)` in `Directory.Packages.props` (they follow the installed workload)
 - Start-up: `MauiProgram.cs` (`AddMauiBlazorWebView`; `AddBlazorWebViewDeveloperTools` only inside `#if DEBUG`, so Chrome / the phone check can inspect the page), `App.xaml(.cs)`, `MainPage.xaml(.cs)` (the one `BlazorWebView`, root component `Components/Routes.razor`)
 - Pages: `Components/Pages/Home.razor` (placeholder: title, version, button that opens the shared `ConfirmDialog` of `PhotoLibrary.UI`; replaced in 3.2), `NotFound.razor`; `Components/Layout/MainLayout.razor`; web assets `wwwroot/index.html` (has `viewport-fit=cover` and the `status-bar-safe-area` element: the page starts below the status bar) and `wwwroot/app.css` (placeholder styles; the shared grid / viewer / trash / dialog styles are still in `Web/wwwroot/css/app.css` and move to `PhotoLibrary.UI` in 3.3)
 - Android: `Platforms/Android/AndroidManifest.xml` (`INTERNET`, `ACCESS_NETWORK_STATE`, `allowBackup="false"`), `MainActivity.cs` (fixed name `com.suhel.photos.MainActivity`, so `adb shell am start -n com.suhel.photos/.MainActivity` works), `MainApplication.cs`
 - Tests: `tests/PhotoLibrary.Mobile.Tests/AppSettingsTests.cs` reads the project files as text (no MAUI, no phone): package id, lowest Android version, Android-only, cloud backup off, fixed start name, debugging only in Debug builds, shared UI referenced. Helper `MobileProjectFiles.cs`
-- Run on the phone: see "Commands" in CLAUDE.md. Next: 3.1b, the phone check `--check 3.1` (`tools/PhotoLibrary.VisualChecks/Phone/`)
+- Run on the phone: see "Commands" in CLAUDE.md
+- Phone check `3.1` (`Checks/PhoneAppCheck.cs`, no login; needs the phone connected and unlocked, `ANDROID_HOME`): helpers in `tools/PhotoLibrary.VisualChecks/Phone/`: `Adb.cs` (finds adb in `%ANDROID_HOME%platform-tools`, picks the ONE phone and says what is wrong if none / two / unauthorized / offline, runs adb with an argument list, screenshots with `exec-out screencap`), `PhoneApp.cs` (install with `dotnet build -t:Install`, start with `am start -n com.suhel.photos/.MainActivity`, stop, process id, `PackageInfo` from `dumpsys package`), `PhoneWebView.cs` (forwards `webview_devtools_remote_<pid>` to a free port, `ConnectOverCDPAsync` with Playwright (it works for the WebView; no plain-CDP fallback was needed), finds the page `https://0.0.0.1/`, real taps: element position x pixel ratio + WebView place, removes the forward at the end), `PhoneScreen.cs` (reads the status bar height, lock state and WebView place from adb text; `TapPoint`). `CheckRun` got `BrowserType`, `Watch(page)` and `SaveFileAsync` for it. Tests: `tests/PhotoLibrary.VisualChecks.Tests/PhoneTests.cs` (made-up adb answers, no phone)
 
 ### Web app (UI)
 - `Server/WebApp/WebAppSetup.cs` — serves the WASM files; fallback to index.html for non-API paths

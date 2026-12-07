@@ -1,0 +1,163 @@
+using System.Globalization;
+using System.Net;
+using System.Net.Sockets;
+using Microsoft.Playwright;
+
+namespace PhotoLibrary.VisualChecks.Phone;
+
+/// <summary>
+/// The page inside the app's WebView, seen from this computer. The app (a Debug build) opens a debug socket named
+/// "webview_devtools_remote_&lt;process id&gt;". adb forwards it to a port here, and Playwright connects to that port
+/// like it does to Chrome. Taps are real finger taps (adb "input tap"), so the check also proves that the page reacts to a finger.
+/// </summary>
+public sealed class PhoneWebView : IAsyncDisposable
+{
+    /// <summary>The page of the app inside the WebView has this address (the MAUI Blazor "app" host).</summary>
+    public const string PageAddress = "https://0.0.0.1/";
+
+    private readonly Adb _adb;
+    private readonly int _port;
+    private readonly IBrowser _browser;
+    private bool _forwardRemoved;
+
+    private PhoneWebView(Adb adb, int port, IBrowser browser, IPage page)
+    {
+        _adb = adb;
+        _port = port;
+        _browser = browser;
+        Page = page;
+    }
+
+    /// <summary>The page of the app.</summary>
+    public IPage Page { get; }
+
+    /// <summary>The name of the WebView debug socket of the app process <paramref name="processId"/>.</summary>
+    public static string DebugSocketName(int processId) =>
+        string.Create(CultureInfo.InvariantCulture, $"webview_devtools_remote_{processId}");
+
+    /// <summary>
+    /// Forwards the debug socket, connects Playwright, and waits until the app's page is there.
+    /// Throws a <see cref="VisualCheckException"/> when it cannot be done in <paramref name="timeout"/>.
+    /// </summary>
+    public static async Task<PhoneWebView> ConnectAsync(
+        Adb adb, IBrowserType browserType, int processId, TimeSpan timeout, Action<IPage> watch, CancellationToken cancellationToken)
+    {
+        var port = FreePort();
+        await adb.RunAsync(["forward", $"tcp:{port}", $"localabstract:{DebugSocketName(processId)}"], cancellationToken);
+
+        IBrowser? browser = null;
+        try
+        {
+            var stopAt = DateTime.UtcNow + timeout;
+            string lastProblem = "";
+            while (DateTime.UtcNow < stopAt)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                try
+                {
+                    browser ??= await browserType.ConnectOverCDPAsync($"http://127.0.0.1:{port}", new BrowserTypeConnectOverCDPOptions { Timeout = 10_000 });
+                    var page = browser.Contexts.SelectMany(context => context.Pages)
+                        .FirstOrDefault(candidate => candidate.Url.StartsWith(PageAddress, StringComparison.Ordinal));
+                    if (page is not null)
+                    {
+                        watch(page);
+                        return new PhoneWebView(adb, port, browser, page);
+                    }
+
+                    lastProblem = "connected, but the app's page is not open yet";
+                }
+                catch (PlaywrightException ex)
+                {
+                    lastProblem = ex.Message.Split('\n')[0];
+                }
+
+                await Task.Delay(500, cancellationToken);
+            }
+
+            throw new VisualCheckException($"The app's page did not open in {timeout.TotalSeconds:0} seconds ({lastProblem}).");
+        }
+        catch
+        {
+            if (browser is not null)
+            {
+                await browser.CloseAsync();
+            }
+
+            await adb.RunAsync(["forward", "--remove", $"tcp:{port}"], CancellationToken.None);
+            throw;
+        }
+    }
+
+    /// <summary>Where an element is: its box in CSS pixels, the pixel ratio, and where the WebView is on the phone screen.</summary>
+    public async Task<PageElementPlace> LocateAsync(string selector, CancellationToken cancellationToken)
+    {
+        var box = await Page.EvaluateAsync<double[]?>(
+            """
+            (selector) => {
+                const element = document.querySelector(selector);
+                if (!element) { return null; }
+                element.scrollIntoView({ block: 'center' });
+                const r = element.getBoundingClientRect();
+                return [r.left, r.top, r.width, r.height, window.devicePixelRatio];
+            }
+            """,
+            selector) ?? throw new VisualCheckException($"'{selector}' is not on the page.");
+
+        var webView = PhoneScreen.WebViewPlace(await _adb.RunAsync(["exec-out", "uiautomator", "dump", "/dev/tty"], cancellationToken))
+            ?? throw new VisualCheckException("The app's WebView is not on the screen (is the screen on and the app in front?).");
+        return new PageElementPlace(box[0], box[1], box[2], box[3], box[4], webView);
+    }
+
+    /// <summary>
+    /// A real tap with a finger: finds the element, turns its middle into a screen pixel
+    /// (<see cref="PhoneScreen.TapPoint"/>) and sends "adb shell input tap".
+    /// </summary>
+    public async Task TapAsync(string selector, CancellationToken cancellationToken)
+    {
+        var place = await LocateAsync(selector, cancellationToken);
+        var (x, y) = PhoneScreen.TapPoint(place.Left + (place.Width / 2), place.Top + (place.Height / 2), place.PixelRatio, place.WebView);
+
+        await _adb.RunAsync(["shell", "input", "tap", x.ToString(CultureInfo.InvariantCulture), y.ToString(CultureInfo.InvariantCulture)], cancellationToken);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_forwardRemoved)
+        {
+            return;
+        }
+
+        _forwardRemoved = true;
+        try
+        {
+            await _browser.CloseAsync();
+        }
+        catch (PlaywrightException)
+        {
+            // The app is already gone: nothing left to close.
+        }
+
+        await _adb.RunAsync(["forward", "--remove", $"tcp:{_port}"], CancellationToken.None);
+    }
+
+    private static int FreePort()
+    {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        try
+        {
+            return ((IPEndPoint)listener.LocalEndpoint).Port;
+        }
+        finally
+        {
+            listener.Stop();
+        }
+    }
+}
+
+/// <summary>An element of the page: CSS pixels, the pixel ratio, and where the WebView is on the screen.</summary>
+public sealed record PageElementPlace(double Left, double Top, double Width, double Height, double PixelRatio, ScreenRect WebView)
+{
+    /// <summary>The top edge of the element on the phone screen, in real pixels.</summary>
+    public int ScreenTop => (int)Math.Round((Top * PixelRatio) + WebView.Top);
+}
