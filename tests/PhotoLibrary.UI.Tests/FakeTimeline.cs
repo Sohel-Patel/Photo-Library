@@ -11,7 +11,9 @@ namespace PhotoLibrary.UI.Tests;
 /// <param name="Month">For example "2026-12".</param>
 /// <param name="Count">How many photos and videos the month really has.</param>
 /// <param name="ReportedCount">What the list of months says (default: the real number). Different: photos were added or deleted meanwhile.</param>
-internal sealed record FakeMonth(string Month, int Count, int Videos = 0, int Pending = 0, int? ReportedCount = null);
+// The first <Videos> items are videos; of those, the first <VideosWithPoster> have a poster (thumbnails Ready),
+// and a video that is Failed has none. The next <Pending> items are photos without thumbnails.
+internal sealed record FakeMonth(string Month, int Count, int Videos = 0, int Pending = 0, int? ReportedCount = null, int VideosWithPoster = 0);
 
 /// <summary>
 /// The timeline part of <see cref="FakeServer"/>: a pretend library with months and pages, like the real
@@ -360,7 +362,7 @@ internal sealed class FakeTimeline
     {
         var id = IdOf(fake.Month, index);
         var isVideo = index < fake.Videos;
-        var isReady = !isVideo && index >= fake.Videos + fake.Pending;
+        var isReady = isVideo ? index < fake.VideosWithPoster : index >= fake.Videos + fake.Pending;
         var time = new DateTime(int.Parse(fake.Month[..4]), int.Parse(fake.Month[5..]), 1, 12, 0, 0).AddMinutes(fake.Count - index);
 
         return new AssetSummary(

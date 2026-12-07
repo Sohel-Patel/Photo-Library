@@ -40,7 +40,10 @@
                     <p class="viewer-message viewer-fail">This picture could not be loaded. You can still download it.</p>
                     break;
                 case ViewerKind.Video:
-                    <video class="viewer-video" data-testid="viewer-video" controls playsinline preload="metadata" src="@State.VideoUrl"></video>
+                    @* The poster (the 1,920 px preview) shows before Play. The small poster is the video's CSS background, so
+                       something is on the screen at once. Both are missing for a video without a poster: it stays black. *@
+                    <video class="viewer-video" data-testid="viewer-video" controls playsinline preload="metadata" src="@State.VideoUrl"
+                           poster="@State.PosterUrl" style="@BackgroundStyle(State.PosterPlaceholderUrl)"></video>
                     <p class="viewer-message viewer-fail">This video cannot be played in the browser. Use Download.</p>
                     break;
                 default:
@@ -146,6 +149,9 @@
     });
 
     private Task CloseAsync() => OnClose.InvokeAsync();
+
+    // null leaves the style attribute out
+    private static string? BackgroundStyle(string? url) => url is null ? null : $"background-image:url('{url}')";
 
     // The button and the Delete key. Nothing happens while a delete or a page load is running.
     private void AskDelete()

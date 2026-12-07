@@ -1,5 +1,5 @@
 # Codebase Map
-_Last updated: 2026-12-07 (after task 2.7b, the FFmpeg poster job; 2.7c to 2.7d not built yet)_
+_Last updated: 2026-12-07 (after task 2.7c, posters in the grid, Trash page and viewer; 2.7d not built yet)_
 
 ## Stack
 - .NET 10 (SDK pinned in `global.json`), C#, nullable on, warnings are errors (`Directory.Build.props`)
@@ -96,11 +96,12 @@ _Last updated: 2026-12-07 (after task 2.7b, the FFmpeg poster job; 2.7c to 2.7d 
 - `Server/Thumbnails/ThumbnailHostedService.cs` → `ThumbnailJob.cs` → `ThumbnailService.cs` → `Core/Thumbnails/ThumbnailGenerator.cs`
 - `ThumbnailSignal.cs` — wakes the job after an upload; `Core/Thumbnails/ThumbnailPaths.cs` (also `GetFramePath`: `thumbs/tmp/<id>-frame.png`), `ImageEngine.cs` (Magick.NET setup)
 
-### Video posters (task 2.7b, done; grid / viewer screens are 2.7c)
+### Video posters (tasks 2.7b and 2.7c, done; check 2.7 is 2.7d)
 - FFmpeg is optional. `Core/Video/FfmpegLocator.cs` finds it (setting `FfmpegPath` = folder or file; empty = PATH; a set-but-wrong setting = "not found", the PATH is NOT tried). `Server/Thumbnails/VideoToolsStarter.cs` (called in `ThumbnailHostedService.StartAsync`) runs `ffmpeg -version` once and writes ONE log line ("FFmpeg found: ..." or "FFmpeg not found: ... Video posters are skipped.", with the path when the setting is wrong); the answer is kept in the singleton `Core/Video/VideoTools.cs`
 - `Core/Video/IVideoFrameReader.cs` (real: `FfmpegFrameReader.cs` over `ProcessRunner.cs`: ArgumentList, no shell, `file:` prefix, whole process tree killed on time limit / cancel) → `Core/Thumbnails/VideoPosterGenerator.cs`: frame at 1 s, else at 0 s, then the normal `ThumbnailGenerator` makes the WebP files; the temp frame is always deleted
 - `ThumbnailService` takes videos only while `VideoTools.FfmpegFound`; `ThumbnailException` (broken video, `VideoFrameTimeoutSeconds` passed) → Failed; anything else (FFmpeg cannot start) → stays Pending. A video gets its upright Width/Height from the frame. `DurationSeconds` is still empty
 - Tests: `Core.Tests/Video/` (`FakeVideoFrameReader`, shared with Server.Tests by a linked file; `RealFfmpegTests` use `[FfmpegFact]` = skipped without FFmpeg); `Server.Tests/Thumbnails/VideoPosterTests.cs`. `TestServerFactory` gives every test server "FFmpeg not found" (a wrong `FfmpegPath`) and the fake reader; a test calls `ThumbnailTestData.FfmpegWasFound(server)` to switch FFmpeg "on"
+- Screens (2.7c): `AssetCells.KindOf` (in `UI/Timeline/MonthState.cs`) gives `VideoWithPoster` to a Ready video with a small link, `Video` (grey) to the rest. `MonthSection.razor` / `TrashGrid.razor` draw the picture + `.play-badge` (testids `cell-video-poster`, `trash-cell-video-poster`). `ViewerState.PosterUrl` / `PosterPlaceholderUrl` feed `<video poster>` and its CSS background in `PhotoViewer.razor`; `PreloadUrls` includes neighbour videos with a poster
 - Details and decisions: `docs/tasks/2.7-video-improvements.md`
 
 ### Startup check

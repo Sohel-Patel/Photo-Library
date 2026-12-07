@@ -319,16 +319,26 @@ public sealed class TimelineCheck : IVisualCheck
             return;
         }
 
-        var expectedVideos = pick.Value.Take(200).Count(a => a.Type == "Video");
+        // A video with a poster is a picture with a play badge (cell-video-poster); one without is a grey cell with a play icon.
+        var videos = pick.Value.Take(200).Where(a => a.Type == "Video").ToList();
+        var expectedWithPoster = videos.Count(a => a.Urls.Small is not null);
+        var expectedGrey = videos.Count - expectedWithPoster;
         var section = page.Locator($"[data-month='{pick.Key}']");
         await section.ScrollIntoViewIfNeededAsync();
-        var videoCells = section.GetByTestId("cell-video");
-        var found = await WaitUntilCountAsync(videoCells, expectedVideos, timeoutSeconds: 30);
-        run.Check(found, $"[{size}] {LabelOf(pick.Key)}: {expectedVideos} video cell(s) are shown (shows {await videoCells.CountAsync()})");
+        var posterCells = section.GetByTestId("cell-video-poster");
+        var greyCells = section.GetByTestId("cell-video");
+        var found = await WaitUntilCountAsync(posterCells, expectedWithPoster, timeoutSeconds: 30)
+            && await WaitUntilCountAsync(greyCells, expectedGrey, timeoutSeconds: 30);
+        run.Check(found, $"[{size}] {LabelOf(pick.Key)}: {expectedWithPoster} video(s) with a poster and {expectedGrey} grey video cell(s) are shown (shows {await posterCells.CountAsync()} and {await greyCells.CountAsync()})");
 
-        var pictures = await videoCells.Locator("img").CountAsync();
-        var icons = await videoCells.Locator("svg.play-icon").CountAsync();
-        run.Check(pictures == 0 && icons == await videoCells.CountAsync(), $"[{size}] a video cell has a play icon and no picture ({icons} icons, {pictures} pictures)");
+        var posterPictures = await posterCells.Locator("img").CountAsync();
+        var badges = await posterCells.Locator("svg.play-badge").CountAsync();
+        var posterCount = await posterCells.CountAsync();
+        run.Check(posterPictures == posterCount && badges == posterCount, $"[{size}] a poster cell has a picture and a play badge ({posterPictures} pictures, {badges} badges, {posterCount} cells)");
+
+        var greyPictures = await greyCells.Locator("img").CountAsync();
+        var icons = await greyCells.Locator("svg.play-icon").CountAsync();
+        run.Check(greyPictures == 0 && icons == await greyCells.CountAsync(), $"[{size}] a grey video cell has a play icon and no picture ({icons} icons, {greyPictures} pictures)");
         await run.ScreenshotAsync(page, $"3-video-{size}.png");
     }
 

@@ -236,6 +236,22 @@ public sealed class ViewerCheck : IVisualCheck
             return;
         }
 
+        // A video with a poster shows it before Play: the preview is the video's poster, the small picture its background.
+        if (video.Asset.Urls.Preview is { } previewLink)
+        {
+            var poster = await c.Page.EvaluateAsync<string>($"() => {videoElement}.getAttribute('poster') ?? ''");
+            var background = await c.Page.EvaluateAsync<string>($"() => getComputedStyle({videoElement}).backgroundImage");
+            c.Check(PathOf(poster) == PathOf(previewLink), "the video's poster is its preview link");
+            c.Check(video.Asset.Urls.Small is { } small && background.Contains(PathOf(small), StringComparison.Ordinal), "the video's background is its small poster");
+            var posterLoaded = await c.Page.EvaluateAsync<bool>(
+                $"async () => {{ const r = await fetch({videoElement}.getAttribute('poster')); return r.ok && r.headers.get('content-type') === 'image/webp'; }}");
+            c.Check(posterLoaded, "the poster link answers 200 with a WebP picture");
+        }
+        else
+        {
+            c.Check(await c.Page.EvaluateAsync<bool>($"() => !{videoElement}.hasAttribute('poster')"), "a video without a poster has no poster attribute");
+        }
+
         var duration = await c.Page.EvaluateAsync<double>($"() => {videoElement}.duration");
         if (video.Asset.DurationSeconds is { } expected)
         {

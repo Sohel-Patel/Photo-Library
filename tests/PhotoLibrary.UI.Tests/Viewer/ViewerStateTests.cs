@@ -107,6 +107,42 @@ public sealed class ViewerStateTests : IDisposable
     }
 
     [Fact]
+    public async Task VideoWithPoster_ShowsThePreviewAsPoster_AndTheSmallOneFirst()
+    {
+        Library.Months.Add(new("2026-12", 3, Videos: 1, VideosWithPoster: 1));
+        var (timeline, viewer) = await StartAsync();
+        await OpenAsync(timeline, viewer, "2026-12", 0);
+
+        Assert.Equal(ViewerKind.Video, viewer.Kind);
+        Assert.Equal(FakeTimeline.PreviewLink("2026-12", 0), viewer.PosterUrl);
+        Assert.Equal(FakeTimeline.SmallLink("2026-12", 0), viewer.PosterPlaceholderUrl);
+        Assert.Equal(viewer.Current!.Urls.Original, viewer.VideoUrl); // the video itself is still the original
+    }
+
+    [Fact]
+    public async Task VideoWithoutPoster_HasNoPoster()
+    {
+        Library.Months.Add(new("2026-12", 3, Videos: 1)); // the video is Pending
+        var (timeline, viewer) = await StartAsync();
+        await OpenAsync(timeline, viewer, "2026-12", 0);
+
+        Assert.Equal(ViewerKind.Video, viewer.Kind);
+        Assert.Null(viewer.PosterUrl);
+        Assert.Null(viewer.PosterPlaceholderUrl);
+    }
+
+    [Fact]
+    public async Task Photo_HasNoPosterLinks()
+    {
+        Library.Months.Add(new("2026-12", 3));
+        var (timeline, viewer) = await StartAsync();
+        await OpenAsync(timeline, viewer, "2026-12", 1);
+
+        Assert.Null(viewer.PosterUrl);
+        Assert.Null(viewer.PosterPlaceholderUrl);
+    }
+
+    [Fact]
     public async Task Download_UsesTheOriginalLinkAndFileName()
     {
         Library.Months.Add(new("2026-12", 3));
@@ -311,13 +347,23 @@ public sealed class ViewerStateTests : IDisposable
     }
 
     [Fact]
-    public async Task Preloading_SkipsVideosAndMissingNeighbours()
+    public async Task Preloading_SkipsVideosWithoutPosterAndMissingNeighbours()
     {
-        Library.Months.Add(new("2026-12", 4, Videos: 1)); // photo 0 is a video
+        Library.Months.Add(new("2026-12", 4, Videos: 1)); // photo 0 is a video, still Pending
         var (timeline, viewer) = await StartAsync();
         await OpenAsync(timeline, viewer, "2026-12", 1);
 
         Assert.Equal([FakeTimeline.PreviewLink("2026-12", 2)], viewer.PreloadUrls); // the video before it has no preview
+    }
+
+    [Fact]
+    public async Task NeighbourVideoPoster_IsPreloaded()
+    {
+        Library.Months.Add(new("2026-12", 4, Videos: 1, VideosWithPoster: 1)); // photo 0 is a video with a poster
+        var (timeline, viewer) = await StartAsync();
+        await OpenAsync(timeline, viewer, "2026-12", 1);
+
+        Assert.Equal([FakeTimeline.PreviewLink("2026-12", 2), FakeTimeline.PreviewLink("2026-12", 0)], viewer.PreloadUrls);
     }
 
     // ----- Moving to the trash -----

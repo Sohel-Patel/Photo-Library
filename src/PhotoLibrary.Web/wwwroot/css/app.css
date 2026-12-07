@@ -498,6 +498,28 @@ input[type=checkbox] {
     opacity: 0.9;
 }
 
+/* The play badge on the corner of a video poster: a dark see-through circle with a white triangle. The thin light
+   ring keeps it visible on a dark poster; the dark circle keeps the triangle visible on a light one. */
+.play-badge {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    width: 24px;
+    height: 24px;
+    pointer-events: none;
+    filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.5));
+}
+
+.play-badge circle {
+    fill: rgba(0, 0, 0, 0.55);
+    stroke: rgba(255, 255, 255, 0.75);
+    stroke-width: 1;
+}
+
+.play-badge path {
+    fill: #fff;
+}
+
 /* Where the photos of a month that is not loaded (yet) will be. */
 .month-placeholder {
     overflow: hidden;
@@ -644,7 +666,11 @@ input[type=checkbox] {
     inset: 0;
     width: 100%;
     height: 100%;
-    background: #000;
+    background-color: #000;
+    /* The small poster (already in the browser cache from the grid) shows at once, behind the video's own poster. */
+    background-position: center;
+    background-repeat: no-repeat;
+    background-size: contain;
 }
 
 .viewer-message {

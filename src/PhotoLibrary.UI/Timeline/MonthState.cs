@@ -9,8 +9,11 @@ public enum AssetCellKind
     /// <summary>A photo with a small thumbnail: show the picture.</summary>
     Thumbnail,
 
-    /// <summary>A video: a grey cell with a play icon (no poster picture yet).</summary>
+    /// <summary>A video without a poster (Pending or Failed): a grey cell with a play icon.</summary>
     Video,
+
+    /// <summary>A video with a poster picture: the picture plus a small play badge in the corner.</summary>
+    VideoWithPoster,
 
     /// <summary>A photo whose thumbnail is not ready (or failed): a plain grey cell.</summary>
     NoThumbnail,
@@ -20,9 +23,12 @@ public enum AssetCellKind
 public static class AssetCells
 {
     public static AssetCellKind KindOf(AssetSummary asset) =>
-        asset.Type == "Video" ? AssetCellKind.Video
-        : asset is { ThumbStatus: "Ready", Urls.Small: not null } ? AssetCellKind.Thumbnail
+        asset.Type == "Video" ? (HasSmallPicture(asset) ? AssetCellKind.VideoWithPoster : AssetCellKind.Video)
+        : HasSmallPicture(asset) ? AssetCellKind.Thumbnail
         : AssetCellKind.NoThumbnail;
+
+    // The server gives a link to the small picture only when the thumbnail job has made it (photo or video poster).
+    private static bool HasSmallPicture(AssetSummary asset) => asset is { ThumbStatus: "Ready", Urls.Small: not null };
 
     /// <summary>What a screen reader says for a cell: "Photo, 28 December 2024" or "Video, 28 December 2024" (always English).</summary>
     public static string LabelFor(AssetSummary asset) =>

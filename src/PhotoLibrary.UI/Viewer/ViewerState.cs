@@ -85,6 +85,12 @@ public sealed class ViewerState(TimelineState timeline, TrashClient trash)
     /// <summary>The original of a video, for the video tag (the server supports Range, so the video can jump).</summary>
     public string? VideoUrl => Kind == ViewerKind.Video ? Current?.Urls.Original : null;
 
+    /// <summary>The 1,920 px poster of a video (the picture shown before Play), or null when the video has no poster.</summary>
+    public string? PosterUrl => Kind == ViewerKind.Video && HasPoster(Current) ? Current!.Urls.Preview : null;
+
+    /// <summary>The small poster of a video: in the browser cache from the grid, so it shows while the big poster loads.</summary>
+    public string? PosterPlaceholderUrl => Kind == ViewerKind.Video && HasPoster(Current) ? Current!.Urls.Small : null;
+
     /// <summary>The original file, for the download button.</summary>
     public string? DownloadUrl => Current?.Urls.Original;
 
@@ -460,11 +466,15 @@ public sealed class ViewerState(TimelineState timeline, TrashClient trash)
         return null;
     }
 
+    // A neighbour photo, or a neighbour video that has a poster, has a preview to load in the background.
     private static void AddPreview(List<string> urls, AssetSummary? asset)
     {
-        if (asset is { Type: "Photo", ThumbStatus: "Ready", Urls.Preview: { } preview })
+        if (asset is { ThumbStatus: "Ready", Urls.Preview: { } preview })
         {
             urls.Add(preview);
         }
     }
+
+    private static bool HasPoster(AssetSummary? asset) =>
+        asset is { Type: "Video", ThumbStatus: "Ready", Urls: { Small: not null, Preview: not null } };
 }

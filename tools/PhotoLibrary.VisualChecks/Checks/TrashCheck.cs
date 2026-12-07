@@ -377,7 +377,8 @@ public sealed class TrashCheck : IVisualCheck
 
         c.Check(await ScrollThumbnailsIntoViewAndWaitAsync(c), "trash page: every thumbnail has loaded");
         var videos = c.MovedInViewer.Count(i => i.IsVideo);
-        c.Check(await c.Page.GetByTestId("trash-cell-video").CountAsync() == videos, $"trash page: {videos} video item(s) show the play icon");
+        var videoCells = await c.Page.GetByTestId("trash-cell-video").CountAsync() + await c.Page.GetByTestId("trash-cell-video-poster").CountAsync();
+        c.Check(videoCells == videos, $"trash page: {videos} video item(s) show a poster with a play badge or the grey play icon (shows {videoCells})");
         c.Check(await c.Page.GetByTestId("trash-show-more").CountAsync() == 0, $"trash page: no \"Show more\" with {count} items (a page has {PageSize})");
         c.Check(await HasNoSidewaysScrollAsync(c), "trash page: no sideways scroll");
 

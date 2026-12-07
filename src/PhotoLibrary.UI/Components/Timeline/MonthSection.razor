@@ -35,6 +35,12 @@
                             <img src="@asset.Urls.Small" alt="" loading="lazy" decoding="async" draggable="false" />
                         </div>
                         break;
+                    case AssetCellKind.VideoWithPoster:
+                        <div class="cell" data-testid="cell-video-poster" data-asset="@asset.Id" tabindex="0" role="button" aria-label="@AssetCells.LabelFor(asset)">
+                            <img src="@asset.Urls.Small" alt="" loading="lazy" decoding="async" draggable="false" />
+                            <svg class="play-badge" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11.5" /><path d="M9.5 7v10l8-5z" /></svg>
+                        </div>
+                        break;
                     case AssetCellKind.Video:
                         <div class="cell cell-video" data-testid="cell-video" data-asset="@asset.Id" tabindex="0" role="button" aria-label="@AssetCells.LabelFor(asset)">
                             <svg class="play-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg>

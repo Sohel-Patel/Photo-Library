@@ -515,6 +515,40 @@ public sealed class TimelineStateTests : IDisposable
     }
 
     [Fact]
+    public async Task VideoWithPoster_IsAPictureCellWithAPlayBadge()
+    {
+        Library.Months.Add(new("2026-12", 3, Videos: 2, VideosWithPoster: 1));
+        var state = await StartAsync();
+        await ScrollToAsync(state, "2026-12");
+
+        var video = Month(state, "2026-12").Items[0];
+
+        Assert.Equal(AssetCellKind.VideoWithPoster, AssetCells.KindOf(video)); // the page draws the picture and the badge for this kind
+        Assert.Equal(FakeTimeline.SmallLink("2026-12", 0), video.Urls.Small);
+    }
+
+    [Fact]
+    public async Task VideoWithoutPoster_IsAGreyCell()
+    {
+        Library.Months.Add(new("2026-12", 3, Videos: 2, VideosWithPoster: 1));
+        var state = await StartAsync();
+        await ScrollToAsync(state, "2026-12");
+
+        Assert.Equal(AssetCellKind.Video, AssetCells.KindOf(Month(state, "2026-12").Items[1]));
+    }
+
+    [Fact]
+    public void FailedVideo_IsAGreyCell()
+    {
+        var taken = new DateTime(2026, 12, 1, 12, 0, 0);
+        var failed = new PhotoLibrary.Contracts.Assets.AssetSummary(
+            Guid.NewGuid(), "Video", "video/mp4", "broken.mp4", SizeBytes: 1000, Width: null, Height: null, DurationSeconds: null,
+            taken, taken, ThumbStatus: "Failed", IsFavorite: false, new PhotoLibrary.Contracts.Assets.AssetUrls(null, null, "/api/v1/files/x/original?sig=fake"));
+
+        Assert.Equal(AssetCellKind.Video, AssetCells.KindOf(failed));
+    }
+
+    [Fact]
     public async Task CellLabel_SaysPhotoOrVideoAndTheDate()
     {
         Library.Months.Add(new("2026-12", 5, Videos: 1)); // photo 0 is a video; the pretend library starts on 1 December 2026
