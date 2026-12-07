@@ -1,0 +1,43 @@
+@page "/login"
+@inject ServerConnection Connection
+@inject AuthSession Session
+@inject NavigationManager Navigation
+
+<PageTitle>Log in</PageTitle>
+
+@if (_ready)
+{
+    @* The name the owner gave the server in the setup wizard, and where it is: so the person sees WHICH server this is. *@
+    <p class="brand" data-testid="server-name">@(Connection.Current?.ServerName ?? "PhotoLibrary")</p>
+    <p class="hint" data-testid="server-address-text">@Connection.Current?.Address.Authority</p>
+
+    <LoginForm DeviceName="@_deviceName" OnLoggedIn="GoHome" />
+
+    <button type="button" class="button-secondary" data-testid="change-server" @onclick="ChangeServer">Change server</button>
+}
+
+@code {
+    private readonly string _deviceName = DeviceNames.FromPhone(DeviceInfo.Current.Name, DeviceInfo.Current.Model);
+    private bool _ready;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Connection.Current is null)
+        {
+            Navigation.NavigateTo("connect", replace: true);
+            return;
+        }
+
+        if (await Session.IsLoggedInAsync(CancellationToken.None))
+        {
+            Navigation.NavigateTo("", replace: true); // nothing to do here
+            return;
+        }
+
+        _ready = true;
+    }
+
+    private void GoHome() => Navigation.NavigateTo("", replace: true);
+
+    private void ChangeServer() => Navigation.NavigateTo("connect");
+}

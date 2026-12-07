@@ -5,8 +5,8 @@ using PhotoLibrary.VisualChecks.Phone;
 namespace PhotoLibrary.VisualChecks.Checks;
 
 /// <summary>
-/// Task 3.1b: the Android app on the real phone. Installs it, starts it fresh, and drives its page from this computer
-/// with REAL taps. It does not use the server (the app has no connection to it yet), so no login is needed.
+/// Task 3.1b (updated in 3.2b): the Android app on the real phone. Installs it, starts it fresh (saved settings deleted), and drives its page from this computer
+/// with REAL taps. A first start shows the Connect screen. It needs no server and no login (the connect and login flow is check 3.2).
 /// </summary>
 public sealed class PhoneAppCheck : IVisualCheck
 {
@@ -14,7 +14,7 @@ public sealed class PhoneAppCheck : IVisualCheck
 
     public string Name => "3.1";
 
-    public string Description => "The Android app on the phone: installs, starts, shows its page, and the shared dialog answers real taps";
+    public string Description => "The Android app on the phone: installs, starts, shows the Connect screen on a first start, title below the status bar, no errors";
 
     public bool NeedsLogin => false;
 
@@ -44,6 +44,8 @@ public sealed class PhoneAppCheck : IVisualCheck
         // Step 3: a fresh start; the page loads within 20 seconds.
         await app.StopAsync(cancellationToken);
         run.Check(await app.ProcessIdAsync(cancellationToken) is null, "The app is stopped before the fresh start");
+        await app.ClearSavedSettingsAsync(cancellationToken);
+        run.Check(true, "The saved server address and login are deleted, so this is a first start");
         var clock = Stopwatch.StartNew();
         await app.StartAsync(cancellationToken);
         var pid = await WaitForProcessAsync(app, cancellationToken);
@@ -60,18 +62,18 @@ public sealed class PhoneAppCheck : IVisualCheck
         }
 
         var page = webView.Page;
-        var loaded = await TryWaitAsync(page, "document.querySelector('[data-testid=app-title]') !== null", PageTimeout - clock.Elapsed);
-        run.Check(loaded, $"The page loads and shows its title ({clock.Elapsed.TotalSeconds:0.0} s after the start, limit {PageTimeout.TotalSeconds:0} s)");
+        var loaded = await TryWaitAsync(page, "document.querySelector('[data-testid=connect-title]') !== null", PageTimeout - clock.Elapsed);
+        run.Check(loaded, $"The page loads and, with no saved server, shows the Connect screen ({clock.Elapsed.TotalSeconds:0.0} s after the start, limit {PageTimeout.TotalSeconds:0} s)");
         if (!loaded)
         {
             await ScreenshotsAsync(run, adb, page, "3-start", cancellationToken);
             return;
         }
 
-        var title = await Text(page, "app-title");
+        var title = await Text(page, "connect-title");
         var androidVersion = await app.AndroidVersionAsync(cancellationToken);
         var versionLine = await Text(page, "app-version");
-        run.Check(title == "PhotoLibrary", $"The title reads \"PhotoLibrary\" (got \"{title}\")");
+        run.Check(title == "Connect to your server", $"The title reads \"Connect to your server\" (got \"{title}\")");
         run.Check(
             versionLine == $"Version 0.1 on Android {androidVersion}",
             $"The version line names the real phone version (got \"{versionLine}\", the phone says Android {androidVersion})");
@@ -79,14 +81,15 @@ public sealed class PhoneAppCheck : IVisualCheck
 
         // Step 4: the title is not behind the status bar.
         var statusBar = await app.StatusBarHeightAsync(cancellationToken) ?? 0;
-        var place = await webView.LocateAsync("[data-testid=app-title]", cancellationToken);
+        var place = await webView.LocateAsync("[data-testid=connect-title]", cancellationToken);
         run.Check(
             place.ScreenTop >= statusBar,
             $"The title starts at {place.ScreenTop} px on the screen, below the status bar ({statusBar} px)");
 
-        // Steps 5 and 6: real taps on the button and on both dialog buttons.
-        await AnswerAsync(run, adb, webView, "confirm-ok", "OK", "5", cancellationToken);
-        await AnswerAsync(run, adb, webView, "confirm-cancel", "Cancel", "6", cancellationToken);
+        // Step 5: the shared dialog and the real login moved to check 3.2 (it needs a server). Here: the address box is there.
+        run.Check(
+            await page.Locator("[data-testid=server-address]").CountAsync() == 1 && await page.Locator("[data-testid=connect-button]").CountAsync() == 1,
+            "The Connect screen has the address box and the Connect button");
 
         // Step 7: no errors.
         var errorBarShown = await page.EvaluateAsync<bool>(
@@ -96,29 +99,6 @@ public sealed class PhoneAppCheck : IVisualCheck
 
         // Step 8: the app stays installed (and running).
         run.Check(await app.ProcessIdAsync(cancellationToken) is not null, "The app is still running and stays installed on the phone");
-    }
-
-    /// <summary>Taps the button, sees the dialog, taps one answer button, and reads the page's answer.</summary>
-    private static async Task AnswerAsync(CheckRun run, Adb adb, PhoneWebView webView, string answerButton, string answer, string step, CancellationToken cancellationToken)
-    {
-        var page = webView.Page;
-        await webView.TapAsync("[data-testid=open-dialog]", cancellationToken);
-        var opened = await TryWaitAsync(page, "document.querySelector('dialog[data-testid=confirm-dialog]')?.open === true", TimeSpan.FromSeconds(5));
-        run.Check(opened, $"[step {step}] A tap on \"Test the shared dialog\" opens the shared dialog");
-        if (!opened)
-        {
-            await ScreenshotsAsync(run, adb, page, $"{step}-dialog-missing", cancellationToken);
-            return;
-        }
-
-        await ScreenshotsAsync(run, adb, page, $"{step}-dialog-open", cancellationToken);
-        await webView.TapAsync($"[data-testid={answerButton}]", cancellationToken);
-        var closed = await TryWaitAsync(page, "document.querySelector('dialog[data-testid=confirm-dialog]') === null", TimeSpan.FromSeconds(5));
-        run.Check(closed, $"[step {step}] A tap on {answer} closes the dialog");
-
-        var answered = await TryWaitAsync(page, $"document.querySelector('[data-testid=dialog-answer]')?.textContent === 'Answer: {answer}'", TimeSpan.FromSeconds(5));
-        run.Check(answered, $"[step {step}] The page says \"Answer: {answer}\" (got \"{await TextOrNone(page, "dialog-answer")}\")");
-        await ScreenshotsAsync(run, adb, page, $"{step}-answer-{answer.ToLowerInvariant()}", cancellationToken);
     }
 
     /// <summary>Wakes the screen. The check cannot type a PIN: if the lock screen stays, it says so and stops.</summary>
@@ -192,7 +172,4 @@ public sealed class PhoneAppCheck : IVisualCheck
 
     private static async Task<string> Text(IPage page, string testId) =>
         (await page.Locator($"[data-testid={testId}]").InnerTextAsync()).Trim();
-
-    private static async Task<string> TextOrNone(IPage page, string testId) =>
-        await page.Locator($"[data-testid={testId}]").CountAsync() == 0 ? "(nothing)" : await Text(page, testId);
 }

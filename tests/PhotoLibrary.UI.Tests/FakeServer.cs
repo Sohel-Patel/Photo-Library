@@ -48,6 +48,12 @@ internal sealed class FakeServer(FakeTimeProvider deviceClock) : HttpMessageHand
     /// <summary>How many requests carried an access token (the app must not send one to a server it did not log in to).</summary>
     public int RequestsWithToken { get; private set; }
 
+    /// <summary>Every request that reached the server, in order, for example "POST /api/v1/auth/login" or "GET /api/v1/test +token".</summary>
+    public List<string> Log { get; } = [];
+
+    /// <summary>How many times someone asked "who are you?" (<c>server/info</c>).</summary>
+    public int InfoCalls => Log.Count(entry => entry == "GET /api/v1/server/info");
+
     public DateTimeOffset ServerNow => deviceClock.GetUtcNow() + ServerClockAhead;
 
     /// <summary>The pretend library behind <c>timeline/buckets</c> and <c>assets</c> (empty to begin with). Both need a login.</summary>
@@ -157,6 +163,8 @@ internal sealed class FakeServer(FakeTimeProvider deviceClock) : HttpMessageHand
         {
             RequestsWithToken++;
         }
+
+        Log.Add($"{request.Method} {request.RequestUri!.AbsolutePath}" + (request.Headers.Authorization is null ? "" : " +token"));
 
         // The trash routes need the HTTP method too (DELETE assets/{id}, POST assets/{id}/restore, trash...), so they are
         // handled before the switch below, which looks at the path only.

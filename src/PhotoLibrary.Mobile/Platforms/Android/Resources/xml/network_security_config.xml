@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android knows only "plain http: yes or no" for the whole app (it cannot say "only 192.168.x.x", and the address is typed by the
+  person, so it is not known when the app is built). So plain http is allowed HERE, and the app keeps the real rule itself:
+  plain http only to the home network (HomeNetworkOnlyHandler in PhotoLibrary.UI, tested). https works to any address.
+  Only the phone's own certificates are trusted (not certificates that a user or an app added).
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

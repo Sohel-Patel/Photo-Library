@@ -1,4 +1,8 @@
 using Microsoft.Extensions.Logging;
+using PhotoLibrary.Mobile.Auth;
+using PhotoLibrary.Mobile.Connect;
+using PhotoLibrary.UI.Auth;
+using PhotoLibrary.UI.Connect;
 
 namespace PhotoLibrary.Mobile;
 
@@ -10,6 +14,7 @@ public static class MauiProgram
         builder.UseMauiApp<App>();
 
         builder.Services.AddMauiBlazorWebView();
+        AddServerConnection(builder.Services);
 
 #if DEBUG
         // Lets Chrome (chrome://inspect) and the phone check look into the app's page. Debug builds only:
@@ -20,4 +25,53 @@ public static class MauiProgram
 
         return builder.Build();
     }
+
+    /// <summary>
+    /// Everything about "which server, and who am I on it". One window means one of each, so all of it is a singleton.
+    /// EVERY request of the app goes through <see cref="ServerHandlers.Create"/>: the chosen server's address in front, plain
+    /// http only on the home network, and "ask the server who it is" before anything private is sent.
+    /// </summary>
+    private static void AddServerConnection(IServiceCollection services)
+    {
+        services.AddSingleton(TimeProvider.System);
+        services.AddSingleton<IServerStore, PreferencesServerStore>();
+        services.AddSingleton<ITokenStore, SecureTokenStore>();
+        services.AddSingleton<ICrossTabLock, NoCrossTabLock>(); // one window: nobody to wait for
+        services.AddSingleton<IHostResolver, DnsHostResolver>();
+        services.AddSingleton<HomeNetwork>();
+        services.AddSingleton<ServerConnection>();
+        services.AddSingleton<ConnectNotice>();
+
+        services.AddSingleton(_ => AppNetwork.CreateHandler());
+        services.AddSingleton(services => new ServerConnector(
+            services.GetRequiredService<HttpMessageHandler>(), services.GetRequiredService<HomeNetwork>(), services.GetRequiredService<TimeProvider>()));
+        services.AddSingleton<ServerTrust>();
+
+        // Login and refresh: no token handler in front (they need no token), but the same chain behind it.
+        services.AddSingleton(services => new AuthSession(
+            NewClient(services),
+            services.GetRequiredService<ITokenStore>(),
+            services.GetRequiredService<ICrossTabLock>(),
+            services.GetRequiredService<TimeProvider>()));
+
+        // The HttpClient for pages: adds the access token and refreshes it when needed.
+        services.AddSingleton(services => new ApiClient(new HttpClient(
+            new AuthorizingHandler(services.GetRequiredService<AuthSession>()) { InnerHandler = NewChain(services) }, disposeHandler: false)
+        {
+            BaseAddress = ServerAddressHandler.PlaceholderBase,
+        }));
+
+        services.AddSingleton<ServerSwitcher>();
+        services.AddSingleton<AppStart>();
+    }
+
+    private static HttpMessageHandler NewChain(IServiceProvider services) =>
+        ServerHandlers.Create(
+            services.GetRequiredService<ServerConnection>(),
+            services.GetRequiredService<HomeNetwork>(),
+            services.GetRequiredService<ServerTrust>(),
+            services.GetRequiredService<HttpMessageHandler>());
+
+    private static HttpClient NewClient(IServiceProvider services) =>
+        new(NewChain(services), disposeHandler: false) { BaseAddress = ServerAddressHandler.PlaceholderBase };
 }

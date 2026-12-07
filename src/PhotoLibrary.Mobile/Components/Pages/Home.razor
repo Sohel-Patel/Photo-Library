@@ -1,44 +1,97 @@
 @page "/"
+@inject ServerConnection Connection
+@inject ApiClient Api
+@inject AuthSession Session
+@inject NavigationManager Navigation
 
-@* Placeholder page of task 3.1. It proves two things: the app shows a page, and a component from the shared
-   PhotoLibrary.UI project (the question dialog and its JavaScript) works inside the app. Replaced in task 3.2. *@
-<h1 data-testid="app-title">PhotoLibrary</h1>
-<p data-testid="app-version">Version @AppInfo.Current.VersionString on Android @DeviceInfo.Current.VersionString</p>
+<PageTitle>PhotoLibrary</PageTitle>
 
-<button type="button" data-testid="open-dialog" @onclick="OpenDialog">Test the shared dialog</button>
-
-@if (_dialogOpen)
+@* The home screen of task 3.2: who is logged in, on which server. The photo grid replaces most of it in task 3.3. *@
+@if (_ready)
 {
-    <ConfirmDialog Title="Shared dialog"
-                   Message="This question comes from the shared PhotoLibrary.UI project."
-                   ConfirmText="OK"
-                   Danger="false"
-                   OnConfirm="AnswerOk"
-                   OnCancel="AnswerCancel" />
-}
+    <p class="brand" data-testid="home-server-name">@(Connection.Current?.ServerName ?? "PhotoLibrary")</p>
+    <h1 data-testid="home-title">Logged in</h1>
+    <p class="hint" data-testid="home-server-address">@Connection.Current?.Address.Authority</p>
 
-@if (_answer is not null)
-{
-    <p data-testid="dialog-answer">Answer: @_answer</p>
+    @if (_userName is not null)
+    {
+        <p data-testid="home-user">Logged in as <strong>@_userName</strong></p>
+    }
+
+    @if (_offline)
+    {
+        @* A phone is often away from home. Being logged in does not depend on the server being on. *@
+        <div class="note-box" role="status" data-testid="home-offline">
+            Cannot reach the server right now. You are still logged in; it works again when the server is back.
+        </div>
+        <button type="button" data-testid="home-try-again" disabled="@_busy" @onclick="LoadUserAsync">Try again</button>
+    }
+
+    <div class="button-row">
+        <button type="button" class="button-secondary" data-testid="change-server" @onclick="ChangeServer">Change server</button>
+        <button type="button" class="button-secondary" data-testid="logout" disabled="@_busy" @onclick="LogOutAsync">Log out</button>
+    </div>
 }
 
 @code {
-    private bool _dialogOpen;
-    private string? _answer;
+    private bool _ready;
+    private bool _busy;
+    private bool _offline;
+    private string? _userName;
 
-    private void OpenDialog()
+    protected override async Task OnInitializedAsync()
     {
-        _answer = null;
-        _dialogOpen = true;
+        if (Connection.Current is null)
+        {
+            Navigation.NavigateTo("connect", replace: true);
+            return;
+        }
+
+        if (!await Session.IsLoggedInAsync(CancellationToken.None))
+        {
+            Navigation.NavigateTo("login", replace: true);
+            return;
+        }
+
+        _ready = true;
+        await LoadUserAsync();
     }
 
-    private void AnswerOk() => Answer("OK");
-
-    private void AnswerCancel() => Answer("Cancel");
-
-    private void Answer(string answer)
+    private async Task LoadUserAsync()
     {
-        _answer = answer;
-        _dialogOpen = false;
+        _busy = true;
+        try
+        {
+            var user = await Api.GetCurrentUserAsync(CancellationToken.None);
+            if (user is null)
+            {
+                Navigation.NavigateTo("login", replace: true); // the server refused the login (it ended)
+                return;
+            }
+
+            _userName = user.UserName;
+            _offline = false;
+        }
+        catch (DifferentServerException)
+        {
+            // AppGate sends the person to Connect with a message. Nothing was sent to that server.
+        }
+        catch (HttpRequestException)
+        {
+            _offline = true;
+        }
+        finally
+        {
+            _busy = false;
+        }
     }
+
+    private async Task LogOutAsync()
+    {
+        _busy = true;
+        await Session.LogoutAsync(CancellationToken.None); // tells the server if it can; the tokens are deleted here in any case
+        Navigation.NavigateTo("login", replace: true);
+    }
+
+    private void ChangeServer() => Navigation.NavigateTo("connect");
 }

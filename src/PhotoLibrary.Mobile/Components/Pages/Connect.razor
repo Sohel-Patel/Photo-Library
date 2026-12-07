@@ -1,0 +1,124 @@
+@page "/connect"
+@implements IDisposable
+@inject ServerConnector Connector
+@inject ServerSwitcher Switcher
+@inject ServerConnection Connection
+@inject ConnectNotice Notice
+@inject NavigationManager Navigation
+
+<PageTitle>Connect to your server</PageTitle>
+
+<h1 data-testid="connect-title">Connect to your server</h1>
+<p>Type the address of your PhotoLibrary server. It is the address of the computer that keeps your photos.</p>
+
+@if (Notice.Text is not null)
+{
+    <div class="error-box" role="alert" data-testid="connect-notice">@Notice.Text</div>
+}
+
+<form class="connect-form" @onsubmit="ConnectAsync" @onsubmit:preventDefault>
+    <label for="server-address">Server address</label>
+    <input id="server-address" name="server-address" type="text" maxlength="200" data-testid="server-address"
+           inputmode="url" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"
+           placeholder="@ServerAddress.Example"
+           @bind="_typed" @bind:event="oninput" />
+    <p class="hint">For example <code>@ServerAddress.Example</code>. Plain http works on your home network only; for an address on the internet, use https://.</p>
+
+    @if (_error is not null)
+    {
+        <div class="error-box" role="alert" data-testid="connect-error">@_error</div>
+    }
+
+    @if (_note is not null)
+    {
+        <div class="note-box" role="status" data-testid="connect-note">@_note</div>
+        <button type="button" data-testid="connect-continue" @onclick="GoHome">Continue</button>
+    }
+    else
+    {
+        <button type="submit" data-testid="connect-button" disabled="@_busy">@(_busy ? "Connecting..." : "Connect")</button>
+    }
+
+    @if (Connection.Current is not null && _note is null)
+    {
+        <button type="button" class="button-secondary" data-testid="connect-cancel" @onclick="GoHome">Cancel</button>
+    }
+</form>
+
+@if (_askingAbout is not null)
+{
+    <ConfirmDialog Title="Connect to a different server?"
+                   Message="@DifferentServerMessage"
+                   ConfirmText="Log out and connect"
+                   Danger="false"
+                   OnConfirm="SwitchAsync"
+                   OnCancel="StopAsking" />
+}
+
+@code {
+    private string _typed = "";
+    private string? _error;
+    private string? _note;
+    private bool _busy;
+    private ConnectResult? _askingAbout; // a server that works, but it is not the one the person is logged in to
+
+    private string DifferentServerMessage =>
+        $"This is a different server ({_askingAbout?.Info?.ServerName ?? _askingAbout?.Address?.Authority}). " +
+        $"You are logged in to {Connection.Current?.ServerName ?? Connection.Current?.Address.Authority}, and you will be logged out of it.";
+
+    protected override void OnInitialized() => Notice.Changed += OnNoticeChanged;
+
+    private void OnNoticeChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private async Task ConnectAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        Notice.Show(null);
+        try
+        {
+            var result = await Connector.ConnectAsync(_typed, CancellationToken.None);
+            if (!result.Succeeded)
+            {
+                _error = result.Message;
+                return;
+            }
+
+            switch (await Switcher.ChooseAsync(result, CancellationToken.None))
+            {
+                case ChooseOutcome.SavedNewServer:
+                    Navigation.NavigateTo("login");
+                    break;
+                case ChooseOutcome.SameServerNewAddress:
+                    _note = "Same server, new address saved. You are still logged in.";
+                    break;
+                case ChooseOutcome.NeedsLogoutFirst:
+                    _askingAbout = result;
+                    break;
+            }
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task SwitchAsync()
+    {
+        var found = _askingAbout!;
+        _askingAbout = null;
+        await Switcher.SwitchAsync(found, CancellationToken.None);
+        Navigation.NavigateTo("login");
+    }
+
+    private void StopAsking() => _askingAbout = null;
+
+    private void GoHome() => Navigation.NavigateTo("");
+
+    public void Dispose() => Notice.Changed -= OnNoticeChanged;
+}

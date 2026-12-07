@@ -8,6 +8,36 @@ public static class DeviceNames
 {
     public const string Unknown = "Web browser";
 
+    /// <summary>What the phone app calls itself when the phone has no name and no model.</summary>
+    public const string UnknownPhone = "Android phone";
+
+    /// <summary>The longest device name the server takes (<c>LoginRequest.DeviceName</c>).</summary>
+    public const int MaxLength = 100;
+
+    /// <summary>
+    /// The phone's own name from Android settings, for example "Galaxy S21 FE" (the owner decided: no "Android:" in front).
+    /// An empty name falls back to the model, and then to <see cref="UnknownPhone"/>. Cut to <see cref="MaxLength"/>.
+    /// </summary>
+    public static string FromPhone(string? deviceName, string? model)
+    {
+        var name = Clean(deviceName);
+        if (name.Length == 0)
+        {
+            name = Clean(model);
+        }
+
+        if (name.Length == 0)
+        {
+            return UnknownPhone;
+        }
+
+        return name.Length <= MaxLength ? name : name[..MaxLength].TrimEnd();
+    }
+
+    // Spaces at the ends and line breaks or other control characters would show up in the person's device list.
+    private static string Clean(string? text) =>
+        text is null ? "" : new string([.. text.Where(c => !char.IsControl(c))]).Trim();
+
     public static string FromUserAgent(string? userAgent)
     {
         if (string.IsNullOrWhiteSpace(userAgent))

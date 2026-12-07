@@ -81,6 +81,10 @@ public sealed class AuthSession(
                 new LoginRequest { UserName = userName, Password = password, DeviceName = deviceName },
                 cancellationToken);
         }
+        catch (Connect.DifferentServerException different)
+        {
+            return LoginResult.Failed(different.Message); // another server answers there: the password was not sent
+        }
         catch (HttpRequestException)
         {
             return LoginResult.Failed(CannotReachServer);

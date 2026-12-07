@@ -88,6 +88,23 @@ public sealed class ServerHandlersTests : IDisposable
     }
 
     [Fact]
+    public async Task RedirectAnswer_IsNotFollowed_AndIsRefused()
+    {
+        // "Go to http://some-internet-address" would be a way around the home-network rule.
+        await _app.SaveServerAsync();
+        var network = new StubHandler(_ => new HttpResponseMessage(System.Net.HttpStatusCode.Found)
+        {
+            Headers = { Location = new Uri("http://8.8.8.8/steal") },
+        });
+        using var client = _app.NewClient(network);
+
+        var problem = await Assert.ThrowsAsync<HttpRequestException>(() => client.GetAsync("api/v1/assets"));
+
+        Assert.Contains("does not follow", problem.Message);
+        Assert.Equal(1, network.Calls); // only the first request; the redirect was not followed
+    }
+
+    [Fact]
     public async Task HttpsToTheInternet_IsSent()
     {
         await _app.SaveServerAsync("https://photos.example.com/");

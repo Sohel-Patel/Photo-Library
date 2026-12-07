@@ -1,0 +1,49 @@
+@implements IDisposable
+@inject AppStart Start
+@inject AuthSession Session
+@inject ServerTrust Trust
+@inject ConnectNotice Notice
+@inject NavigationManager Navigation
+
+@* The first thing the app does: decides the first screen (rules in AppStart): Connect, Login or Home. The pages are not drawn
+   before that, so the router never shows the wrong page for a moment.
+   Later, when another server answers at the saved address (ServerTrust), this sends the person to Connect with a message.
+   Nothing private was sent to that server. *@
+@if (!_decided)
+{
+    <main class="app-page"><p class="status-text" data-testid="loading">Loading...</p></main>
+}
+else
+{
+    @ChildContent
+}
+
+@code {
+    private bool _decided;
+
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var decision = await Start.DecideAsync(CancellationToken.None);
+        await Session.StartAsync(CancellationToken.None); // plans the next token refresh for a login from an earlier run
+
+        Notice.Show(decision.Notice);
+        Navigation.NavigateTo(
+            decision.Page switch { StartPage.Connect => "connect", StartPage.Login => "login", _ => "" },
+            replace: true);
+
+        Trust.DifferentServerFound += OnDifferentServerFound; // after the decision: it has its own way to say the same
+        _decided = true;
+    }
+
+    private void OnDifferentServerFound(string message) =>
+        _ = InvokeAsync(() =>
+        {
+            Notice.Show(message);
+            Navigation.NavigateTo("connect");
+        });
+
+    public void Dispose() => Trust.DifferentServerFound -= OnDifferentServerFound;
+}

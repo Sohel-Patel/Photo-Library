@@ -27,12 +27,12 @@ public sealed record StartDecision(StartPage Page, string? Notice = null, bool S
 /// <list type="bullet">
 /// <item>no saved server: Connect;</item>
 /// <item>a saved server, no login: Login;</item>
-/// <item>a saved server and a login: the server is asked who it is (no token is sent for that question). Same id: Home.
-/// Not answering: Home, still logged in. ANY other answer (another server, an address that is not a PhotoLibrary server
-/// any more): Connect. No token goes to a place the person did not log in to.</item>
+/// <item>a saved server and a login: the server is asked who it is (<see cref="ServerTrust"/>, no token is sent for that
+/// question). Same id: Home. Not answering: Home, still logged in. Another server, or an address that is not a PhotoLibrary
+/// server any more: Connect. No token goes to a place the person did not log in to.</item>
 /// </list>
 /// </summary>
-public sealed class AppStart(ServerConnection connection, ServerConnector connector, AuthSession session)
+public sealed class AppStart(ServerConnection connection, ServerTrust trust, AuthSession session)
 {
     public async Task<StartDecision> DecideAsync(CancellationToken cancellationToken)
     {
@@ -48,11 +48,11 @@ public sealed class AppStart(ServerConnection connection, ServerConnector connec
             return new StartDecision(StartPage.Login);
         }
 
-        var answer = await connector.ProbeAsync(saved.Address, cancellationToken);
-        return answer switch
+        trust.Reset(); // a start always asks: the phone may have been switched off, or carried to another network, since the last yes
+        return await trust.VerifyAsync(cancellationToken) switch
         {
-            { Succeeded: true, Info.ServerId: { } id } when id == saved.ServerId => new StartDecision(StartPage.Home),
-            { Problem: ConnectProblem.CannotReach } => new StartDecision(StartPage.Home, ServerReachable: false),
+            TrustAnswer.Verified => new StartDecision(StartPage.Home),
+            TrustAnswer.CannotReach => new StartDecision(StartPage.Home, ServerReachable: false),
             _ => new StartDecision(StartPage.Connect, ConnectTexts.NotTheServerYouLoggedInTo(saved.Address)),
         };
     }

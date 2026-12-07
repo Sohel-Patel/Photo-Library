@@ -52,6 +52,18 @@ internal sealed class RecordingHandler : DelegatingHandler
     }
 }
 
+/// <summary>A "network" that answers with whatever the test says, and counts how often it was asked.</summary>
+internal sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> answer) : HttpMessageHandler
+{
+    public int Calls { get; private set; }
+
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        Calls++;
+        return Task.FromResult(answer(request));
+    }
+}
+
 /// <summary>
 /// The phone app's connect parts around the pretend server: the chosen server (in memory), the handlers that put its
 /// address in front of requests, the login session, the connector, the switcher and the start decision.
@@ -68,10 +80,11 @@ internal sealed class ConnectTestApp : IDisposable
         Recorder = new RecordingHandler { InnerHandler = Server };
         Home = new HomeNetwork(Resolver);
         Connection = new ServerConnection(ServerStore);
-        Session = new AuthSession(NewClient(), TokenStore, new NoCrossTabLock(), Clock, () => 0);
         Connector = new ServerConnector(Server, Home, Clock);
+        Trust = new ServerTrust(Connection, Connector);
+        Session = new AuthSession(NewClient(), TokenStore, new NoCrossTabLock(), Clock, () => 0);
         Switcher = new ServerSwitcher(Connection, Connector, Session);
-        Start = new AppStart(Connection, Connector, Session);
+        Start = new AppStart(Connection, Trust, Session);
     }
 
     public FakeTimeProvider Clock { get; } = new(new DateTimeOffset(2026, 12, 7, 10, 0, 0, TimeSpan.Zero));
@@ -94,13 +107,22 @@ internal sealed class ConnectTestApp : IDisposable
 
     public ServerConnector Connector { get; }
 
+    public ServerTrust Trust { get; }
+
     public ServerSwitcher Switcher { get; }
 
     public AppStart Start { get; }
 
-    /// <summary>An HttpClient like the app's: short paths in, the chosen server's address and the home-network rule on the way.</summary>
-    public HttpClient NewClient() =>
-        new(ServerHandlers.Create(Connection, Home, Recorder), disposeHandler: false) { BaseAddress = ServerAddressHandler.PlaceholderBase };
+    /// <summary>An HttpClient like the app's: short paths in; the chosen server's address, the home-network rule and the "who are you?" check on the way.</summary>
+    public HttpClient NewClient(HttpMessageHandler? network = null) =>
+        new(ServerHandlers.Create(Connection, Home, Trust, network ?? Recorder), disposeHandler: false) { BaseAddress = ServerAddressHandler.PlaceholderBase };
+
+    /// <summary>The HttpClient that pages use: <see cref="AuthorizingHandler"/> (adds the access token) in front of the chain.</summary>
+    public HttpClient NewPageClient() =>
+        new(new AuthorizingHandler(Session) { InnerHandler = ServerHandlers.Create(Connection, Home, Trust, Recorder) }, disposeHandler: false)
+        {
+            BaseAddress = ServerAddressHandler.PlaceholderBase,
+        };
 
     /// <summary>The app already knows a server (the one the pretend server pretends to be).</summary>
     public async Task SaveServerAsync(string address = HomeAddress, Guid? id = null) =>

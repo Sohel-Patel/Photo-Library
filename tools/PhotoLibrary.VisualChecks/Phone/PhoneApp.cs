@@ -67,6 +67,21 @@ public sealed class PhoneApp(Adb adb)
     public Task StopAsync(CancellationToken cancellationToken) =>
         adb.RunAsync(["shell", "am", "force-stop", PackageId], cancellationToken);
 
+    /// <summary>
+    /// Deletes the app's saved settings (server address, login tokens) so the next start is a first start. The app must be
+    /// stopped first. It works because this is a Debug build ("run-as"). It does NOT use "pm clear", which would also
+    /// remove the app's permissions and the WebView data.
+    /// </summary>
+    public async Task ClearSavedSettingsAsync(CancellationToken cancellationToken)
+    {
+        await adb.RunAsync(["shell", $"run-as {PackageId} sh -c 'rm -rf shared_prefs' || true"], cancellationToken);
+        var left = await adb.RunAsync(["shell", $"run-as {PackageId} ls shared_prefs 2>/dev/null || true"], cancellationToken);
+        if (!string.IsNullOrWhiteSpace(left))
+        {
+            throw new VisualCheckException("The app's saved settings could not be deleted (shared_prefs is not empty): " + left.Trim());
+        }
+    }
+
     /// <summary>The process id of the running app, or null when it is not running.</summary>
     public async Task<int?> ProcessIdAsync(CancellationToken cancellationToken)
     {

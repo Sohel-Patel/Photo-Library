@@ -3,4 +3,5 @@
 @* The frame of every page. Task 3.3 adds the bottom bar (Photos, Backup, Trash, Settings) here. *@
 <main class="app-page">
     @Body
+    <p class="app-version" data-testid="app-version">Version @AppInfo.Current.VersionString on Android @DeviceInfo.Current.VersionString</p>
 </main>
