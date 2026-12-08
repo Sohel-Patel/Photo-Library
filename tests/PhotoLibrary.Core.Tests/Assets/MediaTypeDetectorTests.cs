@@ -74,6 +74,27 @@ public class MediaTypeDetectorTests
     }
 
     [Fact]
+    public void Supported_list_has_exactly_the_types_the_detector_can_find()
+    {
+        // One example header for every type the detector knows.
+        string[] headers =
+        [
+            "GIF89a......", "RIFF....WEBPVP8 ", "....ftypheic....", "....ftypmif1....",
+            "....ftypmp42....", "....ftypqt  ....", "....ftyp3gp4....", "....ftyp3g2a....",
+        ];
+        var found = headers
+            .Select(h => MediaTypeDetector.Detect(Encoding.ASCII.GetBytes(h)))
+            .Append(MediaTypeDetector.Detect(TestFiles.Jpeg()))
+            .Append(MediaTypeDetector.Detect([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0]))
+            .ToList();
+
+        Assert.DoesNotContain(null, found);
+        Assert.Equal(
+            found.Select(t => t!.MimeType).Order(),
+            MediaTypeDetector.Supported.Select(t => t.MimeType).Order());
+    }
+
+    [Fact]
     public async Task Very_small_file_does_not_crash()
     {
         using var folder = new TempFolder();

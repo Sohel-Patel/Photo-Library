@@ -113,6 +113,7 @@ _Last updated: 2026-12-08 (Phase 3: tasks 3.1, 3.2a-c and 3.3a-f done, incl. 3.3
 ### Admin, server info, logging, network
 - `Server/Api/AdminEndpoints.cs` → `Admin/LibraryReportService.cs`, `Networking/PhoneAddressService.cs` (admin role only)
 - `Server/Api/ServerEndpoints.cs` — server info (anonymous; setup mode has its own in `Setup/StorageEndpoints.cs`); `Server/AppVersion.cs`
+- `GET /api/v1/server/status` (task 3.4a, login needed, normal mode only; plan `docs/tasks/3.4-online-status.md`): same file → `ServerStatusResponse` (`Contracts/Server/`): room for THIS user (smallest of disk, server limit, quota), `LimitedBy`, `UploadsAccepted` + `Reason`, used / quota, max file size, max hashes, accepted MIME types. The sums are `Core/Uploads/UploadLimits.Room` (next to `IsAllowed`; returns `UploadRoom` + `UploadLimitKind`); `Server/Uploads/UploadLimitService.ReadNumbersAsync` collects the numbers once for the upload check AND this endpoint; the type list is `Core/Assets/MediaTypeDetector.Supported`. Tests: `Server.Tests/Auth/ServerStatusTests.cs`, `Core.Tests/Uploads/UploadLimitsTests.cs` (Room_*)
 - `Server/Logging/LoggingSetup.cs`, `RequestLogLevel.cs`, `SignatureRedactor.cs` (hides link signatures in logs)
 - `Server/Networking/PhoneAddresses.cs` — LAN addresses (start log + `PhoneAddressService`); the adapter list is a DI `Func` that tests replace with a fake network
 

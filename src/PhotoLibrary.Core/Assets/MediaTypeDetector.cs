@@ -27,6 +27,13 @@ public static class MediaTypeDetector
     private static readonly MediaType ThreeGp = new(AssetType.Video, "video/3gpp");
     private static readonly MediaType ThreeGp2 = new(AssetType.Video, "video/3gpp2");
 
+    /// <summary>
+    /// Every type the server accepts: the one place for the list (the status endpoint tells the apps from it).
+    /// Keep it after the fields above, or it would be filled with nulls.
+    /// </summary>
+    public static IReadOnlyList<MediaType> Supported { get; } =
+        [Jpeg, Png, Gif, WebP, Heic, Heif, Mp4, QuickTime, ThreeGp, ThreeGp2];
+
     /// <summary>Every JPEG starts with these 3 bytes.</summary>
     private static ReadOnlySpan<byte> JpegStart => [0xFF, 0xD8, 0xFF];
 

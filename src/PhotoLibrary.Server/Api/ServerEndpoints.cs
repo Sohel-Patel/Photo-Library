@@ -1,9 +1,16 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using PhotoLibrary.Contracts.Server;
+using PhotoLibrary.Core.Assets;
+using PhotoLibrary.Core.Configuration;
+using PhotoLibrary.Core.Uploads;
 using PhotoLibrary.Data.Entities;
+using PhotoLibrary.Server.Auth;
 using PhotoLibrary.Server.Settings;
+using PhotoLibrary.Server.Uploads;
 
 namespace PhotoLibrary.Server.Api;
 
@@ -13,6 +20,41 @@ internal static class ServerEndpoints
     {
         // No login: the apps ask this first, also before setup (when nobody can log in yet).
         server.MapGet("/info", GetInfoAsync).AllowAnonymous();
+
+        // Login needed (the group rule): it tells THIS user what they may upload now.
+        server.MapGet("/status", GetStatusAsync);
+    }
+
+    private const long BytesPerMb = 1024L * 1024;
+
+    /// <summary>
+    /// 200 with the room this user has for uploads now (the smallest of the disk, the server limit and the user's
+    /// quota), whether uploads are accepted, and the upload limits. No paths, nothing about other users.
+    /// </summary>
+    private static async Task<Ok<ServerStatusResponse>> GetStatusAsync(
+        ClaimsPrincipal user,
+        UploadLimitService limits,
+        IOptions<PhotoLibraryOptions> options,
+        CancellationToken cancellationToken)
+    {
+        var ownerId = Guid.Parse(user.FindFirstValue(AuthClaims.UserId)!);
+
+        // Asking with a 1-byte file gives the answer to "would the server take anything at all now?",
+        // with the same words it uses when it refuses a real upload.
+        var input = await limits.ReadNumbersAsync(ownerId, fileSizeBytes: 1, cancellationToken);
+        var accepted = UploadLimits.IsAllowed(input, out var reason);
+        var room = UploadLimits.Room(input);
+
+        return TypedResults.Ok(new ServerStatusResponse(
+            RoomBytes: room.Bytes,
+            LimitedBy: room.LimitedBy.ToString(),
+            UploadsAccepted: accepted,
+            Reason: accepted ? null : reason,
+            UserUsedBytes: input.UserUsedBytes,
+            UserQuotaBytes: input.UserQuotaBytes,
+            MaxUploadSizeBytes: options.Value.MaxUploadSizeMb * BytesPerMb,
+            MaxHashesPerCheck: options.Value.MaxHashesPerCheck,
+            AcceptedMimeTypes: [.. MediaTypeDetector.Supported.Select(t => t.MimeType).Distinct()]));
     }
 
     /// <summary>

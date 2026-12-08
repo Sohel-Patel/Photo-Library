@@ -54,6 +54,31 @@ public static class UploadLimits
         return true;
     }
 
+    /// <summary>
+    /// How many more bytes this user can upload now: the smallest of the room left on the disk, under the server's
+    /// limit and under the user's quota. It uses the same sums as <see cref="IsAllowed"/>, so a file of exactly
+    /// this size fits and one byte more does not (a test checks this). <c>FileSizeBytes</c> and
+    /// <c>MaxFileSizeBytes</c> of the input are not used: the largest single file is a separate number.
+    /// </summary>
+    public static UploadRoom Room(UploadLimitInput input)
+    {
+        // Start with the disk. The server limit and the quota replace it when they are smaller OR equal,
+        // so in a tie the name matches the reason IsAllowed gives (quota, then server, then disk).
+        var room = new UploadRoom(input.FreeDiskBytes - input.MinFreeDiskBytes, UploadLimitKind.Disk);
+
+        if (input.ServerMaxBytes is { } serverMax && serverMax - input.ServerUsedBytes <= room.Bytes)
+        {
+            room = new UploadRoom(serverMax - input.ServerUsedBytes, UploadLimitKind.ServerLimit);
+        }
+
+        if (input.UserQuotaBytes is { } quota && quota - input.UserUsedBytes <= room.Bytes)
+        {
+            room = new UploadRoom(quota - input.UserUsedBytes, UploadLimitKind.YourQuota);
+        }
+
+        return room with { Bytes = Math.Max(0, room.Bytes) };
+    }
+
     private static string Mb(long bytes) => (bytes / BytesPerMb).ToString("0.#", CultureInfo.InvariantCulture);
 
     private static string Gb(long bytes) => (bytes / BytesPerGb).ToString("0.#", CultureInfo.InvariantCulture);

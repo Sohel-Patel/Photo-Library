@@ -83,4 +83,66 @@ public class UploadLimitsTests
         Assert.False(UploadLimits.IsAllowed(input, out var reason));
         Assert.Contains("almost full", reason);
     }
+
+    // ----- Room: how much more can this user upload? -----
+
+    [Fact]
+    public void Room_IsTheSmallestOfDiskServerAndQuota_AndNamesIt()
+    {
+        // Room by disk: 200 - 5 = 195 GB. By server: 290 - 50 = 240 GB. By quota: 100 - 10 = 90 GB.
+        Assert.Equal(new UploadRoom(90 * Gb, UploadLimitKind.YourQuota), UploadLimits.Room(Normal));
+
+        var serverTight = Normal with { ServerMaxBytes = 80 * Gb };  // 30 GB left on the server
+        Assert.Equal(new UploadRoom(30 * Gb, UploadLimitKind.ServerLimit), UploadLimits.Room(serverTight));
+
+        var diskTight = Normal with { FreeDiskBytes = 20 * Gb };     // 15 GB until MinFree
+        Assert.Equal(new UploadRoom(15 * Gb, UploadLimitKind.Disk), UploadLimits.Room(diskTight));
+    }
+
+    [Fact]
+    public void Room_WithNoQuotaAndNoServerLimit_IsTheDiskRoom()
+    {
+        var input = Normal with { UserQuotaBytes = null, ServerMaxBytes = null };
+
+        Assert.Equal(new UploadRoom(195 * Gb, UploadLimitKind.Disk), UploadLimits.Room(input));
+    }
+
+    [Fact]
+    public void Room_WhenTwoLimitsAreEqual_NamesTheOneIsAllowedWouldReport()
+    {
+        var quotaAndServer = Normal with { UserQuotaBytes = 50 * Gb, UserUsedBytes = 0, ServerMaxBytes = 100 * Gb, ServerUsedBytes = 50 * Gb };
+        Assert.Equal(UploadLimitKind.YourQuota, UploadLimits.Room(quotaAndServer).LimitedBy);
+
+        var serverAndDisk = Normal with { UserQuotaBytes = null, ServerMaxBytes = 195 * Gb, ServerUsedBytes = 0 };
+        Assert.Equal(UploadLimitKind.ServerLimit, UploadLimits.Room(serverAndDisk).LimitedBy);
+    }
+
+    [Fact]
+    public void Room_NeverGoesBelowZero()
+    {
+        var overQuota = Normal with { UserUsedBytes = 120 * Gb };      // more than the quota (the quota was lowered)
+        var diskBelowMinFree = Normal with { UserQuotaBytes = null, ServerMaxBytes = null, FreeDiskBytes = 3 * Gb };
+
+        Assert.Equal(0, UploadLimits.Room(overQuota).Bytes);
+        Assert.Equal(0, UploadLimits.Room(diskBelowMinFree).Bytes);
+    }
+
+    [Theory]
+    [InlineData("disk")]
+    [InlineData("server")]
+    [InlineData("quota")]
+    public void Room_AndIsAllowed_AgreeAtTheBorder(string tightLimit)
+    {
+        var input = tightLimit switch
+        {
+            "disk" => Normal with { FreeDiskBytes = 5 * Gb + 7 * Mb + 123 },
+            "server" => Normal with { ServerMaxBytes = 50 * Gb + 7 * Mb + 123 },
+            _ => Normal with { UserQuotaBytes = 10 * Gb + 7 * Mb + 123 },
+        };
+        var room = UploadLimits.Room(input).Bytes;
+
+        Assert.Equal(7 * Mb + 123, room);
+        Assert.True(UploadLimits.IsAllowed(input with { FileSizeBytes = room }, out _));          // exactly the room fits
+        Assert.False(UploadLimits.IsAllowed(input with { FileSizeBytes = room + 1 }, out _));     // one byte more does not
+    }
 }

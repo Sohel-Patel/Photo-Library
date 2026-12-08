@@ -30,6 +30,18 @@ public sealed class UploadLimitService(
     public async Task<(bool Allowed, string Reason)> CheckAsync(
         Guid ownerId, long fileSizeBytes, CancellationToken cancellationToken)
     {
+        var input = await ReadNumbersAsync(ownerId, fileSizeBytes, cancellationToken);
+        var allowed = UploadLimits.IsAllowed(input, out var reason);
+        return (allowed, reason);
+    }
+
+    /// <summary>
+    /// Collects the numbers once, for the upload check AND for <c>GET /server/status</c>, so both always
+    /// use the same sums. <paramref name="fileSizeBytes"/> is the size of the new file (the status asks with 1).
+    /// </summary>
+    public async Task<UploadLimitInput> ReadNumbersAsync(
+        Guid ownerId, long fileSizeBytes, CancellationToken cancellationToken)
+    {
         var settings = options.Value;
 
         var quota = await db.Users
@@ -44,7 +56,7 @@ public sealed class UploadLimitService(
         var serverUsed = await db.Assets.SumAsync(a => a.SizeBytes, cancellationToken);
         var serverMaxGb = await serverSettings.GetEffectiveMaxStorageGbAsync(cancellationToken);
 
-        var input = new UploadLimitInput(
+        return new UploadLimitInput(
             FileSizeBytes: fileSizeBytes,
             MaxFileSizeBytes: settings.MaxUploadSizeMb * BytesPerMb,
             UserUsedBytes: userUsed,
@@ -53,8 +65,5 @@ public sealed class UploadLimitService(
             ServerMaxBytes: serverMaxGb * BytesPerGb,
             FreeDiskBytes: diskSpace.GetFreeBytes(layout.Root),
             MinFreeDiskBytes: settings.MinFreeSpaceGb * BytesPerGb);
-
-        var allowed = UploadLimits.IsAllowed(input, out var reason);
-        return (allowed, reason);
     }
 }
