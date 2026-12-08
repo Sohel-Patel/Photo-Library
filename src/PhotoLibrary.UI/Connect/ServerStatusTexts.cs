@@ -1,4 +1,5 @@
 using System.Globalization;
+using PhotoLibrary.Contracts.Server;
 
 namespace PhotoLibrary.UI.Connect;
 
@@ -51,5 +52,32 @@ public static class ServerStatusTexts
 
         var date = seen.ToString(seen.Year == today.Year ? "d MMM" : "d MMM yyyy", culture);
         return $"{date} {clock}";
+    }
+
+    /// <summary>
+    /// The free space line of the Settings page: "120 GB free for your photos · largest file 4,096 MB", or the server's own
+    /// reason when it takes no uploads now. Numbers are written the same way on every phone.
+    /// </summary>
+    public static string Room(ServerStatusResponse status)
+    {
+        if (!status.UploadsAccepted)
+        {
+            return string.IsNullOrWhiteSpace(status.Reason) ? "Your server cannot take more photos right now." : status.Reason;
+        }
+
+        var largest = string.Create(CultureInfo.InvariantCulture, $"{status.MaxUploadSizeBytes / (1024.0 * 1024):N0} MB");
+        return $"{Room(status.RoomBytes)} free for your photos · largest file {largest}";
+    }
+
+    // 120 GB, 12.3 GB, 800 MB. 1 GB = 1024 MB, like the rest of the app.
+    private static string Room(long bytes)
+    {
+        const double Mb = 1024.0 * 1024;
+        const double Gb = Mb * 1024;
+        return bytes >= Gb * 10
+            ? string.Create(CultureInfo.InvariantCulture, $"{bytes / Gb:N0} GB")
+            : bytes >= Gb
+                ? string.Create(CultureInfo.InvariantCulture, $"{bytes / Gb:0.#} GB")
+                : string.Create(CultureInfo.InvariantCulture, $"{bytes / Mb:N0} MB");
     }
 }

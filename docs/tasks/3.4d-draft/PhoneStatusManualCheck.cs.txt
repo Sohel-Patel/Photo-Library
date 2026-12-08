@@ -1,0 +1,321 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Net.Http.Json;
+using System.Text.RegularExpressions;
+using Microsoft.Playwright;
+using PhotoLibrary.Contracts.Server;
+using PhotoLibrary.VisualChecks.Phone;
+
+namespace PhotoLibrary.VisualChecks.Checks;
+
+/// <summary>
+/// SCRATCH (task 3.4c, not part of the product; the real check is 3.4d): the owner asked to try "server on, server stopped, server
+/// back" by hand on the real phone over home Wi-Fi. A small library server (not .devdata) is started and stopped by two scripts
+/// (PL_MANUAL_SCRIPTS = their folder); the phone talks to it at PL_MANUAL_PC:5080 over Wi-Fi. Every tap is a real finger tap.
+/// </summary>
+public sealed class PhoneStatusManualCheck : IVisualCheck
+{
+    private const string User = "tester";
+    private const string Pass = "Phone-Test-34c-pass";
+    private const int Port = 5080;
+
+    public string Name => "3.4c-manual";
+
+    public string Description => "SCRATCH: server on / stopped / back on the real phone over Wi-Fi";
+
+    public bool NeedsLogin => false;
+
+    private CheckRun _run = null!;
+    private PhoneDriver _d = null!;
+    private string _scripts = "";
+    private string _logs = "";
+    private int _failed502;
+
+    public async Task RunAsync(CheckRun run, DevApi? api, CancellationToken cancellationToken)
+    {
+        _run = run;
+        _scripts = Environment.GetEnvironmentVariable("PL_MANUAL_SCRIPTS") ?? throw new VisualCheckException("PL_MANUAL_SCRIPTS");
+        _logs = Environment.GetEnvironmentVariable("PL_MANUAL_LOGS") ?? throw new VisualCheckException("PL_MANUAL_LOGS");
+        var pc = Environment.GetEnvironmentVariable("PL_MANUAL_PC") ?? throw new VisualCheckException("PL_MANUAL_PC");
+        var address = $"{pc}:{Port}";
+
+        DevCredentials.TryRead(name => name == DevCredentials.UserVariable ? User : Pass, out var credentials, out _);
+        var adb = await Adb.ConnectAsync(Environment.GetEnvironmentVariable("ANDROID_HOME"), cancellationToken);
+        var app = new PhoneApp(adb);
+        _d = new PhoneDriver(run, adb, app, credentials!, cancellationToken);
+        await PhoneAppCheck.WakeAndCheckUnlockedAsync(run, adb, cancellationToken);
+        var wifi = await app.WifiAddressAsync(cancellationToken);
+        run.Check(wifi is not null, $"The phone is on Wi-Fi ({wifi})");
+
+        var oldStayAwake = await app.StayAwakeSettingAsync(cancellationToken);
+        await app.KeepScreenOnWhilePluggedInAsync(cancellationToken);
+        var oldDnd = await app.DoNotDisturbModeAsync(cancellationToken);
+        await app.BlockNotificationsAsync(cancellationToken);
+        try
+        {
+            await FlowAsync(address, cancellationToken);
+        }
+        catch (Exception ex) when (ex is VisualCheckException or PlaywrightException or TimeoutException)
+        {
+            run.Check(false, $"The check could not go on: {ex.Message.Split('\n')[0]}");
+            if (_d.HasPage)
+            {
+                await _d.ShotAsync("stopped");
+            }
+        }
+        finally
+        {
+            await RunScript("start_s.sh"); // leave a server running
+            await _d.StopAndClearAsync();
+            await app.RestoreDoNotDisturbAsync(oldDnd, cancellationToken);
+            await app.RestoreStayAwakeAsync(oldStayAwake, cancellationToken);
+        }
+
+        foreach (var problem in _d.ConsoleProblems.Distinct())
+        {
+            run.Note($"console: {problem}");
+        }
+
+        run.Check(_d.ConsoleProblems.Count == 0, "No console errors or warnings in the app's page");
+    }
+
+    private async Task FlowAsync(string address, CancellationToken token)
+    {
+        var d = _d;
+        var run = _run;
+        await RunScript("start_s.sh");
+
+        // ---- 1. server on: connect, log in, chip says on ----
+        await d.StopAndClearAsync();
+        await d.StartAppAsync();
+        HookPage();
+        run.Check(await d.WaitAsync("connect-title"), "1. First start shows Connect");
+        await d.TypeAsync("[data-testid=server-address]", address);
+        await d.TapAsync("[data-testid=connect-button]");
+        run.Check(await d.WaitAsync("server-name"), "1. Connect leads to Login");
+        await d.LogInAsync();
+        var inApp = await d.WaitAsync("tab-photos", 30);
+        await d.CloseOtherWindowAsync("1");
+        run.Check(inApp, "1. Login opens Photos");
+        await d.WaitConditionAsync("document.querySelectorAll('[data-testid=month]').length > 0", TimeSpan.FromSeconds(30));
+        var onSeconds = await WaitChipAsync("on", 10);
+        var chip = await ChipAsync();
+        run.Check(onSeconds is not null && chip?.Text == "Server is on", $"1. Chip says \"Server is on\" (after {onSeconds:0.0} s; says \"{chip?.Text}\")");
+        var months = await MonthCountAsync();
+        run.Check(months > 0, $"1. The grid shows {months} months");
+        await d.ShotAsync("1-photos-on");
+
+        await d.OpenTabAsync("settings");
+        await d.WaitAsync("home-user");
+        var free = await WaitTextAsync("home-free-space", 10);
+        using var http = new HttpClient { BaseAddress = new Uri($"http://localhost:{Port}/") };
+        await DevApi.LoginAsync(http, DevCredentialsFor(), token);
+        var status = await http.GetFromJsonAsync<ServerStatusResponse>("api/v1/server/status", token);
+        run.Note($"server/status from the PC: room {status!.RoomBytes} bytes ({status.RoomBytes / 1073741824.0:0.0} GB), largest file {status.MaxUploadSizeBytes / 1048576} MB, accepted {status.UploadsAccepted}");
+        run.Check(free is not null && Regex.IsMatch(free, @"^[\d.,]+ (GB|MB) free for your photos · largest file [\d,]+ MB$"), $"1. Settings shows free space: \"{free}\"");
+        var maxMb = (status.MaxUploadSizeBytes / 1048576).ToString("N0", CultureInfo.InvariantCulture);
+        run.Check(free is not null && free.EndsWith($"largest file {maxMb} MB", StringComparison.Ordinal), "1. Settings' largest file matches server/status");
+        run.Check((await ChipAsync())?.Status == "on", "1. Settings has the chip, on");
+        await d.ShotAsync("1-settings-on");
+        await d.OpenTabAsync("photos");
+
+        // ---- 2. server stopped (refused) ----
+        run.Note("---- 2. server stopped ----");
+        await RunScript("stop_s.sh");
+        var offSeconds = await WaitChipAsync("off", 45);
+        chip = await ChipAsync();
+        run.Check(offSeconds is not null && offSeconds <= 35, $"2. Chip turns off within 35 s (took {offSeconds:0.0} s)");
+        run.Check(chip is not null && Regex.IsMatch(chip.Text, @"^Server is off · last seen \d{1,2}:\d{2}(\s?[ap]m)?$"), $"2. Chip text: \"{chip?.Text}\"");
+        run.Check(await MonthCountAsync() == months, "2. The loaded grid stays");
+        await AssertNoRedAsync("2 grid");
+        await d.ShotAsync("2-photos-off");
+
+        // 2b. thumbnails that failed while it was off come back by themselves when the server is back (same page, no navigation)
+        // While it is off, ask again for 6 thumbnails (like scrolling to pictures that were not loaded yet): they fail.
+        await d.Page.EvaluateAsync("() => { for (const img of [...document.querySelectorAll('.timeline-grid img')].slice(0, 6)) { const s = img.getAttribute('src'); img.removeAttribute('src'); img.setAttribute('src', s); } }");
+        var failClock = Stopwatch.StartNew();
+        while (failClock.Elapsed < TimeSpan.FromSeconds(30) && await BrokenImagesAsync() < 6)
+        {
+            await Task.Delay(500, token);
+        }
+
+        var brokenWhileOff = await BrokenImagesAsync();
+        run.Check(brokenWhileOff == 6, $"2b. While the server is off, 6 thumbnails that are asked for again fail ({brokenWhileOff} broken after {failClock.Elapsed.TotalSeconds:0.0} s)");
+        await d.ShotAsync("2b-broken-thumbnails");
+        var failedSoFar = _failed502;
+        await RunScript("start_s.sh");
+        await WaitChipAsync("on", 45);
+        await Task.Delay(17_000, token); // the grid looks twice: at once, and 12 s later
+        var brokenAfter = await BrokenImagesAsync();
+        var sawFailures = _failed502 - failedSoFar;
+        run.Note($"thumbnail requests that failed (502) from the end of the off time on: {sawFailures}; still broken 17 s after the chip turned on: {brokenAfter}");
+        run.Check(brokenAfter == 0, "2b. After the server is back no thumbnail stays empty (nothing is left broken on the grid)");
+        await RunScript("stop_s.sh");
+        await WaitChipAsync("off", 45);
+
+        await d.OpenTabAsync("trash");
+        await d.WaitConditionAsync("document.querySelector('[data-testid=server-off-box]') !== null", TimeSpan.FromSeconds(15));
+        run.Check(await d.ExistsAsync("server-off-box"), "2. Trash while off: the calm box, not the red error box");
+        run.Check(!await d.ExistsAsync("trash-load-error"), "2. Trash while off: no red error box");
+        run.Note($"calm box: \"{await d.TextAsync("server-off-text")}\" / \"{await TryTextAsync("server-off-last-seen")}\"");
+        await d.ShotAsync("2-trash-off");
+        await d.OpenTabAsync("settings");
+        run.Check(await d.ExistsAsync("home-offline") && !await d.ExistsAsync("home-free-space"), "2. Settings while off: calm text, no free space");
+        run.Note($"settings status: \"{await d.TextAsync("home-status")}\"");
+        await d.ShotAsync("2-settings-off");
+        await d.OpenTabAsync("photos");
+        await d.WaitConditionAsync("document.querySelector('[data-testid=timeline]') !== null");
+        await d.WaitConditionAsync("document.querySelector('[data-testid=server-off-box]') !== null", TimeSpan.FromSeconds(15));
+        run.Check(await d.ExistsAsync("server-off-box"), "2. Photos opened again while off: the calm box");
+        await AssertNoRedAsync("2 photos");
+        await d.ShotAsync("2-photos-calm-box");
+
+        // ---- 3. server back ----
+        run.Note("---- 3. server back ----");
+        await RunScript("start_s.sh");
+        var backSeconds = await WaitChipAsync("on", 45);
+        run.Check(backSeconds is not null && backSeconds <= 35, $"3. Chip turns on again with no tap within 35 s (took {backSeconds:0.0} s)");
+        var filled = await d.WaitConditionAsync("document.querySelectorAll('[data-testid=month]').length > 0", TimeSpan.FromSeconds(15));
+        run.Check(filled && !await d.ExistsAsync("server-off-box"), "3. The Photos page fills by itself (no tap), the calm box is gone");
+        await d.ShotAsync("3-photos-back");
+        await d.OpenTabAsync("trash");
+        await d.WaitConditionAsync("document.querySelector('[data-testid=trash-is-empty]') !== null || document.querySelector('[data-testid=trash-grid]') !== null");
+        run.Check(await d.ExistsAsync("trash-is-empty") || await d.ExistsAsync("trash-grid"), "3. Trash loads");
+        await d.OpenTabAsync("photos");
+
+        // ---- 5. fresh start while off ----
+        run.Note("---- 5. fresh start while off ----");
+        await d.CloseViewAsync();
+        await RunScript("stop_s.sh");
+        await d.App.StopAsync(token);
+        await d.StartAppAsync();
+        HookPage();
+        run.Check(await d.WaitAsync("tab-photos", 30), "5. The app starts on Photos while the server is off (still logged in)");
+        await d.WaitConditionAsync("document.querySelector('[data-testid=server-off-box]') !== null", TimeSpan.FromSeconds(20));
+        var box = await d.ExistsAsync("server-off-box");
+        var lastSeen = await TryTextAsync("server-off-last-seen");
+        chip = await ChipAsync();
+        run.Check(box && chip?.Status == "off", $"5. Calm box and grey chip at the start (chip \"{chip?.Text}\")");
+        run.Check(lastSeen is not null && Regex.IsMatch(lastSeen, @"Last seen \d{1,2}:\d{2}|Last seen yesterday|Last seen \d"), $"5. The box has the SAVED last seen time: \"{lastSeen}\"");
+        await AssertNoRedAsync("5");
+        await d.ShotAsync("5-fresh-start-off");
+        await RunScript("start_s.sh");
+        run.Check(await d.WaitConditionAsync("document.querySelectorAll('[data-testid=month]').length > 0", TimeSpan.FromSeconds(45)), "5. Server back: the grid fills by itself");
+        await d.ShotAsync("5-fresh-start-back");
+
+        // ---- 7. tap on the chip ----
+        run.Note("---- 7. tap on the chip ----");
+        await RunScript("stop_s.sh");
+        await WaitChipAsync("off", 45);
+        await d.Adb.RunAsync(["shell", "cmd", "statusbar", "collapse"], token);
+        await d.TapAsync("[data-testid=server-chip]");
+        await Task.Delay(4000, token);
+        run.Check((await ChipAsync())?.Status == "off", "7. A tap on the chip while the server is off: stays off");
+        await RunScript("start_s.sh");
+        var clock = Stopwatch.StartNew();
+        await d.TapAsync("[data-testid=server-chip]");
+        clock.Restart(); // from the end of the tap
+        var tapped = await WaitChipAsync("on", 10);
+        run.Check(tapped is not null && tapped < 8, $"7. A tap right after the server is back shows on at once ({clock.Elapsed.TotalSeconds:0.0} s since the tap)");
+
+        // ---- 6. background ----
+        run.Note("---- 6. background: Home key for 75 s ----");
+        await Task.Delay(3000, token);
+        var before = InfoLines();
+        await d.PressKeyAsync(3); // KEYCODE_HOME
+        await Task.Delay(75_000, token);
+        var during = InfoLines() - before;
+        run.Check(during == 0, $"6. No server/info request while the app was in the background ({during} in 75 s)");
+        await d.App.StartAsync(token);
+        var resumed = Stopwatch.StartNew();
+        while (InfoLines() == before && resumed.Elapsed < TimeSpan.FromSeconds(10))
+        {
+            await Task.Delay(200, token);
+        }
+
+        run.Check(InfoLines() > before, $"6. Coming back asks the server at once ({resumed.Elapsed.TotalSeconds:0.0} s)");
+        await d.ReconnectViewAsync();
+        HookPage();
+        var onAgain = await WaitChipAsync("on", 10);
+        run.Check(onAgain is not null, "6. Chip says on after coming back");
+        await d.ShotAsync("6-back-from-background");
+
+        // ---- 8. no blazor error bar ----
+        var errorBar = await d.Page.EvaluateAsync<bool>("() => { const e = document.getElementById('blazor-error-ui'); return !!e && getComputedStyle(e).display !== 'none'; }");
+        run.Check(!errorBar, "8. No Blazor error bar");
+    }
+
+    private static DevCredentials DevCredentialsFor()
+    {
+        DevCredentials.TryRead(name => name == DevCredentials.UserVariable ? User : Pass, out var credentials, out _);
+        return credentials!;
+    }
+
+    private async Task AssertNoRedAsync(string where)
+    {
+        var red = await _d.Page.EvaluateAsync<bool>("() => document.querySelector('.error-box') !== null");
+        var bar = await _d.Page.EvaluateAsync<bool>("() => { const e = document.getElementById('blazor-error-ui'); return !!e && getComputedStyle(e).display !== 'none'; }");
+        _run.Check(!red && !bar, $"{where}: no red error box, no Blazor error bar");
+    }
+
+    private void HookPage()
+    {
+        var started = Stopwatch.StartNew();
+        _d.Page.Response += (_, r) => { if (r.Status == 502) { _failed502++; } if (r.Status >= 400) { _run.Note($"  [page] {r.Status} {new Uri(r.Url).AbsolutePath}"); } };
+        _d.Page.Console += (_, m) => { if (m.Type == "error") { _run.Note($"  [console error] {m.Text} ({m.Location})"); } };
+    }
+
+    private sealed record ChipState(string Status, string Text);
+
+    private async Task<ChipState?> ChipAsync()
+    {
+        var pair = await _d.Page.EvaluateAsync<string[]?>("() => { const c = document.querySelector('[data-testid=server-chip]'); return c ? [c.dataset.status, c.innerText.trim()] : null; }");
+        return pair is null ? null : new ChipState(pair[0], pair[1]);
+    }
+
+    // Seconds until the chip has the status (polls twice a second), or null.
+    private async Task<double?> WaitChipAsync(string status, int seconds)
+    {
+        var clock = Stopwatch.StartNew();
+        while (clock.Elapsed < TimeSpan.FromSeconds(seconds))
+        {
+            if ((await ChipAsync())?.Status == status)
+            {
+                return clock.Elapsed.TotalSeconds;
+            }
+
+            await Task.Delay(500, _d.Token);
+        }
+
+        return null;
+    }
+
+    private Task<int> BrokenImagesAsync() => _d.Page.EvaluateAsync<int>("() => [...document.querySelectorAll('.timeline-grid img')].filter(i => i.complete && i.naturalWidth === 0).length");
+
+    private Task<int> MonthCountAsync() => _d.Page.EvaluateAsync<int>("() => document.querySelectorAll('[data-testid=month]').length");
+
+    private async Task<string?> TryTextAsync(string testId) =>
+        await _d.ExistsAsync(testId) ? (await _d.TextAsync(testId)).Trim() : null;
+
+    private async Task<string?> WaitTextAsync(string testId, int seconds)
+    {
+        await _d.WaitAsync(testId, seconds);
+        return await TryTextAsync(testId);
+    }
+
+    private int InfoLines() =>
+        Directory.GetFiles(_logs, "server-*.log").Sum(file =>
+        {
+            using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using var reader = new StreamReader(stream);
+            return reader.ReadToEnd().Split('\n').Count(line => line.Contains("GET /api/v1/server/info", StringComparison.Ordinal));
+        });
+
+    private async Task RunScript(string name)
+    {
+        var info = new ProcessStartInfo(@"C:\Program Files\Git\usr\bin\bash.exe",$"\"{Path.Combine(_scripts, name)}\"") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
+        using var process = Process.Start(info)!;
+        await process.WaitForExitAsync(_d.Token);
+        _run.Note($"{name}: {(await process.StandardOutput.ReadToEndAsync()).Trim()}");
+    }
+}

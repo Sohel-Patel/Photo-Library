@@ -1,0 +1,71 @@
+@using PhotoLibrary.UI.Connect
+@implements IDisposable
+@inject IServiceProvider Services
+
+@* Shown instead of the red error box when a page could not load and the home server is off (or its state is not known yet):
+   the app started away from home, or the laptop is switched off. Calm words and a grey box: this is normal, not an error. *@
+@if (_watch is not null)
+{
+    <div class="calm-box" role="status" data-testid="server-off-box">
+        <p data-testid="server-off-text">Your server is off or not on this network. Your photos appear here when it is back.</p>
+        @if (_watch.LastSeenText is { } lastSeen)
+        {
+            <p class="hint" data-testid="server-off-last-seen">Last seen @lastSeen</p>
+        }
+        <button type="button" class="button-secondary" data-testid="server-off-check" disabled="@_busy" @onclick="CheckNowAsync">Check now</button>
+    </div>
+}
+
+@code {
+    private ServerStatusWatch? _watch;
+    private bool _busy;
+    private bool _disposed;
+
+    protected override void OnInitialized()
+    {
+        _watch = Services.GetService(typeof(ServerStatusWatch)) as ServerStatusWatch;
+        if (_watch is not null)
+        {
+            _watch.Changed += OnWatchChanged;
+        }
+    }
+
+    private void OnWatchChanged()
+    {
+        if (!_disposed)
+        {
+            _ = InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private async Task CheckNowAsync()
+    {
+        if (_watch is null)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            await _watch.CheckNowAsync(CancellationToken.None);
+        }
+        catch (Exception exception) when (exception is HttpRequestException or OperationCanceledException)
+        {
+            // Nobody answered: the box already says so.
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        if (_watch is not null)
+        {
+            _watch.Changed -= OnWatchChanged;
+        }
+    }
+}

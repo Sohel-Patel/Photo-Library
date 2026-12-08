@@ -1,0 +1,77 @@
+@using PhotoLibrary.UI.Connect
+@implements IDisposable
+@inject IServiceProvider Services
+
+@* The chip in the title row of Photos, Trash and Settings (the phone app): a dot and "Server is on" or
+   "Server is off · last seen 18:42". The home server is a computer that is off most of the time, so "off" is a grey dot,
+   not a red one. A tap asks the server now. The web app has no status watch: there this draws nothing. *@
+@if (_watch is not null)
+{
+    <button type="button" class="status-chip" data-testid="server-chip" data-status="@_watch.Status.ToString().ToLowerInvariant()"
+            aria-busy="@(_busy ? "true" : null)" aria-live="polite" @onclick="CheckNowAsync">
+        <span class="status-dot" aria-hidden="true"></span>
+        <span data-testid="server-chip-text">@_watch.Text</span>
+    </button>
+}
+
+@code {
+    private ServerStatusWatch? _watch;
+    private bool _busy;
+    private bool _disposed;
+
+    protected override void OnInitialized()
+    {
+        _watch = Services.GetService(typeof(ServerStatusWatch)) as ServerStatusWatch;
+        if (_watch is null)
+        {
+            return;
+        }
+
+        _watch.Changed += OnWatchChanged;
+
+        // Nothing has been asked yet (the first screen after a login): ask now, so the chip does not say "Checking…" for 30 seconds.
+        if (_watch.Status == ServerStatus.Unknown && !_watch.IsChecking)
+        {
+            _ = _watch.CheckNowAsync(CancellationToken.None).ContinueWith(_ => { }, TaskScheduler.Default);
+        }
+    }
+
+    private void OnWatchChanged()
+    {
+        if (!_disposed)
+        {
+            _ = InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private async Task CheckNowAsync()
+    {
+        if (_watch is null || _busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            await _watch.CheckNowAsync(CancellationToken.None);
+        }
+        catch (Exception exception) when (exception is HttpRequestException or OperationCanceledException)
+        {
+            // Nobody answered: the chip already says so.
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        if (_watch is not null)
+        {
+            _watch.Changed -= OnWatchChanged;
+        }
+    }
+}

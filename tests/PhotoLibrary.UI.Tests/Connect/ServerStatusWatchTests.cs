@@ -375,6 +375,38 @@ public sealed class ServerStatusWatchTests : IDisposable
     }
 
     [Fact]
+    public async Task LastSeenText_IsNullBeforeTheServerWasSeen_AndTheTimeAfterwards()
+    {
+        await StartAsync();
+        Assert.Null(Watch.LastSeenText);
+
+        await Watch.Resume(); // 10:00, on
+
+        Assert.Equal("10:00", Watch.LastSeenText);
+    }
+
+    [Fact]
+    public async Task NetworkChanged_ChecksAtOnce_OnlyWhileOnTheScreen()
+    {
+        await StartAsync();
+
+        await Watch.NetworkChanged(); // the app was never shown: it asks nothing
+        Assert.Equal(0, _app.Server.InfoCalls);
+
+        await Watch.Resume();
+        Assert.Equal(1, _app.Server.InfoCalls);
+        _app.Server.IsDown = true; // the phone left the home Wi-Fi
+        await Watch.NetworkChanged(); // on the screen: asks now, not after 30 more seconds
+        Assert.Equal(ServerStatus.Off, Watch.Status);
+
+        _app.Server.IsDown = false; // back on the home Wi-Fi, but the app is in the background
+        Watch.Pause();
+        await Watch.NetworkChanged(); // the battery is spared: nothing is asked
+        Assert.Equal(1, _app.Server.InfoCalls);
+        Assert.Equal(ServerStatus.Off, Watch.Status);
+    }
+
+    [Fact]
     public async Task LastSeen_IsWrittenAtMostOncePerMinute_WhileTheServerIsOn()
     {
         await StartAsync();

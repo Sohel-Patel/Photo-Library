@@ -191,6 +191,10 @@ public sealed class TimelineCheck : IVisualCheck
         var visibleImages = await page.EvaluateAsync<int>(VisibleImageCountScript);
         run.Check(allShown && visibleImages > 0, $"[{size}] the {visibleImages} thumbnails on the first screen are loaded and show a picture");
 
+        // The web app has no status watch (task 3.4c): no chip, no calm box, nothing from the phone app's "Server is on / off".
+        run.Check(await page.Locator("[data-testid=server-chip], [data-testid=server-off-box], .calm-box").CountAsync() == 0,
+            $"[{size}] the web app has no \"Server is on / off\" chip and no calm box (only the phone app has them)");
+
         var columns = await page.EvaluateAsync<int>(
             "() => getComputedStyle(document.querySelector('[data-testid=month-cells]')).gridTemplateColumns.split(' ').length");
         run.Check(columns == expectedColumns, $"[{size}] the grid has {columns} columns (expected {expectedColumns})");

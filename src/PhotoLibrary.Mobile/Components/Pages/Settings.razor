@@ -1,20 +1,26 @@
 @page "/settings"
 @layout TabsLayout
+@implements IDisposable
 @inject ServerConnection Connection
 @inject ApiClient Api
+@inject ServerStatusClient StatusApi
+@inject ServerStatusWatch Watch
 @inject AuthSession Session
 @inject BackController Back
 @inject NavigationManager Navigation
 
 <PageTitle>Settings - PhotoLibrary</PageTitle>
 
-@* The Settings tab (the home screen of task 3.2 before the photos came): which server, who is logged in, Change server,
-   Log out. The test ids still start with "home-": check 3.2 knows them. *@
+@* The Settings tab (the home screen of task 3.2 before the photos came): which server, who is logged in, is it on, how much
+   room it has, Change server, Log out. The test ids still start with "home-": check 3.2 knows them. *@
 @if (_ready)
 {
   <div class="app-page">
     <p class="brand" data-testid="home-server-name">@(Connection.Current?.ServerName ?? "PhotoLibrary")</p>
-    <h1 data-testid="home-title">Settings</h1>
+    <div class="title-row">
+        <h1 data-testid="home-title">Settings</h1>
+        <ServerStatusChip />
+    </div>
     <p class="hint" data-testid="home-server-address">@Connection.Current?.Address.Authority</p>
 
     @if (_userName is not null)
@@ -22,14 +28,22 @@
         <p data-testid="home-user">Logged in as <strong>@_userName</strong></p>
     }
 
-    @if (_offline)
-    {
-        @* A phone is often away from home. Being logged in does not depend on the server being on. *@
-        <div class="note-box" role="status" data-testid="home-offline">
-            Cannot reach the server right now. You are still logged in; it works again when the server is back.
-        </div>
-        <button type="button" data-testid="home-try-again" disabled="@_busy" @onclick="LoadUserAsync">Try again</button>
-    }
+    @* The server is a computer at home that is off most of the time: "off" is normal, so a calm grey box, no error words.
+       Being logged in does not depend on the server being on. *@
+    <div class="calm-box settings-status" data-testid="home-status-box">
+        <p data-testid="home-status">@Watch.Text</p>
+
+        @if (Watch.Status == ServerStatus.Off)
+        {
+            <p class="hint" data-testid="home-offline">You are still logged in. This works again when your server is back.</p>
+        }
+        else if (Watch.Status == ServerStatus.On && _room is not null)
+        {
+            <p class="hint" data-testid="home-free-space">@_room</p>
+        }
+
+        <button type="button" class="button-secondary" data-testid="home-try-again" disabled="@_busy" @onclick="CheckNowAsync">Check now</button>
+    </div>
 
     <div class="button-row">
         <button type="button" class="button-secondary" data-testid="change-server" @onclick="ChangeServer">Change server</button>
@@ -43,8 +57,9 @@
 @code {
     private bool _ready;
     private bool _busy;
-    private bool _offline;
+    private bool _disposed;
     private string? _userName;
+    private string? _room; // "120 GB free for your photos · largest file 4,096 MB" (only read while the server is on)
 
     protected override async Task OnInitializedAsync()
     {
@@ -60,11 +75,15 @@
             return;
         }
 
+        Watch.Changed += OnWatchChanged;
+        Watch.CameBackOnline += OnCameBackOnline;
         _ready = true;
-        await LoadUserAsync();
+        await LoadAsync();
     }
 
-    private async Task LoadUserAsync()
+    // Who is logged in and how much room there is. Both need the server: when it cannot be reached nothing is shown for them
+    // (the watch tells the person why).
+    private async Task LoadAsync()
     {
         _busy = true;
         try
@@ -77,7 +96,9 @@
             }
 
             _userName = user.UserName;
-            _offline = false;
+
+            var status = await StatusApi.GetAsync(CancellationToken.None);
+            _room = status.Ok && status.Value is { } value ? ServerStatusTexts.Room(value) : null;
         }
         catch (DifferentServerException)
         {
@@ -85,11 +106,51 @@
         }
         catch (HttpRequestException)
         {
-            _offline = true;
+            _room = null; // the server cannot be reached: the status box above says so
         }
         finally
         {
             _busy = false;
+        }
+    }
+
+    // "Check now": ask the server; when it answers, show who is logged in and the room again.
+    private async Task CheckNowAsync()
+    {
+        _busy = true;
+        try
+        {
+            await Watch.CheckNowAsync(CancellationToken.None);
+        }
+        catch (Exception exception) when (exception is HttpRequestException or OperationCanceledException)
+        {
+            // Nobody answered: the box already says so.
+        }
+        finally
+        {
+            _busy = false;
+        }
+
+        if (Watch.Status == ServerStatus.On && !_disposed)
+        {
+            await LoadAsync();
+        }
+    }
+
+    private void OnWatchChanged()
+    {
+        if (!_disposed)
+        {
+            _ = InvokeAsync(StateHasChanged);
+        }
+    }
+
+    // The server is back by itself (a tap on "Check now" loads again on its own): load again what could not be loaded.
+    private void OnCameBackOnline()
+    {
+        if (!_disposed && !_busy)
+        {
+            _ = InvokeAsync(LoadAsync);
         }
     }
 
@@ -105,5 +166,12 @@
     {
         Back.ConnectIsOpenedFrom("settings");
         Navigation.NavigateTo("connect", replace: true);
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        Watch.Changed -= OnWatchChanged;
+        Watch.CameBackOnline -= OnCameBackOnline;
     }
 }

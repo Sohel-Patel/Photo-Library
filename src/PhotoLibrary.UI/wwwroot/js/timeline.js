@@ -124,3 +124,16 @@ export function start(dotNet, root) {
         },
     };
 }
+
+// The home server was off and is back (the phone app's status watch says so): pictures that failed to load while it was off
+// are asked for again. A browser never tries a failed picture again by itself. Only pictures inside `containerSelector`
+// that really failed (finished with no pixels) are touched; a picture that has not started loading yet (lazy) is left alone.
+export function retryBrokenImages(containerSelector) {
+    for (const img of document.querySelectorAll(`${containerSelector} img`)) {
+        const src = img.getAttribute('src');
+        if (src && img.complete && img.naturalWidth === 0) {
+            img.removeAttribute('src');
+            img.setAttribute('src', src);
+        }
+    }
+}

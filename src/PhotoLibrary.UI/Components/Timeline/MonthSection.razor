@@ -16,8 +16,8 @@
         <div class="month-placeholder" data-testid="month-placeholder" style="height:@Px(Layout.HeightFor(Month.Count))">
             @if (Month.Error is not null)
             {
-                <div class="month-error" role="alert">
-                    <span>Could not load these photos.</span>
+                <div class="@ErrorClass" role="@ErrorRole">
+                    <span data-testid="month-error-text">@(Calm && ServerOff ? "Your server is off. These photos appear when it is back." : "Could not load these photos.")</span>
                     <button type="button" class="button-secondary" @onclick="RetryAsync">Try again</button>
                 </div>
             }
@@ -60,8 +60,8 @@
                  style="height:@Px(Layout.RestHeight(Month.Count, Month.Items.Count))">
                 @if (Month.Error is not null)
                 {
-                    <div class="month-error" role="alert">
-                        <span>Could not load the rest of these photos.</span>
+                    <div class="@ErrorClass" role="@ErrorRole">
+                        <span data-testid="month-error-text">@(Calm && ServerOff ? "Your server is off. The rest appears when it is back." : "Could not load the rest of these photos.")</span>
                         <button type="button" class="button-secondary" @onclick="RetryAsync">Try again</button>
                     </div>
                 }
@@ -81,20 +81,39 @@
     [Parameter]
     public EventCallback<string> OnRetry { get; set; }
 
+    /// <summary>
+    /// True in the phone app (it has a status watch): a month that cannot load is shown calm and grey, not red, because the
+    /// home server is probably just off. The web app leaves it false: nothing changes there.
+    /// </summary>
+    [Parameter]
+    public bool Calm { get; set; }
+
+    /// <summary>The status watch says the server is off (only used with <see cref="Calm"/>): the words say so.</summary>
+    [Parameter]
+    public bool ServerOff { get; set; }
+
+    private string ErrorClass => Calm ? "month-error month-calm" : "month-error";
+
+    private string ErrorRole => Calm ? "status" : "alert";
+
     private int _drawnVersion = -1;
     private GridLayout _drawnLayout;
+    private bool _drawnCalm;
+    private bool _drawnOff;
 
-    // A month is drawn again only when it changed (or the grid got another shape). With hundreds of months,
-    // every change of one month would otherwise draw all of them again.
+    // A month is drawn again only when it changed (or the grid got another shape, or the server went off / came back).
+    // With hundreds of months, every change of one month would otherwise draw all of them again.
     protected override bool ShouldRender()
     {
-        if (_drawnVersion == Month.Version && _drawnLayout == Layout)
+        if (_drawnVersion == Month.Version && _drawnLayout == Layout && _drawnCalm == Calm && _drawnOff == ServerOff)
         {
             return false;
         }
 
         _drawnVersion = Month.Version;
         _drawnLayout = Layout;
+        _drawnCalm = Calm;
+        _drawnOff = ServerOff;
         return true;
     }
 

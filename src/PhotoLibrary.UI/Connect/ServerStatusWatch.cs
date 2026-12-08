@@ -130,6 +130,18 @@ public sealed class ServerStatusWatch : IDisposable
         }
     }
 
+    /// <summary>"18:42", "yesterday 18:42", ... for the calm box ("last seen ..."). Null when the app has never seen the server on.</summary>
+    public string? LastSeenText
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _lastSeen is { } seen ? ServerStatusTexts.LastSeen(seen, _time, _culture ?? CultureInfo.CurrentCulture) : null;
+            }
+        }
+    }
+
     /// <summary>What the chip says.</summary>
     public string Text
     {
@@ -164,6 +176,21 @@ public sealed class ServerStatusWatch : IDisposable
         }
 
         timer?.Dispose();
+    }
+
+    /// <summary>
+    /// The phone's network changed (Wi-Fi to mobile data, home to a café, ...): asks at once, but only while the app is on the
+    /// screen (between <see cref="Resume"/> and <see cref="Pause"/>); in the background nothing is asked (battery). Never throws.
+    /// </summary>
+    public Task NetworkChanged()
+    {
+        bool onTheScreen;
+        lock (_lock)
+        {
+            onTheScreen = _timer is not null;
+        }
+
+        return onTheScreen ? CheckSafelyAsync() : Task.CompletedTask;
     }
 
     /// <summary>

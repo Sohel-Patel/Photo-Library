@@ -63,6 +63,18 @@ public static class MauiProgram
         services.AddSingleton(services => new TimelineClient(NewPageClient(services)));
         services.AddSingleton(services => new TrashClient(NewPageClient(services)));
 
+        // Is the home server on? (task 3.4) The chip in the title row, the calm box and the grids that load again by themselves when
+        // the server is back. App.xaml.cs starts and pauses it with the window; it must exist before the first question is asked
+        // (AppGate / AppStart), so the App makes it first. "Last seen" lives in Preferences. The web app has no such watch.
+        services.AddSingleton(services => new ServerStatusClient(NewPageClient(services)));
+        services.AddSingleton<ILastSeenStore, PreferencesLastSeenStore>();
+        services.AddSingleton(services => new ServerStatusWatch(
+            services.GetRequiredService<ServerConnection>(),
+            services.GetRequiredService<ServerTrust>(),
+            services.GetRequiredService<AuthSession>(),
+            services.GetRequiredService<ILastSeenStore>(),
+            services.GetRequiredService<TimeProvider>()));
+
         // Photos and videos: the page asks the APP's address (https://0.0.0.1/api/v1/files/...: the server's links stay short,
         // see FileLinks) and the app fetches the file from the chosen server, through the same chain but with no token
         // handler (a signed link needs none). Android's WebView would block a plain-http picture in an https page.

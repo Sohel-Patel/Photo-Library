@@ -1,17 +1,30 @@
 @using PhotoLibrary.Contracts.Trash
+@using Microsoft.JSInterop
+@using PhotoLibrary.UI.Components.Status
+@using PhotoLibrary.UI.Connect
 @using PhotoLibrary.UI.Timeline
 @using PhotoLibrary.UI.Trash
 @implements IDisposable
 @inject TrashClient Client
+@inject IServiceProvider Services
+@inject IJSRuntime Js
 
 @* The Trash page: what was moved to the trash, with Restore and Delete forever under each item, and Empty trash.
    The rules are in TrashState (plain C#, tested); this file only shows them. The two deleting actions ask first. *@
 @if (_state.LoadError is not null)
 {
-    <div class="error-box" role="alert" data-testid="trash-load-error">
-        <p>@_state.LoadError</p>
-        <button type="button" @onclick="LoadAsync">Try again</button>
-    </div>
+    @if (ServerMayBeOff)
+    {
+        @* The phone app, and the home server is off (or not known yet): a calm grey box, no error words. *@
+        <ServerOffBox />
+    }
+    else
+    {
+        <div class="error-box" role="alert" data-testid="trash-load-error">
+            <p>@_state.LoadError</p>
+            <button type="button" @onclick="LoadAsync">Try again</button>
+        </div>
+    }
 }
 else if (!_state.IsLoaded)
 {
@@ -104,12 +117,74 @@ else if (_askDelete is not null)
     private TrashItem? _askDelete; // the item the "Delete forever?" question is about
     private bool _askEmpty;
     private bool _disposed;
+    private ServerStatusWatch? _watch; // "is the home server on?": only the phone app has one
+
+    // The red error box is for a server that is on and still failed. While it is off (or not known yet) the page is calm.
+    private bool ServerMayBeOff => _watch is not null && _watch.Status != ServerStatus.On;
 
     protected override async Task OnInitializedAsync()
     {
         _state = new TrashState(Client);
         _state.Changed += OnStateChanged;
+        _watch = Services.GetService(typeof(ServerStatusWatch)) as ServerStatusWatch;
+        if (_watch is not null)
+        {
+            _watch.Changed += OnWatchChanged;
+            _watch.CameBackOnline += OnCameBackOnline;
+        }
+
         await LoadAsync();
+    }
+
+    private void OnWatchChanged()
+    {
+        if (!_disposed)
+        {
+            _ = InvokeAsync(StateHasChanged);
+        }
+    }
+
+    // The server was off and is on again: load the trash if it did not load (or the next page if that failed).
+    private void OnCameBackOnline()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _ = InvokeAsync(async () =>
+        {
+            try
+            {
+                await RetryBrokenPicturesAsync();
+                await _state.RetryFailedAsync(_stop.Token);
+
+                // A picture that was asked for while the server was off can still be on its way to failing (the app tries up to three
+                // times, 3 seconds each): look once more after that, or it would stay empty.
+                await Task.Delay(BrokenPicturesSecondLook, _stop.Token);
+                await RetryBrokenPicturesAsync();
+            }
+            catch (OperationCanceledException) when (_stop.IsCancellationRequested)
+            {
+                // The page was closed meanwhile.
+            }
+        });
+    }
+
+    private static readonly TimeSpan BrokenPicturesSecondLook = TimeSpan.FromSeconds(12);
+
+    // Thumbnails that failed while the server was off stay empty: the browser does not try a failed picture again by itself.
+    private async Task RetryBrokenPicturesAsync()
+    {
+        try
+        {
+            await using var module = await Js.InvokeAsync<IJSObjectReference>("import", "./_content/PhotoLibrary.UI/js/timeline.js");
+            await module.InvokeVoidAsync("retryBrokenImages", ".trash-grid");
+        }
+        catch (JSDisconnectedException)
+        {
+            // The browser page is already gone.
+        }
     }
 
     private async Task LoadAsync()
@@ -201,6 +276,12 @@ else if (_askDelete is not null)
     public void Dispose()
     {
         _disposed = true;
+        if (_watch is not null)
+        {
+            _watch.Changed -= OnWatchChanged;
+            _watch.CameBackOnline -= OnCameBackOnline;
+        }
+
         _state.Changed -= OnStateChanged;
         _stop.Cancel();
         _stop.Dispose();

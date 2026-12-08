@@ -363,6 +363,8 @@ public sealed class TrashCheck : IVisualCheck
         c.Check(shown, $"trash page: the top-bar link opens it, and it shows the {count} deleted items");
 
         c.Check(await c.Page.GetByRole(AriaRole.Heading, new PageGetByRoleOptions { Name = "Trash" }).CountAsync() == 1, "trash page: the heading is \"Trash\"");
+        c.Check(await c.Page.Locator("[data-testid=server-chip], [data-testid=server-off-box], .calm-box").CountAsync() == 0,
+            "trash page: the web app has no \"Server is on / off\" chip and no calm box (only the phone app has them)");
         c.Check((await ClassOfAsync(c, "nav-trash")).Contains("active") && !(await ClassOfAsync(c, "nav-photos")).Contains("active"),
             "trash page: the \"Trash\" link is marked as the current page");
         c.Check(await Text(c, "trash-count") == $"{count} items", $"trash page: it says \"{count} items\" (says \"{await Text(c, "trash-count")}\")");

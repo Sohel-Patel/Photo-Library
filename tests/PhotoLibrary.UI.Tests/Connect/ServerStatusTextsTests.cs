@@ -1,5 +1,6 @@
 using System.Globalization;
 using Microsoft.Extensions.Time.Testing;
+using PhotoLibrary.Contracts.Server;
 using PhotoLibrary.UI.Connect;
 
 namespace PhotoLibrary.UI.Tests.Connect;
@@ -49,6 +50,34 @@ public sealed class ServerStatusTextsTests
         Assert.Equal("yesterday 22:15", ServerStatusTexts.LastSeen(new DateTimeOffset(2026, 12, 31, 22, 15, 0, TimeSpan.Zero), clock, Culture));
         Assert.Equal("30 Dec 2026 22:15", ServerStatusTexts.LastSeen(new DateTimeOffset(2026, 12, 30, 22, 15, 0, TimeSpan.Zero), clock, Culture));
     }
+
+    private static ServerStatusResponse Status(long roomBytes, long maxUploadBytes, bool accepted = true, string? reason = null) =>
+        new(roomBytes, "Disk", accepted, reason, 0, null, maxUploadBytes, 1000, ["image/jpeg"]);
+
+    private const long Gb = 1024L * 1024 * 1024;
+    private const long Mb = 1024L * 1024;
+
+    [Fact]
+    public void Room_SaysFreeSpaceAndLargestFile() =>
+        Assert.Equal("120 GB free for your photos · largest file 4,096 MB", ServerStatusTexts.Room(Status(120 * Gb, 4096 * Mb)));
+
+    [Theory]
+    [InlineData(8.3, "8.3 GB")]
+    [InlineData(1.5, "1.5 GB")]
+    [InlineData(0.5, "512 MB")]
+    [InlineData(0, "0 MB")]
+    public void Room_SmallerSizes_AreShownInTheirOwnUnit(double gigabytes, string expected) =>
+        Assert.Equal($"{expected} free for your photos · largest file 200 MB", ServerStatusTexts.Room(Status((long)(gigabytes * Gb), 200 * Mb)));
+
+    [Fact]
+    public void Room_WhenUploadsAreNotAccepted_GivesTheServersReason() =>
+        Assert.Equal(
+            "The server's disk is almost full: 5.1 GB free, and 5 GB must stay free.",
+            ServerStatusTexts.Room(Status(0, 4096 * Mb, accepted: false, reason: "The server's disk is almost full: 5.1 GB free, and 5 GB must stay free.")));
+
+    [Fact]
+    public void Room_WhenUploadsAreNotAcceptedAndNoReason_StillSaysSomething() =>
+        Assert.Equal("Your server cannot take more photos right now.", ServerStatusTexts.Room(Status(0, 4096 * Mb, accepted: false)));
 
     [Fact]
     public void NeverSeen_SaysOnlyThatTheServerIsOff() =>

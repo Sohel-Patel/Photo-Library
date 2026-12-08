@@ -75,8 +75,9 @@ public class ConnectSettingsTests
         // asks server/info and compares the ServerId first (ServerTrust.Reset makes the old "yes" invalid).
         var app = MobileProjectFiles.Read("App.xaml.cs");
 
-        Assert.Contains("Connectivity.Current.ConnectivityChanged += (_, _) => _trust.Reset();", app);
-        Assert.Contains("window.Resumed += (_, _) => _trust.Reset();", app);
+        // Since task 3.4c both handlers also tell the status watch (see ServerStatusScreensTests); the Reset stays in both.
+        Assert.Matches(@"ConnectivityChanged \+= \(_, _\) =>\s*\{\s*_trust\.Reset\(\);", app);
+        Assert.Matches(@"window\.Resumed \+= \(_, _\) =>\s*\{\s*_trust\.Reset\(\);", app);
     }
 
     [Fact]

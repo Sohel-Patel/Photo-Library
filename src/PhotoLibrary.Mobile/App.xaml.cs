@@ -7,24 +7,44 @@ public partial class App : Application
 {
     private readonly ServerTrust _trust;
     private readonly AppFileRequests _files;
+    private readonly ServerStatusWatch _status;
 
-    public App(ServerTrust trust, AppFileRequests files)
+    // The watch is asked for here, before anything else asks the server a question: it must hear the answer of the app start,
+    // so the chip is right from the first screen.
+    public App(ServerTrust trust, AppFileRequests files, ServerStatusWatch status)
     {
         _trust = trust;
         _files = files;
+        _status = status;
         InitializeComponent();
 
         // The network changed (Wi-Fi to mobile data, home to a café, ...): the server at the saved address may be another one now.
-        // The app asks it who it is before it sends anything private again (see ServerTrust).
-        Connectivity.Current.ConnectivityChanged += (_, _) => _trust.Reset();
+        // The app asks it who it is before it sends anything private again (see ServerTrust), and the status watch asks at once
+        // (only while the app is on the screen).
+        Connectivity.Current.ConnectivityChanged += (_, _) =>
+        {
+            _trust.Reset();
+            _ = _status.NetworkChanged();
+        };
     }
 
     protected override Window CreateWindow(IActivationState? activationState)
     {
         var window = new Window(new MainPage(_files)) { Title = "PhotoLibrary" };
 
-        // Back on the screen after a while (the phone may have changed network without telling an app that was not running).
-        window.Resumed += (_, _) => _trust.Reset();
+        // Back on the screen after a while (the phone may have changed network without telling an app that was not running):
+        // ask the server who it is, and start the regular "is the server on?" checks again.
+        window.Resumed += (_, _) =>
+        {
+            _trust.Reset();
+            _ = _status.Resume();
+        };
+
+        // Off the screen: no checks in the background (battery). The next Resumed asks at once.
+        window.Stopped += (_, _) => _status.Pause();
+
+        // The first start: the window is on the screen (Resumed only comes after a Stopped).
+        _ = _status.Resume();
         return window;
     }
 }

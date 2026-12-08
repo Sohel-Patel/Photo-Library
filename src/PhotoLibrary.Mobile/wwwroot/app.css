@@ -188,6 +188,43 @@ button:disabled {
     margin: 12px 12px 4px;
 }
 
+/* The title row of the three tabs: the title, and the "Server is on / off" chip on the right (it may take two lines). */
+.title-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.title-row h1 {
+    flex: none;
+    margin-bottom: 0;
+}
+
+.title-row .status-chip {
+    flex: 0 1 auto;
+    min-width: 0;
+}
+
+.tab-content .title-row,
+.app-page .title-row {
+    margin-bottom: 1rem;
+}
+
+/* The Photos page has no side padding (its grid needs the full width), so its calm box gets its own inset. */
+.tabs-page > .calm-box {
+    margin-left: max(12px, env(safe-area-inset-left, 0px));
+    margin-right: max(12px, env(safe-area-inset-right, 0px));
+}
+
+.tab-title-row {
+    padding-right: max(12px, env(safe-area-inset-right, 0px));
+}
+
+.tab-title-row .tab-title {
+    margin-bottom: 8px;
+}
+
 .tab-content {
     padding: 12px;
     padding-left: max(12px, env(safe-area-inset-left, 0px));
