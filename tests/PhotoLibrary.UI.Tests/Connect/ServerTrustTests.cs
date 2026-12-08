@@ -69,6 +69,23 @@ public sealed class ServerTrustTests : IDisposable
     }
 
     [Fact]
+    public async Task AfterARequestFailed_AStrangerAtTheAddress_GetsNoToken()
+    {
+        // The café Wi-Fi rule: the home server goes away (the request fails), and the café hands out the same address.
+        var page = await LoggedInPageAsync();
+        _app.Server.IsDown = true;
+        await Assert.ThrowsAsync<HttpRequestException>(() => page.GetAsync("api/v1/test"));
+        Assert.False(_app.Trust.IsVerified); // the old "yes" is gone
+        _app.Server.IsDown = false;
+        _app.Server.ServerId = ConnectTestApp.OtherServerId; // the stranger's server answers
+        _app.Server.Log.Clear();
+
+        await Assert.ThrowsAsync<DifferentServerException>(() => page.GetAsync("api/v1/test"));
+
+        Assert.Equal([Info], _app.Server.Log); // the question, and no token
+    }
+
+    [Fact]
     public async Task ChoosingAnotherAddress_AsksTheServerAtTheNewAddress()
     {
         var page = await LoggedInPageAsync();
@@ -216,6 +233,141 @@ public sealed class ServerTrustTests : IDisposable
 
         Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
         Assert.Equal(2, _app.Server.InfoCalls); // the first answer was thrown away
+    }
+
+    // ----- Task 3.4: asking on purpose, hearing the answers, the 3 second limit -----
+
+    [Fact]
+    public async Task CheckNow_AsksTheServerAgain_EvenAfterAYes()
+    {
+        await LoggedInPageAsync();
+        Assert.True(_app.Trust.IsVerified); // a "yes" is kept
+        _app.Server.Log.Clear();
+
+        var answer = await _app.Trust.CheckNowAsync(CancellationToken.None);
+
+        Assert.Equal(TrustAnswer.Verified, answer);
+        Assert.Equal([Info], _app.Server.Log); // it asked, although the yes still counted
+    }
+
+    [Fact]
+    public async Task CheckNow_WhenTheServerIsOff_SaysCannotReach_AndForgetsTheYes()
+    {
+        await LoggedInPageAsync();
+        _app.Server.IsDown = true;
+
+        var answer = await _app.Trust.CheckNowAsync(CancellationToken.None);
+
+        Assert.Equal(TrustAnswer.CannotReach, answer);
+        Assert.False(_app.Trust.IsVerified);
+    }
+
+    [Fact]
+    public async Task CheckNow_DoesNotMakeOtherRequestsAskAgain()
+    {
+        var page = await LoggedInPageAsync();
+        var gate = HoldTheAnswer();
+        _app.Server.Log.Clear();
+
+        var check = _app.Trust.CheckNowAsync(CancellationToken.None);
+        await TestApp.WaitUntilAsync(() => _app.Server.InfoCalls == 1);
+        var request = page.GetAsync("api/v1/test"); // another part of the app wants to send something meanwhile
+        await Task.Delay(100); // time for a second question, if the code were to ask one
+        gate.SetResult();
+        await check;
+        var answer = await request;
+
+        Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
+        Assert.Equal(1, _app.Server.InfoCalls); // the request shared the question of the check (Reset would have made it ask twice)
+    }
+
+    [Fact]
+    public async Task Answered_IsRaisedForEveryQuestion()
+    {
+        var page = await LoggedInPageAsync();
+        var answers = new List<TrustAnswer>();
+        _app.Trust.Answered += answers.Add;
+
+        _app.Trust.Reset();
+        await page.GetAsync("api/v1/test"); // asks, then sends
+        await page.GetAsync("api/v1/test"); // the yes is kept: no question, no answer
+        await _app.Trust.CheckNowAsync(CancellationToken.None);
+        _app.Server.IsDown = true;
+        await _app.Trust.CheckNowAsync(CancellationToken.None);
+        _app.Server.IsDown = false;
+        _app.Server.ServerId = ConnectTestApp.OtherServerId;
+        await _app.Trust.CheckNowAsync(CancellationToken.None);
+
+        Assert.Equal([TrustAnswer.Verified, TrustAnswer.Verified, TrustAnswer.CannotReach, TrustAnswer.DifferentServer], answers);
+    }
+
+    [Fact]
+    public async Task Answered_IsNotRaisedForAnAnswerThatWasThrownAway()
+    {
+        var page = await LoggedInPageAsync();
+        _app.Trust.Reset();
+        var gate = HoldTheAnswer();
+        _app.Server.Log.Clear();
+        var answers = new List<TrustAnswer>();
+        _app.Trust.Answered += answers.Add;
+
+        var request = page.GetAsync("api/v1/test");
+        await TestApp.WaitUntilAsync(() => _app.Server.InfoCalls == 1); // the first question is on its way
+        _app.Trust.Reset(); // the network changed while the first answer was on its way
+        gate.SetResult();
+        await request;
+
+        Assert.Equal([TrustAnswer.Verified], answers); // only the answer that counts
+    }
+
+    [Fact]
+    public async Task Answered_IsNotRaised_WhenNoServerIsChosen()
+    {
+        var answers = new List<TrustAnswer>();
+        _app.Trust.Answered += answers.Add;
+
+        var answer = await _app.Trust.CheckNowAsync(CancellationToken.None);
+
+        Assert.Equal(TrustAnswer.CannotReach, answer);
+        Assert.Empty(answers); // nothing was asked
+        Assert.Empty(_app.Server.Log);
+    }
+
+    [Fact]
+    public async Task RequestFailed_IsRaised_WhenARealRequestDoesNotGetThrough()
+    {
+        var page = await LoggedInPageAsync();
+        var failures = 0;
+        _app.Trust.RequestFailed += () => failures++;
+
+        _app.Server.IsDown = true;
+        await Assert.ThrowsAsync<HttpRequestException>(() => page.GetAsync("api/v1/test"));
+
+        Assert.Equal(1, failures);
+        Assert.False(_app.Trust.IsVerified);
+    }
+
+    [Fact]
+    public async Task TrustQuestion_GivesUpAfter3Seconds_ConnectScreenAfter5()
+    {
+        await _app.SaveServerAsync();
+        _app.Server.InfoAnswer = async cancellationToken =>
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken); // the server never answers
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        };
+        Assert.Equal(TimeSpan.FromSeconds(3), ServerTrust.QuestionTimeout);
+        Assert.Equal(TimeSpan.FromSeconds(5), ServerConnector.Timeout);
+
+        var question = _app.Trust.CheckNowAsync(CancellationToken.None);
+        var connect = _app.Connector.ConnectAsync("192.168.1.20", CancellationToken.None);
+        _app.Clock.Advance(TimeSpan.FromSeconds(2.9));
+        Assert.False(question.IsCompleted);
+        _app.Clock.Advance(TimeSpan.FromSeconds(0.2)); // 3.1 s: the trust question gave up
+        Assert.Equal(TrustAnswer.CannotReach, await question);
+        Assert.False(connect.IsCompleted); // the Connect screen still waits
+        _app.Clock.Advance(TimeSpan.FromSeconds(2)); // 5.1 s
+        Assert.Equal(ConnectProblem.CannotReach, (await connect).Problem);
     }
 
     // ----- Helpers -----

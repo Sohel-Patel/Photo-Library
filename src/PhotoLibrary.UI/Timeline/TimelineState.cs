@@ -237,6 +237,34 @@ public sealed class TimelineState(TimelineClient client, int maxLoadedItems = Ti
         return LoadPendingAsync(cancellationToken);
     }
 
+    /// <summary>
+    /// The server is back (the status watch says so): tries again what failed, without anybody tapping "Try again". The list
+    /// of months, if it could not be loaded, and every month that had an error. A month loads its photos again only when it
+    /// is near the screen (like always). Nothing failed: nothing happens.
+    /// </summary>
+    public async Task RetryFailedAsync(CancellationToken cancellationToken)
+    {
+        if (LoadError is not null && !LoadingMonths)
+        {
+            await LoadMonthsAsync(cancellationToken);
+        }
+
+        var cleared = false;
+        foreach (var month in _months.Where(month => month.Error is not null))
+        {
+            month.Error = null;
+            month.Version++;
+            cleared = true;
+        }
+
+        if (cleared)
+        {
+            Changed?.Invoke();
+        }
+
+        await LoadPendingAsync(cancellationToken);
+    }
+
     private async Task LoadPageAsync(MonthState month, CancellationToken cancellationToken)
     {
         var generation = month.Generation;

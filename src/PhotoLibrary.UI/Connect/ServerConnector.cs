@@ -82,9 +82,13 @@ public sealed class ServerConnector
             : Failed(ConnectProblem.NotAnAddress, parsed.Error!, null);
     }
 
-    public async Task<ConnectResult> ProbeAsync(Uri address, CancellationToken cancellationToken)
+    /// <summary>
+    /// Asks <c>server/info</c> at the address. <paramref name="limit"/> is how long the server may take; none given:
+    /// <see cref="Timeout"/> (5 s, the Connect screen). The regular "is it on?" question of the app uses a shorter one.
+    /// </summary>
+    public async Task<ConnectResult> ProbeAsync(Uri address, CancellationToken cancellationToken, TimeSpan? limit = null)
     {
-        using var timeLimit = new CancellationTokenSource(Timeout, _time);
+        using var timeLimit = new CancellationTokenSource(limit ?? Timeout, _time);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeLimit.Token);
         try
         {

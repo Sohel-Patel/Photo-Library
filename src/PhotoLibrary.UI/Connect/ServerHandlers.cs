@@ -88,12 +88,12 @@ public sealed class ServerIdentityHandler(ServerTrust trust) : DelegatingHandler
         }
         catch (HttpRequestException)
         {
-            trust.Reset(); // unreachable now: after the next success, the server may be a different one
+            trust.NoteRequestFailed(); // unreachable now: after the next success, the server may be a different one
             throw;
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            trust.Reset(); // a time limit, not the caller giving up
+            trust.NoteRequestFailed(); // a time limit, not the caller giving up
             throw;
         }
     }

@@ -29,10 +29,19 @@ public sealed class DifferentServerException(Uri address) : HttpRequestException
 /// <item>Many requests at the same moment share one question. If the network changes while the question is on its way, the
 /// answer is not trusted and the question is asked again.</item>
 /// </list>
-/// Task 3.4 (online / offline) uses <see cref="VerifyAsync"/> for its regular check.
+/// Task 3.4 (online / offline): <see cref="CheckNowAsync"/> asks again on purpose (the regular "is it on?" check),
+/// <see cref="Answered"/> lets the status watch hear every answer, and <see cref="RequestFailed"/> tells it that a real
+/// request did not get through.
 /// </summary>
 public sealed class ServerTrust
 {
+    /// <summary>
+    /// How long the server may take to answer "who are you?". Shorter than the Connect screen's
+    /// <see cref="ServerConnector.Timeout"/>: this question is asked all the time, and a silent server (a laptop that is
+    /// switched off) must not keep the app waiting.
+    /// </summary>
+    public static readonly TimeSpan QuestionTimeout = TimeSpan.FromSeconds(3);
+
     private const int MaxTries = 3;
 
     private readonly ServerConnection _connection;
@@ -64,6 +73,19 @@ public sealed class ServerTrust
     /// <summary>Raised when another server answered; the text is the message for the person.</summary>
     public event Action<string>? DifferentServerFound;
 
+    /// <summary>
+    /// Raised after every real question to the server (app start, after a failed request, a network change, the app back on
+    /// the screen, the status watch's own checks), with what the server said. Not raised when nothing was asked (no server
+    /// chosen) or when the picture changed while the question was on its way (that answer is thrown away and asked again).
+    /// </summary>
+    public event Action<TrustAnswer>? Answered;
+
+    /// <summary>
+    /// Raised when a real request did not get through (see <see cref="NoteRequestFailed"/>). The status watch asks at once
+    /// whether the server is still on, instead of waiting for its next regular check.
+    /// </summary>
+    public event Action? RequestFailed;
+
     /// <summary>The picture may have changed (network change, app back on the screen, a failed request): ask again before the next request.</summary>
     public void Reset()
     {
@@ -72,6 +94,31 @@ public sealed class ServerTrust
             _verified = false;
             _generation++;
         }
+    }
+
+    /// <summary>
+    /// A real request failed because the server could not be reached: forget the yes (<see cref="Reset"/>) and tell the
+    /// listeners (<see cref="RequestFailed"/>).
+    /// </summary>
+    public void NoteRequestFailed()
+    {
+        Reset();
+        RequestFailed?.Invoke();
+    }
+
+    /// <summary>
+    /// Asks the server who it is again, even when the last answer was "yes" (nothing has happened to the network, the app
+    /// only wants to know that the server is still there). Unlike <see cref="Reset"/> it does NOT make requests that are on
+    /// their way ask again: they share this question. Sends no token.
+    /// </summary>
+    public Task<TrustAnswer> CheckNowAsync(CancellationToken cancellationToken)
+    {
+        lock (_lock)
+        {
+            _verified = false;
+        }
+
+        return VerifyAsync(cancellationToken);
     }
 
     /// <summary>Asks the server who it is, unless the last answer still counts. Sends no token.</summary>
@@ -103,7 +150,7 @@ public sealed class ServerTrust
             if (mine is not null)
             {
                 // Started outside the lock (an event handler may call back into this class). The question has its own time
-                // limit (ServerConnector.Timeout) and is not tied to this caller's token: other callers share the answer.
+                // limit (QuestionTimeout) and is not tied to this caller's token: other callers share the answer.
                 _ = RunQuestionAsync(generation, mine);
             }
 
@@ -168,7 +215,7 @@ public sealed class ServerTrust
             return TrustAnswer.CannotReach;
         }
 
-        var result = await _connector.ProbeAsync(saved.Address, CancellationToken.None);
+        var result = await _connector.ProbeAsync(saved.Address, CancellationToken.None, QuestionTimeout);
         var answer = result switch
         {
             { Succeeded: true, Info.ServerId: { } id } when id == saved.ServerId => TrustAnswer.Verified,
@@ -176,9 +223,11 @@ public sealed class ServerTrust
             _ => TrustAnswer.DifferentServer,
         };
 
+        bool stillCurrent;
         lock (_lock)
         {
-            if (answer == TrustAnswer.Verified && generation == _generation)
+            stillCurrent = generation == _generation;
+            if (answer == TrustAnswer.Verified && stillCurrent)
             {
                 _verified = true;
             }
@@ -187,6 +236,11 @@ public sealed class ServerTrust
         if (answer == TrustAnswer.DifferentServer)
         {
             DifferentServerFound?.Invoke(ConnectTexts.NotTheServerYouLoggedInTo(saved.Address));
+        }
+
+        if (stillCurrent)
+        {
+            Answered?.Invoke(answer);
         }
 
         return answer;

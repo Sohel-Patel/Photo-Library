@@ -82,6 +82,18 @@ internal sealed class FakeServer(FakeTimeProvider deviceClock) : HttpMessageHand
     /// </summary>
     public Func<CancellationToken, Task<HttpResponseMessage>>? InfoAnswer { get; set; }
 
+    /// <summary>What <c>server/status</c> answers (needs a login). Default: 120 GB of room, uploads accepted.</summary>
+    public ServerStatusResponse Status { get; set; } = new(
+        RoomBytes: 120L * 1024 * 1024 * 1024,
+        LimitedBy: "Disk",
+        UploadsAccepted: true,
+        Reason: null,
+        UserUsedBytes: 5L * 1024 * 1024 * 1024,
+        UserQuotaBytes: null,
+        MaxUploadSizeBytes: 4096L * 1024 * 1024,
+        MaxHashesPerCheck: 1000,
+        AcceptedMimeTypes: ["image/jpeg", "video/mp4"]);
+
     public int? FixedMaxStorageGb { get; set; }
 
     /// <summary>What <c>check-folder</c> answers. Default: a good folder on a big disk (1000 GB, 800 GB free).</summary>
@@ -191,6 +203,9 @@ internal sealed class FakeServer(FakeTimeProvider deviceClock) : HttpMessageHand
                 return Json(new ServerInfoResponse(
                     "PhotoLibrary", "1.0.0", SetupDone, StorageReady: StorageFolder is not null, ServerName,
                     ServerId: StorageFolder is null ? null : ServerId)); // like the real server: no id in setup mode
+
+            case "/api/v1/server/status":
+                return IsAuthorized(request) ? Json(Status) : Problem("Not logged in.");
 
             case "/api/v1/setup/state":
                 return SetupDone ? Conflict("Setup is already done.") : Json(new SetupStateResponse(

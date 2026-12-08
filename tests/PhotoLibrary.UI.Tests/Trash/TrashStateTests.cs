@@ -360,4 +360,78 @@ public sealed class TrashStateTests : IDisposable
         Assert.True(afterLoad > 0);
         Assert.True(changes > afterLoad);
     }
+
+    // ----- The server is back (task 3.4): what failed to load is tried again by itself -----
+
+    [Fact]
+    public async Task RetryFailed_LoadsTheFirstPageAgain()
+    {
+        Library.Months.Add(new("2026-12", 5));
+        Library.PutInTrash("2026-12", 1);
+        var state = await StartAsync();
+        _app.Server.IsDown = true;
+        await state.LoadAsync(_ct);
+        Assert.NotNull(state.LoadError);
+
+        _app.Server.IsDown = false;
+        await state.RetryFailedAsync(_ct);
+
+        Assert.Null(state.LoadError);
+        Assert.True(state.IsLoaded);
+        Assert.Single(state.Items);
+    }
+
+    [Fact]
+    public async Task RetryFailed_AfterAFailedShowMore_LoadsTheNextPage()
+    {
+        Library.Months.Add(new("2026-12", 5));
+        Library.TrashPageSize = 2;
+        Library.PutInTrash("2026-12", 0);
+        Library.PutInTrash("2026-12", 1);
+        Library.PutInTrash("2026-12", 2);
+        var state = await StartAsync();
+        await state.LoadAsync(_ct);
+        _app.Server.IsDown = true;
+        await state.ShowMoreAsync(_ct);
+        Assert.NotNull(state.LoadError);
+        Assert.Equal(2, state.Items.Count);
+
+        _app.Server.IsDown = false;
+        await state.RetryFailedAsync(_ct);
+
+        Assert.Null(state.LoadError);
+        Assert.Equal(3, state.Items.Count);
+    }
+
+    [Fact]
+    public async Task RetryFailed_WhenNothingFailed_AsksTheServerNothing()
+    {
+        Library.Months.Add(new("2026-12", 5));
+        Library.PutInTrash("2026-12", 1);
+        var state = await StartAsync();
+        await state.LoadAsync(_ct);
+        _app.Server.Log.Clear();
+
+        await state.RetryFailedAsync(_ct);
+
+        Assert.Empty(_app.Server.Log);
+    }
+
+    [Fact]
+    public async Task RetryFailed_DoesNotRepeatARestoreThatFailed()
+    {
+        Library.Months.Add(new("2026-12", 5));
+        var item = Library.PutInTrash("2026-12", 1);
+        var state = await StartAsync();
+        await state.LoadAsync(_ct);
+        _app.Server.IsDown = true;
+        await state.RestoreAsync(item, _ct);
+        Assert.NotNull(state.ActionError);
+        _app.Server.IsDown = false;
+        Library.RestoreRequests.Clear();
+
+        await state.RetryFailedAsync(_ct); // the person decides whether to restore again
+
+        Assert.Empty(Library.RestoreRequests);
+    }
 }

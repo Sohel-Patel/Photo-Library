@@ -375,6 +375,84 @@ public sealed class TimelineStateTests : IDisposable
         Assert.Equal(5, Month(state, "2026-12").Items.Count);
     }
 
+    // ----- The server is back (task 3.4): what failed is tried again by itself -----
+
+    [Fact]
+    public async Task RetryFailed_LoadsTheListOfMonthsAgain()
+    {
+        Library.Months.Add(new("2026-12", 5));
+        await _app.LoginAsync();
+        var state = new TimelineState(new TimelineClient(_app.Api));
+        _app.Server.IsDown = true;
+        await state.LoadMonthsAsync(_ct);
+        Assert.NotNull(state.LoadError);
+
+        _app.Server.IsDown = false;
+        await state.RetryFailedAsync(_ct);
+
+        Assert.Null(state.LoadError);
+        Assert.True(state.MonthsLoaded);
+        Assert.Single(state.Months);
+    }
+
+    [Fact]
+    public async Task RetryFailed_LoadsEveryFailedMonthThatIsNearTheScreen()
+    {
+        Library.Months.AddRange([new("2026-12", 5), new("2026-11", 5), new("2026-10", 5)]);
+        Library.MonthsThatFail.Add("2026-12");
+        Library.MonthsThatFail.Add("2026-11");
+        var state = await StartAsync();
+        state.SetNear("2026-12", true);
+        state.SetNear("2026-11", true);
+        await state.LoadPendingAsync(_ct);
+        state.SetNear("2026-11", false); // the person scrolled on: this month is not near any more
+        var changes = 0;
+        state.Changed += () => changes++;
+        Library.MonthsThatFail.Clear();
+
+        await state.RetryFailedAsync(_ct);
+
+        Assert.Null(Month(state, "2026-12").Error);
+        Assert.Equal(5, Month(state, "2026-12").Items.Count); // near: loaded
+        Assert.Null(Month(state, "2026-11").Error); // not near: ready, loads when it comes near
+        Assert.Empty(Month(state, "2026-11").Items);
+        Assert.True(changes > 0);
+    }
+
+    [Fact]
+    public async Task RetryFailed_WhenStillOff_KeepsTheErrors_AndTriesAgainNextTime()
+    {
+        Library.Months.Add(new("2026-12", 5));
+        Library.MonthsThatFail.Add("2026-12");
+        var state = await StartAsync();
+        state.SetNear("2026-12", true);
+        await state.LoadPendingAsync(_ct);
+
+        await state.RetryFailedAsync(_ct); // the server still fails
+        Assert.NotNull(Month(state, "2026-12").Error);
+
+        Library.MonthsThatFail.Clear();
+        await state.RetryFailedAsync(_ct);
+
+        Assert.Null(Month(state, "2026-12").Error);
+        Assert.Equal(5, Month(state, "2026-12").Items.Count);
+    }
+
+    [Fact]
+    public async Task RetryFailed_WhenNothingFailed_AsksTheServerNothing()
+    {
+        Library.Months.Add(new("2026-12", 5));
+        var state = await StartAsync();
+        state.SetNear("2026-12", true);
+        await state.LoadPendingAsync(_ct);
+        _app.Server.Log.Clear();
+
+        await state.RetryFailedAsync(_ct);
+
+        Assert.Empty(_app.Server.Log);
+        Assert.Equal(5, Month(state, "2026-12").Items.Count);
+    }
+
     // ----- Moving an item to the trash -----
 
     [Fact]

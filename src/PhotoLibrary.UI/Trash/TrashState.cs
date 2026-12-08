@@ -116,6 +116,21 @@ public sealed class TrashState(TrashClient client)
         Changed?.Invoke();
     }
 
+    /// <summary>
+    /// The server is back (the status watch says so): tries again what failed to load, without anybody tapping "Try again".
+    /// The first page if it never arrived, else the next page. Nothing failed: nothing happens. (A Restore or Delete that failed
+    /// is not repeated by itself: the person decides.)
+    /// </summary>
+    public Task RetryFailedAsync(CancellationToken cancellationToken)
+    {
+        if (LoadError is null)
+        {
+            return Task.CompletedTask;
+        }
+
+        return IsLoaded ? ShowMoreAsync(cancellationToken) : LoadAsync(cancellationToken);
+    }
+
     /// <summary>Brings the item back into the timeline. It leaves the list when the server has done it.</summary>
     public async Task RestoreAsync(Guid assetId, CancellationToken cancellationToken)
     {
