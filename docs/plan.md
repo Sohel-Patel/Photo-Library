@@ -429,7 +429,8 @@ Progress:
   home network only, the server id check before any token is sent (`ServerTrust`), phone check `3.2` passes. Details and
   results: `docs/tasks/3.2-connect-and-login.md`.
 - **3.3 done (2026-12-08):** photo grid, viewer, video, Download, Trash and the Back button in the app; Back on a root screen moves the app to the background. Phone checks 3.1, 3.2 and 3.3 pass, web checks 2.4, 2.5 and 2.6 pass, `dotnet test` passes (1,415 tests). Web check 2.4 was re-run alone on 2026-12-08 and passes (Release: steady scroll 58.5 and 57.8 frames/s, fast jumps 59.1 and 58.7, slowest frame 50 to 84 ms; limits unchanged). The earlier fail was the busy computer, not the code. Later the same day, task 3.3e (arrow buttons hidden on touch screens, smooth swipe) and task 3.3f (a tap on the picture hides and shows the bar; zoom with double tap, pinch, pan and the sharper original; the "Loading..." text stays when the bar is hidden) were added; the owner's Release phone test of 3.3f passed on 2026-12-08, `dotnet test` passes (1,556 tests) and checks 2.4, 2.5 and 3.3 pass. Details: `docs/tasks/3.3-photos-in-the-app.md` ("3.3d result", "3.3e result", "3.3f result").
-- Next: 3.4 (server online / offline).
+- Next: 3.4 (server online / offline, and `GET /server/status`). Plan with the owner's answers (2026-12-08):
+  `docs/tasks/3.4-online-status.md`.
 
 ## Risks and open decisions
 
