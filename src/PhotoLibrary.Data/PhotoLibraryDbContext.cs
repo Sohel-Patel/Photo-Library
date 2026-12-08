@@ -16,6 +16,7 @@ public class PhotoLibraryDbContext(DbContextOptions<PhotoLibraryDbContext> optio
     public DbSet<Device> Devices => Set<Device>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<ServerSetting> ServerSettings => Set<ServerSetting>();
+    public DbSet<PairingCode> PairingCodes => Set<PairingCode>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -68,6 +69,17 @@ public class PhotoLibraryDbContext(DbContextOptions<PhotoLibraryDbContext> optio
             token.Property(t => t.TokenHash).HasMaxLength(128);
             token.HasIndex(t => t.TokenHash).IsUnique();
             token.HasOne<Device>().WithMany().HasForeignKey(t => t.DeviceId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<PairingCode>(code =>
+        {
+            code.Property(c => c.CodeHash).HasMaxLength(64);
+            code.HasIndex(c => c.CodeHash).IsUnique();
+            // "My live codes": cancelling the older ones when a new one is made.
+            code.HasIndex(c => new { c.UserId, c.UsedAtUtc, c.CancelledAtUtc });
+            // Removing a user removes their codes. A removed device only forgets which code made it.
+            code.HasOne<AppUser>().WithMany().HasForeignKey(c => c.UserId).OnDelete(DeleteBehavior.Cascade);
+            code.HasOne<Device>().WithMany().HasForeignKey(c => c.DeviceId).OnDelete(DeleteBehavior.SetNull);
         });
 
         builder.Entity<ServerSetting>(setting =>

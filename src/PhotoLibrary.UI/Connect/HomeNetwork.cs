@@ -1,5 +1,5 @@
 using System.Net;
-using System.Net.Sockets;
+using PhotoLibrary.Contracts.Networking;
 
 namespace PhotoLibrary.UI.Connect;
 
@@ -67,27 +67,6 @@ public sealed class HomeNetwork(IHostResolver resolver)
         return addresses.All(IsHomeAddress) ? HomeNetworkAnswer.Allowed : HomeNetworkAnswer.NotHomeNetwork;
     }
 
-    public static bool IsHomeAddress(IPAddress address)
-    {
-        if (address.IsIPv4MappedToIPv6)
-        {
-            address = address.MapToIPv4(); // ::ffff:192.168.1.20 is the same address as 192.168.1.20
-        }
-
-        var bytes = address.GetAddressBytes();
-        return address.AddressFamily switch
-        {
-            AddressFamily.InterNetwork =>
-                bytes[0] == 10
-                || (bytes[0] == 172 && bytes[1] is >= 16 and <= 31)
-                || (bytes[0] == 192 && bytes[1] == 168)
-                || (bytes[0] == 169 && bytes[1] == 254)
-                || bytes[0] == 127,
-            AddressFamily.InterNetworkV6 =>
-                IPAddress.IsLoopback(address)
-                || (bytes[0] == 0xfe && (bytes[1] & 0xc0) == 0x80) // fe80::/10 link-local
-                || (bytes[0] & 0xfe) == 0xfc, // fc00::/7 private
-            _ => false,
-        };
-    }
+    /// <summary>The address rule itself lives in <see cref="HomeAddressRules"/>: the server uses the same code for its pairing QR code.</summary>
+    public static bool IsHomeAddress(IPAddress address) => HomeAddressRules.IsHomeAddress(address);
 }

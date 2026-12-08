@@ -15,6 +15,8 @@ public class AuthOptionsValidatorTests
         MinPasswordLength = 8,
         ThumbnailUrlHours = 168,
         OriginalUrlHours = 6,
+        PairingCodeMinutes = 10,
+        PairAttemptsPerMinute = 10,
     };
 
     [Fact]
@@ -113,11 +115,39 @@ public class AuthOptionsValidatorTests
         Assert.Contains("Auth:OriginalUrlHours", result.FailureMessage);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(61)] // more than an hour: too long for a login without a password
+    public void Pairing_code_time_out_of_range_is_an_error(int minutes)
+    {
+        var options = ValidOptions();
+        options.PairingCodeMinutes = minutes;
+
+        var result = Validator.Validate(null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains("Auth:PairingCodeMinutes", result.FailureMessage);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(10001)]
+    public void Pair_attempts_per_minute_out_of_range_is_an_error(int attempts)
+    {
+        var options = ValidOptions();
+        options.PairAttemptsPerMinute = attempts;
+
+        var result = Validator.Validate(null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains("Auth:PairAttemptsPerMinute", result.FailureMessage);
+    }
+
     [Fact]
     public void All_problems_are_reported_together()
     {
         var result = Validator.Validate(null, new AuthOptions()); // everything is 0
 
-        Assert.Equal(7, result.Failures!.Count());
+        Assert.Equal(9, result.Failures!.Count());
     }
 }

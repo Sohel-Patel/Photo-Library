@@ -48,6 +48,16 @@ public sealed class AuthOptionsValidator : IValidateOptions<AuthOptions>
             errors.Add($"Auth:OriginalUrlHours must be 1 or more, but it is {options.OriginalUrlHours}.");
         }
 
+        if (options.PairingCodeMinutes is < 1 or > 60)
+        {
+            errors.Add($"Auth:PairingCodeMinutes must be between 1 and 60, but it is {options.PairingCodeMinutes}.");
+        }
+
+        if (options.PairAttemptsPerMinute is < 1 or > 10000)
+        {
+            errors.Add($"Auth:PairAttemptsPerMinute must be between 1 and 10000, but it is {options.PairAttemptsPerMinute}.");
+        }
+
         return errors.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(errors);
     }
 }

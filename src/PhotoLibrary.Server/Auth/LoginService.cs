@@ -57,7 +57,7 @@ public sealed class LoginService(
             CreatedAtUtc = time.GetUtcNow().UtcDateTime,
         };
         db.Devices.Add(device);
-        var tokens = tokenIssuer.Issue(user, await GetRoleAsync(user), device.Id);
+        var tokens = tokenIssuer.Issue(user, await userManager.GetRoleAsync(user), device.Id);
         await db.SaveChangesAsync(cancellationToken); // saves the device and its refresh token together
 
         logger.LogInformation("'{UserName}' logged in on new device '{DeviceName}' ({DeviceId})", user.UserName, device.Name, device.Id);
@@ -114,7 +114,7 @@ public sealed class LoginService(
             return null;
         }
 
-        var tokens = tokenIssuer.Issue(user, await GetRoleAsync(user), device.Id);
+        var tokens = tokenIssuer.Issue(user, await userManager.GetRoleAsync(user), device.Id);
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return tokens;
@@ -135,7 +135,4 @@ public sealed class LoginService(
         db.RefreshTokens
             .Where(t => t.DeviceId == deviceId && t.RevokedUtc == null)
             .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedUtc, now), cancellationToken);
-
-    private async Task<string> GetRoleAsync(AppUser user) =>
-        (await userManager.GetRolesAsync(user)).Contains(Roles.Admin) ? Roles.Admin : Roles.User;
 }

@@ -264,6 +264,31 @@ public class PhotoLibraryOptionsValidatorTests
     }
 
     [Fact]
+    public void PairingAddresses_ArePlainServerAddresses_Pass()
+    {
+        var options = ValidOptions();
+        options.PairingAddresses = ["http://192.168.1.20:5080", "https://photos.example.com", "http://127.0.0.1:41000"];
+
+        Assert.True(Validator.Validate(null, options).Succeeded);
+    }
+
+    [Theory]
+    [InlineData("192.168.1.20:5080")]
+    [InlineData("http://user:secret@192.168.1.20")]
+    [InlineData("http://192.168.1.20:5080/pair")]
+    [InlineData("")]
+    public void PairingAddress_ThatIsNotAServerAddress_IsAConfigError(string address)
+    {
+        var options = ValidOptions();
+        options.PairingAddresses = [address];
+
+        var result = Validator.Validate(null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains("PairingAddresses", result.FailureMessage);
+    }
+
+    [Fact]
     public void TrashDaysBelowOne_IsAConfigError()
     {
         var options = ValidOptions();

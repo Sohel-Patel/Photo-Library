@@ -1,5 +1,5 @@
 # Codebase Map
-_Last updated: 2026-12-08 (Phase 3: tasks 3.1, 3.2a-c, 3.3a-f and 3.4a-d done)_
+_Last updated: 2026-12-08 (Phase 3: tasks 3.1, 3.2a-c, 3.3a-f, 3.4a-d and 3.5a done)_
 
 ## Stack
 - .NET 10 (SDK pinned in `global.json`), C#, nullable on, warnings are errors (`Directory.Build.props`)
@@ -12,7 +12,7 @@ _Last updated: 2026-12-08 (Phase 3: tasks 3.1, 3.2a-c, 3.3a-f and 3.4a-d done)_
 - `src/PhotoLibrary.Server` — host, REST API `/api/v1`, tus uploads, background jobs, serves the web app
 - `src/PhotoLibrary.Core` — business logic with no ASP.NET Core / EF Core refs (guarded by `tests/PhotoLibrary.Core.Tests/ArchitectureTests.cs`)
 - `src/PhotoLibrary.Data` — `PhotoLibraryDbContext`, entities, migrations
-- `src/PhotoLibrary.Contracts` — DTOs shared by server and clients, one folder per API area
+- `src/PhotoLibrary.Contracts` — DTOs shared by server and clients, one folder per API area (plus `Networking/HomeAddressRules`, the one rule for home-network addresses)
 - `src/PhotoLibrary.UI` — Razor Class Library: shared components + login/token logic (reused by mobile later)
 - `src/PhotoLibrary.Web` — Blazor WASM app: pages, layouts, browser-only services
 - `src/PhotoLibrary.Mobile` — the Android app (.NET MAUI Blazor Hybrid, Android only); see "Mobile app (Phase 3)"
@@ -58,7 +58,7 @@ _Last updated: 2026-12-08 (Phase 3: tasks 3.1, 3.2a-c, 3.3a-f and 3.4a-d done)_
 - `Server/Storage/StorageSetup.cs` — DI registration
 
 ### Database
-- `Data/PhotoLibraryDbContext.cs`, `Data/Entities/` (AppUser, Asset, Device, RefreshToken, ServerSetting)
+- `Data/PhotoLibraryDbContext.cs`, `Data/Entities/` (AppUser, Asset, Device, RefreshToken, ServerSetting, PairingCode)
 - `Data/DatabaseConnection.cs` (WAL), `DatabaseInitializer.cs` (migrate on start), `Server/Database/DatabaseSetup.cs`
 
 ### Auth
@@ -179,6 +179,19 @@ _Last updated: 2026-12-08 (Phase 3: tasks 3.1, 3.2a-c, 3.3a-f and 3.4a-d done)_
 - Run on the phone: see "Commands" in CLAUDE.md
 - Phone check `3.1` (`Checks/PhoneAppCheck.cs`, no login; needs the phone connected and unlocked, `ANDROID_HOME`): helpers in `tools/PhotoLibrary.VisualChecks/Phone/`: `Adb.cs` (finds adb in `%ANDROID_HOME%platform-tools`, picks the ONE phone and says what is wrong if none / two / unauthorized / offline, runs adb with an argument list, screenshots with `exec-out screencap`), `PhoneApp.cs` (install with `dotnet build -t:Install`, `ClearSavedSettingsAsync` = `run-as` delete of `shared_prefs` for a first start, start with `am start -n com.suhel.photos/.MainActivity`, stop, process id, `PackageInfo` from `dumpsys package`), `PhoneWebView.cs` (forwards `webview_devtools_remote_<pid>` to a free port, `ConnectOverCDPAsync` with Playwright (it works for the WebView; no plain-CDP fallback was needed), finds the page `https://0.0.0.1/`, real taps: element position x pixel ratio + WebView place, removes the forward at the end), `PhoneScreen.cs` (reads the status bar height, lock state and WebView place from adb text; `TapPoint`). `CheckRun` got `BrowserType`, `Watch(page)` and `SaveFileAsync` for it. Tests: `tests/PhotoLibrary.VisualChecks.Tests/PhoneTests.cs` (made-up adb answers, no phone)
 - Phone check `3.2` (`Checks/PhoneConnectCheck.cs`, no dev server needed; needs the phone connected and unlocked, `ANDROID_HOME`, the dev login in env): never opens `.devdata`: server A (`CopyServer` on a new empty folder from `StorageCopy.CreateEmpty`, prefix `3.2-`, set up with the dev user as admin by `SetUpAsync`), an empty server B named "Other PC" (the same way, its own account; another ServerId), a `TempServer` in setup mode and `HtmlTestServer.cs` (a tiny page that is not a PhotoLibrary server). `adb reverse` links (phone port to PC port) are made and removed by `PhoneApp.ReverseAsync` / `RemoveReverseAsync`. `Phone/PhoneInput.cs` holds the pure helpers (tested without a phone): `EscapeText` for `adb shell input text`, reverse-link arguments, `FocusedPackage` (finds a window of another app in front, e.g. Samsung Pass), `KeyboardShown`, `IsDeploymentFile`, `FindSecrets` (token, token names, password in the app's saved files). `PhoneApp` also has `TypeTextAsync`, `PressKeysAsync`, `ReadAppFilesAsync` (`run-as` + `cat`, skips the Debug fast-deployment files) and the keep-screen-on setting. The check is one `FlowAsync` (steps 2-11 in `docs/tasks/3.2-connect-and-login.md`); a `World` object holds everything it started and `CleanUpAsync` always puts the phone and the PC back. Helpers of `PhoneAppCheck` it reuses are `internal static`.
+
+
+### Pairing with a QR code (task 3.5a server done; 3.5b web page is next; plan `docs/tasks/3.5-qr-pairing.md`)
+- Table `PairingCodes` (`Data/Entities/PairingCode.cs`, migration `AddPairingCodes`): `CodeHash` (unique, SHA-256 of the code, never the code), `UserId`, `CreatedAtUtc`, `ExpiresAtUtc`, `UsedAtUtc?`, `CancelledAtUtc?`, `DeviceId?`
+- Settings: `Auth:PairingCodeMinutes` (default 10, allowed 1-60; `AuthOptions` + validator), `Auth:PairAttemptsPerMinute` (default 10, allowed 1-10000: the limit on `POST /devices/pair`), `PairingAddresses` (`string[]` in `PhotoLibraryOptions`; empty = the server finds its own addresses; each must pass `Core/Auth/PairingAddress.TryNormalize`; on the command line write `--PairingAddresses:0 http://...`)
+- `Core/Auth/PairingCodeGenerator.cs` (22 base64url characters = 128 random bits, `LooksValid`, `Hash`), `Core/Auth/PairingAddress.cs` (the form "scheme://host[:port]", nothing more)
+- `Contracts/Networking/HomeAddressRules.cs` — the one "home network address" rule, used by the server's address picker AND by `UI/Connect/HomeNetwork.IsHomeAddress` (UI cannot reference the server or Core); `IsLoopbackAddress` too
+- `Contracts/Devices/` — `PairingCodeResponse`, `PairingCodeStatusResponse` + `PairingCodeStates` (Waiting / Used / Expired / Cancelled), `PairRequest`, `PairResponse`
+- `Server/Devices/`: `PairingService` (make, status, cancel, pair; ONE `UPDATE ... WHERE UsedAtUtc IS NULL AND CancelledAtUtc IS NULL AND ExpiresAtUtc > now` decides who wins; a new code cancels the person's older unused ones; rows older than a day are deleted when a code is made; the code is never logged), `PairingAddressPicker` (page address first if a phone could use it: https anywhere, plain http only to a home address, never localhost / loopback / 0.0.0.0 / a name that points there; then `PairingAddresses` or the found home addresses; at most 4), `PairingLinkBuilder` (the QR text), `HostNameResolver.cs` (`IHostNameResolver`, real DNS with a 2 s limit; tests replace it), `PairRateLimit.cs` (ASP.NET Core rate limiter, policy "pair": a fixed one-minute window per client address, every try counts, over the limit = 429 + `Retry-After` + "Too many tries. Wait a minute and try again."; registered by `AddPairRateLimit` in `AddPhotoLibraryApi`, `app.UseRateLimiter()` in `ServerHost`; login has no such limit, only the account lockout), `DeviceService` ("That was not me")
+- Endpoints `Server/Api/DeviceEndpoints.cs` (group `/api/v1/devices`): `POST /pairing-codes` (login; 201 / 409 + reason), `GET` and `DELETE /pairing-codes/{id}` (mine only, else 404), `POST /pair` (NO login; 200 `PairResponse` , 401 with "This code was already used." / "This code has expired." / "This code is not valid.", or 429 when there were too many tries), `DELETE /devices/{id}` (mine only; revokes its refresh tokens)
+- QR text: `http://<address>/pair#v=1&id=<ServerId, 32 hex>&code=<22 chars>` + up to three `&also=<full address, percent-encoded>` (full addresses, not bare host:port, because the scheme can differ)
+- `Server/Auth/UserRoles.cs` — `GetRoleAsync` shared by `LoginService` and `PairingService`
+- Tests: `Server.Tests/Devices/` (`PairingEndpointTests`, `PairingAddressPickerTests`, `PairingLinkBuilderTests`, `PairRateLimitTests`, helper `PairingTestKit`), `Server.Tests/Networking/HomeAddressRulesTests.cs`, `Core.Tests/Auth/PairingCodeGeneratorTests.cs`, `PairingAddressTests.cs`, the validator tests in `Core.Tests/Configuration/`
 
 ### Web app (UI)
 - `Server/WebApp/WebAppSetup.cs` — serves the WASM files; fallback to index.html for non-API paths

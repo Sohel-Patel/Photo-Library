@@ -355,6 +355,47 @@ namespace PhotoLibrary.Data.Migrations
                     b.ToTable("Devices");
                 });
 
+            modelBuilder.Entity("PhotoLibrary.Data.Entities.PairingCode", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("CancelledAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CodeHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("DeviceId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("ExpiresAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("UsedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CodeHash")
+                        .IsUnique();
+
+                    b.HasIndex("DeviceId");
+
+                    b.HasIndex("UserId", "UsedAtUtc", "CancelledAtUtc");
+
+                    b.ToTable("PairingCodes");
+                });
+
             modelBuilder.Entity("PhotoLibrary.Data.Entities.RefreshToken", b =>
                 {
                     b.Property<Guid>("Id")
@@ -470,6 +511,20 @@ namespace PhotoLibrary.Data.Migrations
 
             modelBuilder.Entity("PhotoLibrary.Data.Entities.Device", b =>
                 {
+                    b.HasOne("PhotoLibrary.Data.Entities.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("PhotoLibrary.Data.Entities.PairingCode", b =>
+                {
+                    b.HasOne("PhotoLibrary.Data.Entities.Device", null)
+                        .WithMany()
+                        .HasForeignKey("DeviceId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("PhotoLibrary.Data.Entities.AppUser", null)
                         .WithMany()
                         .HasForeignKey("UserId")

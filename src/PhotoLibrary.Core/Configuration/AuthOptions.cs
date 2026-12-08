@@ -31,4 +31,13 @@ public sealed class AuthOptions
 
     /// <summary>How long a signed link to an original works, at least (up to twice this time).</summary>
     public int OriginalUrlHours { get; set; }
+
+    /// <summary>How long a pairing code (the QR code that logs a phone in) works. Short: it is a login without a password.</summary>
+    public int PairingCodeMinutes { get; set; }
+
+    /// <summary>
+    /// The most tries per minute (from one network address) the pairing endpoint accepts, right or wrong. More get 429.
+    /// A second wall behind the unguessable code: that endpoint needs no login.
+    /// </summary>
+    public int PairAttemptsPerMinute { get; set; }
 }

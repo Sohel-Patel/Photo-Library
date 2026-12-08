@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Options;
+using PhotoLibrary.Core.Auth;
 
 namespace PhotoLibrary.Core.Configuration;
 
@@ -106,6 +107,14 @@ public sealed class PhotoLibraryOptionsValidator : IValidateOptions<PhotoLibrary
         if (options.VideoFrameTimeoutSeconds < 1)
         {
             errors.Add($"VideoFrameTimeoutSeconds must be 1 or more, but it is {options.VideoFrameTimeoutSeconds}.");
+        }
+
+        foreach (var address in options.PairingAddresses ?? [])
+        {
+            if (!PairingAddress.TryNormalize(address, out _))
+            {
+                errors.Add($"PairingAddresses must hold plain server addresses like 'http://192.168.1.20:5080' or 'https://photos.example.com', but one is '{address}'.");
+            }
         }
 
         return errors.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(errors);

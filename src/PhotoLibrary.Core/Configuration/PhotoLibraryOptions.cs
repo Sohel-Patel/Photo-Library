@@ -105,4 +105,12 @@ public sealed class PhotoLibraryOptions
     /// the video is marked as failed (so one bad file is not tried forever).
     /// </summary>
     public int VideoFrameTimeoutSeconds { get; set; }
+
+    /// <summary>
+    /// Addresses that go into the pairing QR code INSTEAD of the ones the server finds on its own network adapters
+    /// (for example an https name, or a reserved address). Each one is "http://host:port" or "https://host", nothing more.
+    /// Empty (the default): the server finds the addresses itself. Only the owner can write this (config file or command
+    /// line), so an address here is allowed to be a loopback address (the phone check uses that through "adb reverse").
+    /// </summary>
+    public string[] PairingAddresses { get; set; } = [];
 }
