@@ -438,7 +438,7 @@ Progress:
   passes; phone checks 3.1 (16), 3.2 (78) and 3.3 (200) pass; web checks 2.4, 2.5 and 2.6 passed after the last web change
   (3.4c) and were not run again (3.4d changed only the check tool, its tests and docs); `dotnet test` passes (1,686 tests).
   Details, timings and what changed from the plan: `docs/tasks/3.4-online-status.md` ("3.4c result", "3.4d result").
-- Next: 3.5 (pairing with a QR code), `docs/tasks/3.0-phase-3-overview.md`.
+- Next: 3.5 (pairing with a QR code). Plan approved 2026-12-08 with the owner's answers: `docs/tasks/3.5-qr-pairing.md`.
 
 ## Risks and open decisions
 
