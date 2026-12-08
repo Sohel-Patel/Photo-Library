@@ -53,7 +53,7 @@ public sealed partial class PhoneConnectCheck : IVisualCheck
 
         // Step 1: one phone, unlocked. Looked at first (a locked phone stops the run before the long copy), and again right
         // before the phone steps (the copy and the build take minutes).
-        var adb = await Adb.ConnectAsync(Environment.GetEnvironmentVariable("ANDROID_HOME"), cancellationToken);
+        var adb = await Adb.ConnectAsync(Environment.GetEnvironmentVariable("ANDROID_HOME"), run.Device, cancellationToken);
         var app = new PhoneApp(adb);
         run.Check(true, $"One phone is connected ({adb.Serial})");
         await PhoneAppCheck.WakeAndCheckUnlockedAsync(run, adb, cancellationToken);
@@ -63,7 +63,7 @@ public sealed partial class PhoneConnectCheck : IVisualCheck
         {
             await StartServersAsync(world, repoRoot);
 
-            var (installed, tail) = await PhoneApp.InstallAsync(repoRoot, cancellationToken);
+            var (installed, tail) = await PhoneApp.InstallAsync(repoRoot, adb, cancellationToken);
             run.Check(installed, "The app builds and installs on the phone (dotnet build -t:Install)");
             if (!installed)
             {

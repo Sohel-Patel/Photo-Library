@@ -4,19 +4,22 @@ namespace PhotoLibrary.VisualChecks;
 /// <param name="Server">The running server, for example http://localhost:5080/.</param>
 /// <param name="CheckName">Which check to run, for example "2.1d".</param>
 /// <param name="OutputFolder">Where the screenshots go.</param>
-public sealed record VisualCheckOptions(Uri Server, string CheckName, string OutputFolder)
+/// <param name="Device">The serial of the phone or emulator for the phone checks (--device, else PL_DEVICE); null = exactly one device must be connected.</param>
+public sealed record VisualCheckOptions(Uri Server, string CheckName, string OutputFolder, string? Device = null)
 {
     public const string Usage = """
         Opens the running server's pages in headless Chrome, checks what it sees, and saves screenshots.
         Start the server first (dotnet run --project src/PhotoLibrary.Server).
 
         Usage:
-          PhotoLibrary.VisualChecks --server <url> --check <name> [--out <folder>]
+          PhotoLibrary.VisualChecks --server <url> --check <name> [--out <folder>] [--device <serial>]
 
         Options:
           --server <url>    Server address, for example http://localhost:5080
           --check <name>    The check to run (see the list below)
           --out <folder>    Screenshot folder (default: <Pictures>\PhotoLibrary-visual-checks\<check name>)
+          --device <serial> The phone or emulator for the phone checks (see "adb devices"; also the variable PL_DEVICE).
+                            Without it exactly one device must be connected: the check never guesses.
 
         The login comes from the environment variables PL_DEV_USER and PL_DEV_PASSWORD
         (on Windows also from your user variables). They are never printed. A check that runs
@@ -34,10 +37,11 @@ public sealed record VisualCheckOptions(Uri Server, string CheckName, string Out
         IReadOnlyCollection<string> knownChecks,
         string picturesFolder,
         out VisualCheckOptions? options,
-        out string error)
+        out string error,
+        string? deviceFromEnvironment = null)
     {
         options = null;
-        string? server = null, check = null, output = null;
+        string? server = null, check = null, output = null, device = null;
 
         for (var i = 0; i < args.Length; i++)
         {
@@ -54,6 +58,7 @@ public sealed record VisualCheckOptions(Uri Server, string CheckName, string Out
                 case "--server": server = value; break;
                 case "--check": check = value; break;
                 case "--out": output = value; break;
+                case "--device": device = value; break;
                 default:
                     error = $"Unknown argument '{name}'.";
                     return false;
@@ -86,7 +91,8 @@ public sealed record VisualCheckOptions(Uri Server, string CheckName, string Out
         options = new VisualCheckOptions(
             Server: serverText.EndsWith('/') ? serverUri : new Uri(serverText + "/"),
             CheckName: checkName,
-            OutputFolder: Path.GetFullPath(output));
+            OutputFolder: Path.GetFullPath(output),
+            Device: string.IsNullOrWhiteSpace(device) ? (string.IsNullOrWhiteSpace(deviceFromEnvironment) ? null : deviceFromEnvironment.Trim()) : device.Trim());
         error = "";
         return true;
     }

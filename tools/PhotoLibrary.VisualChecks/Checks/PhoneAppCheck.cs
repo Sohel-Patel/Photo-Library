@@ -21,14 +21,14 @@ public sealed class PhoneAppCheck : IVisualCheck
     public async Task RunAsync(CheckRun run, DevApi? api, CancellationToken cancellationToken)
     {
         // Step 1: one phone, authorised, Android 10 or newer, screen on and unlocked.
-        var adb = await Adb.ConnectAsync(Environment.GetEnvironmentVariable("ANDROID_HOME"), cancellationToken);
+        var adb = await Adb.ConnectAsync(Environment.GetEnvironmentVariable("ANDROID_HOME"), run.Device, cancellationToken);
         var app = new PhoneApp(adb);
         var sdk = int.Parse((await adb.RunAsync(["shell", "getprop", "ro.build.version.sdk"], cancellationToken)).Trim(), System.Globalization.CultureInfo.InvariantCulture);
         run.Check(sdk >= 29, $"One phone is connected ({adb.Serial}) and it runs Android 10 or newer (API {sdk})");
         await WakeAndCheckUnlockedAsync(run, adb, cancellationToken);
 
         // Step 2: install.
-        var (installed, tail) = await PhoneApp.InstallAsync(TempServer.FindRepoRoot(AppContext.BaseDirectory), cancellationToken);
+        var (installed, tail) = await PhoneApp.InstallAsync(TempServer.FindRepoRoot(AppContext.BaseDirectory), adb, cancellationToken);
         run.Check(installed, "The app builds and installs on the phone (dotnet build -t:Install)");
         if (!installed)
         {

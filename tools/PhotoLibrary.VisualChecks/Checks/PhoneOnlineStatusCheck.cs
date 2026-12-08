@@ -85,7 +85,7 @@ public sealed class PhoneOnlineStatusCheck : IVisualCheck
             run.Note($"deleted {leftovers} leftover temp folder(s) of an earlier run that crashed");
         }
 
-        _adb = await Adb.ConnectAsync(Environment.GetEnvironmentVariable("ANDROID_HOME"), cancellationToken);
+        _adb = await Adb.ConnectAsync(Environment.GetEnvironmentVariable("ANDROID_HOME"), run.Device, cancellationToken);
         _app = new PhoneApp(_adb);
         run.Check(true, $"One phone is connected ({_adb.Serial})");
         await PhoneAppCheck.WakeAndCheckUnlockedAsync(run, _adb, cancellationToken);
@@ -97,7 +97,7 @@ public sealed class PhoneOnlineStatusCheck : IVisualCheck
         {
             await PrepareLibraryAsync();
 
-            var (installed, tail) = await PhoneApp.InstallAsync(_repoRoot, cancellationToken);
+            var (installed, tail) = await PhoneApp.InstallAsync(_repoRoot, _adb, cancellationToken);
             run.Check(installed, "The app builds and installs on the phone (dotnet build -t:Install)");
             if (!installed)
             {

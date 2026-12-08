@@ -63,7 +63,7 @@ public sealed partial class PhonePhotosCheck : IVisualCheck
         }
 
         // One phone, unlocked, on Wi-Fi. The address of this computer is the one on the phone's network (from the dev server).
-        var adb = await Adb.ConnectAsync(Environment.GetEnvironmentVariable("ANDROID_HOME"), cancellationToken);
+        var adb = await Adb.ConnectAsync(Environment.GetEnvironmentVariable("ANDROID_HOME"), run.Device, cancellationToken);
         var app = new PhoneApp(adb);
         run.Check(true, $"One phone is connected ({adb.Serial})");
         await PhoneAppCheck.WakeAndCheckUnlockedAsync(run, adb, cancellationToken);
@@ -77,12 +77,17 @@ public sealed partial class PhonePhotosCheck : IVisualCheck
 
         var addresses = await api.GetPhoneAddressesAsync(cancellationToken);
         var network = string.Join('.', wifi.Split('.').Take(3)) + ".";
-        var pcAddress = addresses.Addresses
-            .Select(address => Uri.TryCreate(address, UriKind.Absolute, out var uri) ? uri.Host : address)
-            .FirstOrDefault(host => host.StartsWith(network, StringComparison.Ordinal));
+        // The emulator is on its own virtual network (10.0.2.x), so none of the server's addresses matches it; but it always
+        // reaches this computer at the fixed address 10.0.2.2 (Emulator.HostAddress). A real phone uses the matching address.
+        var pcAddress = Emulator.IsEmulator(adb.Serial)
+            ? Emulator.HostAddress
+            : addresses.Addresses
+                .Select(address => Uri.TryCreate(address, UriKind.Absolute, out var uri) ? uri.Host : address)
+                .FirstOrDefault(host => host.StartsWith(network, StringComparison.Ordinal));
         run.Check(
             pcAddress is not null,
-            $"The dev server tells the phone where it is (admin/phone-addresses): {string.Join(", ", addresses.Addresses)}; the one on the phone's network is {pcAddress ?? "(none)"}");
+            $"The dev server tells the phone where it is (admin/phone-addresses): {string.Join(", ", addresses.Addresses)}; the one the phone uses is {pcAddress ?? "(none)"}"
+            + (Emulator.IsEmulator(adb.Serial) ? " (the emulator's fixed address of this computer)" : " (on the phone's network)"));
         if (pcAddress is null)
         {
             return;
@@ -96,7 +101,7 @@ public sealed partial class PhonePhotosCheck : IVisualCheck
         {
             await PrepareSmallServerAsync(world, repoRoot);
 
-            var (installed, tail) = await PhoneApp.InstallAsync(repoRoot, cancellationToken);
+            var (installed, tail) = await PhoneApp.InstallAsync(repoRoot, adb, cancellationToken);
             run.Check(installed, "The app builds and installs on the phone (dotnet build -t:Install)");
             if (!installed)
             {

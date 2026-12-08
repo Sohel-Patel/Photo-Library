@@ -27,12 +27,15 @@ public sealed class PhoneWebView : IAsyncDisposable
     private readonly IBrowser _browser;
     private bool _forwardRemoved;
 
-    private PhoneWebView(Adb adb, int port, IBrowser browser, IPage page)
+    private readonly CdpRelay? _relay;
+
+    private PhoneWebView(Adb adb, int port, IBrowser browser, IPage page, CdpRelay? relay)
     {
         _adb = adb;
         _port = port;
         _browser = browser;
         Page = page;
+        _relay = relay;
     }
 
     /// <summary>The page of the app.</summary>
@@ -53,6 +56,7 @@ public sealed class PhoneWebView : IAsyncDisposable
         await adb.RunAsync(["forward", $"tcp:{port}", $"localabstract:{DebugSocketName(processId)}"], cancellationToken);
 
         IBrowser? browser = null;
+        CdpRelay? relay = null;
         try
         {
             var stopAt = DateTime.UtcNow + timeout;
@@ -62,13 +66,13 @@ public sealed class PhoneWebView : IAsyncDisposable
                 cancellationToken.ThrowIfCancellationRequested();
                 try
                 {
-                    browser ??= await browserType.ConnectOverCDPAsync($"http://127.0.0.1:{port}", new BrowserTypeConnectOverCDPOptions { Timeout = 10_000 });
+                    browser ??= await browserType.ConnectOverCDPAsync($"http://127.0.0.1:{relay?.Port ?? port}", new BrowserTypeConnectOverCDPOptions { Timeout = 10_000 });
                     var page = browser.Contexts.SelectMany(context => context.Pages)
                         .FirstOrDefault(candidate => candidate.Url.StartsWith(PageAddress, StringComparison.Ordinal));
                     if (page is not null)
                     {
                         watch(page);
-                        return new PhoneWebView(adb, port, browser, page);
+                        return new PhoneWebView(adb, port, browser, page, relay);
                     }
 
                     lastProblem = "connected, but the app's page is not open yet";
@@ -76,6 +80,11 @@ public sealed class PhoneWebView : IAsyncDisposable
                 catch (PlaywrightException ex)
                 {
                     lastProblem = ex.Message.Split('\n')[0];
+                    if (relay is null && CdpRelay.IsTheKnownProblem(ex.Message))
+                    {
+                        // An older WebView (the emulator's, version 133) does not know a command Playwright always sends: go through the relay.
+                        relay = CdpRelay.Start(port, FreePort());
+                    }
                 }
 
                 await Task.Delay(500, cancellationToken);
@@ -88,6 +97,11 @@ public sealed class PhoneWebView : IAsyncDisposable
             if (browser is not null)
             {
                 await browser.CloseAsync();
+            }
+
+            if (relay is not null)
+            {
+                await relay.DisposeAsync();
             }
 
             await adb.RunAsync(["forward", "--remove", $"tcp:{port}"], CancellationToken.None);
@@ -206,6 +220,11 @@ public sealed class PhoneWebView : IAsyncDisposable
         catch (PlaywrightException)
         {
             // The app is already gone: nothing left to close.
+        }
+
+        if (_relay is not null)
+        {
+            await _relay.DisposeAsync();
         }
 
         await _adb.RunAsync(["forward", "--remove", $"tcp:{_port}"], CancellationToken.None);

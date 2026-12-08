@@ -1,0 +1,177 @@
+using PhotoLibrary.VisualChecks;
+using PhotoLibrary.VisualChecks.Phone;
+
+namespace PhotoLibrary.VisualChecks.Tests;
+
+/// <summary>Task 3.Ra: choosing one device with --device when a phone and an emulator are both connected, and starting the emulator.</summary>
+public sealed class DeviceChoiceTests
+{
+    private const string PhoneAndEmulator = "List of devices attached\nDM9PU8JRDEEIBQOF\tdevice\nemulator-5554\tdevice\n\n";
+
+    private static readonly string[] KnownChecks = ["3.1"];
+    private static readonly string Pictures = Path.Combine(Path.GetTempPath(), "Pictures");
+
+    [Fact]
+    public void PhoneAndEmulator_WithoutDevice_IsStillRefused()
+    {
+        var found = Adb.TryPickPhone(PhoneAndEmulator, out _, out var error);
+
+        Assert.False(found);
+        Assert.Contains("2 phones or emulators", error);
+    }
+
+    [Fact]
+    public void NamedEmulator_IsPicked_EvenWithAPhoneConnected()
+    {
+        var found = Adb.TryPickPhone(PhoneAndEmulator, out var serial, out _, wanted: "emulator-5554");
+
+        Assert.True(found);
+        Assert.Equal("emulator-5554", serial);
+    }
+
+    [Fact]
+    public void NamedPhone_IsPicked_EvenWithAnEmulatorConnected()
+    {
+        var found = Adb.TryPickPhone(PhoneAndEmulator, out var serial, out _, wanted: "DM9PU8JRDEEIBQOF");
+
+        Assert.True(found);
+        Assert.Equal("DM9PU8JRDEEIBQOF", serial);
+    }
+
+    [Fact]
+    public void NamedDevice_ThatIsNotConnected_SaysWhichOnesAre()
+    {
+        var found = Adb.TryPickPhone(PhoneAndEmulator, out _, out var error, wanted: "emulator-5556");
+
+        Assert.False(found);
+        Assert.Contains("emulator-5556", error);
+        Assert.Contains("DM9PU8JRDEEIBQOF", error);
+    }
+
+    [Fact]
+    public void NamedDevice_WhenNothingIsConnected_SaysSo()
+    {
+        var found = Adb.TryPickPhone("List of devices attached\n\n", out _, out var error, wanted: "emulator-5554");
+
+        Assert.False(found);
+        Assert.Contains("no device is connected", error);
+    }
+
+    [Fact]
+    public void NamedDevice_ThatIsOffline_SaysOffline()
+    {
+        var found = Adb.TryPickPhone("List of devices attached\nemulator-5554\toffline\n", out _, out var error, wanted: "emulator-5554");
+
+        Assert.False(found);
+        Assert.Contains("offline", error);
+    }
+
+    [Fact]
+    public void NamedDevice_WithSpacesAround_StillMatches()
+    {
+        var found = Adb.TryPickPhone(PhoneAndEmulator, out var serial, out _, wanted: " emulator-5554 ");
+
+        Assert.True(found);
+        Assert.Equal("emulator-5554", serial);
+    }
+
+    [Fact]
+    public void DeviceOption_IsRead()
+    {
+        var ok = VisualCheckOptions.TryParse(["--server", "http://x:1", "--check", "3.1", "--device", "emulator-5554"], KnownChecks, Pictures, out var options, out var error);
+
+        Assert.True(ok, error);
+        Assert.Equal("emulator-5554", options!.Device);
+    }
+
+    [Fact]
+    public void NoDeviceOption_MeansNoDevice()
+    {
+        var ok = VisualCheckOptions.TryParse(["--server", "http://x:1", "--check", "3.1"], KnownChecks, Pictures, out var options, out _);
+
+        Assert.True(ok);
+        Assert.Null(options!.Device);
+    }
+
+    [Fact]
+    public void DeviceVariable_IsUsed_WhenNoOptionIsGiven()
+    {
+        var ok = VisualCheckOptions.TryParse(["--server", "http://x:1", "--check", "3.1"], KnownChecks, Pictures, out var options, out _, deviceFromEnvironment: "ABC123");
+
+        Assert.True(ok);
+        Assert.Equal("ABC123", options!.Device);
+    }
+
+    [Fact]
+    public void DeviceOption_WinsOverTheVariable()
+    {
+        var ok = VisualCheckOptions.TryParse(["--server", "http://x:1", "--check", "3.1", "--device", "emulator-5554"], KnownChecks, Pictures, out var options, out _, deviceFromEnvironment: "ABC123");
+
+        Assert.True(ok);
+        Assert.Equal("emulator-5554", options!.Device);
+    }
+
+    [Fact]
+    public void EmulatorsInAdbList_AreFoundByTheirName()
+    {
+        var emulators = Emulator.EmulatorsIn(PhoneAndEmulator);
+
+        var only = Assert.Single(emulators);
+        Assert.Equal(("emulator-5554", "device"), only);
+    }
+
+    [Fact]
+    public void EmulatorSerial_IsRecognised_AndARealPhoneIsNot()
+    {
+        Assert.True(Emulator.IsEmulator("emulator-5554"));
+        Assert.False(Emulator.IsEmulator("DM9PU8JRDEEIBQOF"));
+        Assert.Equal("10.0.2.2", Emulator.HostAddress);
+    }
+
+    [Fact]
+    public void SpeedLimits_AreJudgedOnARealPhone_ButOnlyPrintedOnAnEmulator()
+    {
+        Assert.True(Emulator.IsTimeLimitJudged("DM9PU8JRDEEIBQOF"));
+        Assert.False(Emulator.IsTimeLimitJudged("emulator-5554"));
+    }
+
+    [Fact]
+    public void VirtualPhoneName_IsReadFromTheEmuAnswer()
+    {
+        Assert.Equal("PL_Pixel9_API36", Emulator.AvdNameFrom("PL_Pixel9_API36\r\nOK\r\n"));
+    }
+
+    [Theory]
+    [InlineData("1\n", true)]
+    [InlineData("", false)]
+    [InlineData("0", false)]
+    public void AndroidIsReady_OnlyWhenBootCompletedIsOne(string answer, bool expected)
+    {
+        Assert.Equal(expected, Emulator.BootCompleted(answer));
+    }
+
+    [Fact]
+    public void EmulatorCommandLine_StartsColdAndHasNoWindowByDefault()
+    {
+        var arguments = Emulator.Arguments(showWindow: false);
+
+        Assert.Contains("-no-snapshot", arguments);
+        Assert.Contains("-no-window", arguments);
+        Assert.Equal("PL_Pixel9_API36", arguments[arguments.ToList().IndexOf("-avd") + 1]);
+    }
+
+    [Fact]
+    public void EmulatorCmdText_KeepsTheQuotesCmdNeeds_AndWritesALog()
+    {
+        var text = Emulator.CmdArguments(@"D:\Android\sdk\emulator\emulator.exe", @"C:\Temp\emulator.log", showWindow: false);
+
+        Assert.StartsWith("/c \"\"D:\\Android\\sdk\\emulator\\emulator.exe\" -avd PL_Pixel9_API36", text);
+        Assert.EndsWith("> \"C:\\Temp\\emulator.log\" 2>&1\"", text);
+    }
+
+    [Fact]
+    public void EmulatorCommandLine_CanShowTheWindow()
+    {
+        Assert.DoesNotContain("-no-window", Emulator.Arguments(showWindow: true));
+    }
+}

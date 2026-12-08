@@ -20,5 +20,7 @@ public static class CheckList
         new PhoneConnectCheck(),
         new PhonePhotosCheck(),
         new PhoneOnlineStatusCheck(),
+        new EmulatorStartCheck(),
+        new EmulatorStopCheck(),
     ];
 }

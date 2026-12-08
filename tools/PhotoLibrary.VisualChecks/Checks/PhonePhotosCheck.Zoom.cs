@@ -183,7 +183,15 @@ public sealed partial class PhonePhotosCheck
                 }
                 else
                 {
-                    run.Check(fromLift < 1000, $"A6l. ...and it is on the picture in under 1 second ({fromLift:0} ms; the plan expected about 0.5 s)");
+                    if (Emulator.IsTimeLimitJudged(d.Adb.Serial))
+                    {
+                        run.Check(fromLift < 1000, $"A6l. ...and it is on the picture in under 1 second ({fromLift:0} ms; the plan expected about 0.5 s)");
+                    }
+                    else
+                    {
+                        // An emulator draws and decodes in software, so its time says nothing about a real phone: print it, do not judge it.
+                        run.Note($"A6l. ...time until the original is on the picture: {fromLift:0} ms. NOT judged: {d.Adb.Serial} is an emulator (the 1 second limit is only for real phones)");
+                    }
                 }
                 run.Check(now?.Sharp is { Loaded: true } s && s.Width * s.Height > rest.PreviewW * rest.PreviewH * 1.5 && now.Failed == false,
                     $"A6l. The original is bigger than the preview ({now?.Sharp?.Width:0} x {now?.Sharp?.Height:0} against {rest.PreviewW:0} x {rest.PreviewH:0}) and nothing failed");

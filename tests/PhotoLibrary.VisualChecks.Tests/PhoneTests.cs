@@ -34,12 +34,13 @@ public sealed class PhoneTests
     }
 
     [Fact]
-    public void TwoPhones_SaysUnplugOne()
+    public void TwoPhones_SaysNameOneWithDevice()
     {
         var found = Adb.TryPickPhone("List of devices attached\nAAA\tdevice\nBBB\tdevice\n", out _, out var error);
 
         Assert.False(found);
-        Assert.Contains("Unplug all but one", error);
+        Assert.Contains("--device", error);
+        Assert.Contains("PL_DEVICE", error);
     }
 
     [Fact]

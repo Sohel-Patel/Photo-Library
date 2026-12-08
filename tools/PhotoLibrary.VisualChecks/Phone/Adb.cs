@@ -36,10 +36,11 @@ public sealed class Adb
     }
 
     /// <summary>
-    /// Reads the answer of "adb devices". Gives the serial of the ONE connected phone, or says in plain words what is wrong.
-    /// The check never guesses between two phones.
+    /// Reads the answer of "adb devices". Without <paramref name="wanted"/> it gives the serial of the ONE connected phone or
+    /// emulator, or says in plain words what is wrong: the check never guesses between two devices. With <paramref name="wanted"/>
+    /// (the serial named with --device or PL_DEVICE) the other connected devices are ignored and only that one counts.
     /// </summary>
-    public static bool TryPickPhone(string adbDevicesOutput, out string serial, out string error)
+    public static bool TryPickPhone(string adbDevicesOutput, out string serial, out string error, string? wanted = null)
     {
         serial = "";
         var phones = new List<(string Serial, string State)>();
@@ -58,19 +59,40 @@ public sealed class Adb
             }
         }
 
+        if (!string.IsNullOrWhiteSpace(wanted))
+        {
+            wanted = wanted.Trim();
+            var named = phones.Where(phone => phone.Serial == wanted).ToList();
+            if (named.Count == 0)
+            {
+                error = phones.Count == 0
+                    ? $"The device \"{wanted}\" is not connected (no device is connected at all)."
+                    : $"The device \"{wanted}\" is not connected. Connected: {string.Join(", ", phones.Select(phone => phone.Serial))}.";
+                return false;
+            }
+
+            return TryAcceptState(named[0].Serial, named[0].State, out serial, out error);
+        }
+
         if (phones.Count == 0)
         {
-            error = "No phone is connected. Connect the phone with the USB cable and turn on USB debugging.";
+            error = "No phone is connected. Connect the phone with the USB cable and turn on USB debugging (or start the emulator: --check emulator-start).";
             return false;
         }
 
         if (phones.Count > 1)
         {
-            error = $"{phones.Count} phones or emulators are connected ({string.Join(", ", phones.Select(phone => phone.Serial))}). Unplug all but one: the check never guesses.";
+            error = $"{phones.Count} phones or emulators are connected ({string.Join(", ", phones.Select(phone => phone.Serial))}). "
+                + "Name the one to use with --device <serial> (or the variable PL_DEVICE): the check never guesses.";
             return false;
         }
 
-        var (onlySerial, state) = phones[0];
+        return TryAcceptState(phones[0].Serial, phones[0].State, out serial, out error);
+    }
+
+    private static bool TryAcceptState(string onlySerial, string state, out string serial, out string error)
+    {
+        serial = "";
         switch (state)
         {
             case "device":
@@ -89,14 +111,24 @@ public sealed class Adb
         }
     }
 
-    /// <summary>Finds adb and the one phone. Throws a <see cref="VisualCheckException"/> that says what to do if it cannot.</summary>
-    public static async Task<Adb> ConnectAsync(string? androidHome, CancellationToken cancellationToken)
+    /// <summary>
+    /// Finds adb and the device. <paramref name="device"/> is the serial named with --device or PL_DEVICE (null: there must be
+    /// exactly one device). Throws a <see cref="VisualCheckException"/> that says what to do if it cannot.
+    /// </summary>
+    public static async Task<Adb> ConnectAsync(string? androidHome, string? device, CancellationToken cancellationToken)
     {
         var adbFile = FindAdbFile(androidHome);
         var (_, devices) = await RunAsync(adbFile, ["devices"], cancellationToken);
-        return TryPickPhone(devices, out var serial, out var error)
+        return TryPickPhone(devices, out var serial, out var error, device)
             ? new Adb(adbFile, serial)
             : throw new VisualCheckException(error);
+    }
+
+    /// <summary>Runs adb without choosing a device (for "adb devices" and similar) and gives the text it printed.</summary>
+    public static async Task<string> RunUnboundAsync(string? androidHome, IEnumerable<string> arguments, CancellationToken cancellationToken)
+    {
+        var (exitCode, text) = await RunAsync(FindAdbFile(androidHome), arguments, cancellationToken);
+        return exitCode == 0 ? text : throw new VisualCheckException($"adb {string.Join(' ', arguments)} failed: {text.Trim()}");
     }
 
     /// <summary>Runs "adb -s serial ...args" and gives the text it printed.</summary>

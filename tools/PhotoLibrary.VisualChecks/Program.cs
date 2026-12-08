@@ -16,7 +16,7 @@ if (args is [] or ["--help"] or ["-h"])
 }
 
 var pictures = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
-if (!VisualCheckOptions.TryParse(args, checks.Select(check => check.Name).ToList(), pictures, out var options, out var error))
+if (!VisualCheckOptions.TryParse(args, checks.Select(check => check.Name).ToList(), pictures, out var options, out var error, Environment.GetEnvironmentVariable("PL_DEVICE")))
 {
     Console.Error.WriteLine(error);
     Console.Error.WriteLine("Run with --help to see all options.");
@@ -54,7 +54,7 @@ try
     await using var browser = await LaunchChromeAsync(playwright);
 
     int failures;
-    await using (var run = new CheckRun(browser, options.Server, options.OutputFolder, Console.Out, credentials))
+    await using (var run = new CheckRun(browser, options.Server, options.OutputFolder, Console.Out, credentials, options.Device))
     {
         await selected.RunAsync(run, api, stop.Token);
         await run.DisposeAsync(); // deletes the test pages now, so their PASS line is counted below

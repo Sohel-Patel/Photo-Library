@@ -35,9 +35,9 @@ public sealed class PhoneApp(Adb adb)
 
     /// <summary>
     /// Builds and installs the app with "dotnet build -t:Install". A Debug build uses fast deployment, so the .apk alone
-    /// is not a working app: never install it with "adb install". Gives the last lines of the build output when it fails.
+    /// is not a working app: never install it with "adb install". It installs on <paramref name="device"/> (the one chosen with --device, or the only one connected). Gives the last lines of the build output when it fails.
     /// </summary>
-    public static async Task<(bool Ok, string Tail)> InstallAsync(string repoRoot, CancellationToken cancellationToken)
+    public static async Task<(bool Ok, string Tail)> InstallAsync(string repoRoot, Adb device, CancellationToken cancellationToken)
     {
         var info = new ProcessStartInfo("dotnet")
         {
@@ -47,7 +47,8 @@ public sealed class PhoneApp(Adb adb)
             UseShellExecute = false,
             CreateNoWindow = true,
         };
-        foreach (var argument in new[] { "build", Path.Combine("src", "PhotoLibrary.Mobile"), "-t:Install", "-nologo" })
+        // AdbTarget makes the Install target use this device even when a phone and an emulator are both connected.
+        foreach (var argument in new[] { "build", Path.Combine("src", "PhotoLibrary.Mobile"), "-t:Install", "-nologo", $"-p:AdbTarget=-s {device.Serial}" })
         {
             info.ArgumentList.Add(argument);
         }
