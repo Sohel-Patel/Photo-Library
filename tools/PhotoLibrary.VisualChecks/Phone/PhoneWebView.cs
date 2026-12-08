@@ -154,6 +154,18 @@ public sealed class PhoneWebView : IAsyncDisposable
         await _adb.RunAsync(["shell", "input", "tap", x.ToString(CultureInfo.InvariantCulture), y.ToString(CultureInfo.InvariantCulture)], cancellationToken);
     }
 
+    /// <summary>
+    /// Two real taps one after the other in ONE adb call (<c>input tap x y; input tap x y</c>). Every <c>input</c> command starts a Java
+    /// process on the phone (about 0.2 s), so the gap between the two taps may be too long for a double tap: the check reads the real gap
+    /// inside the page (task 3.3f-1).
+    /// </summary>
+    public async Task TwoTapsPointAsync(double cssX, double cssY, CancellationToken cancellationToken)
+    {
+        var (x, y) = await ScreenPointAsync(cssX, cssY, cancellationToken);
+        var tap = FormattableString.Invariant($"input tap {x} {y}");
+        await _adb.RunAsync(["shell", $"{tap}; {tap}"], cancellationToken);
+    }
+
     /// <summary>A real finger swipe between two points of the page (CSS pixels): <c>adb shell input swipe</c>.</summary>
     public async Task SwipePointsAsync(double fromX, double fromY, double toX, double toY, int durationMs, CancellationToken cancellationToken)
     {

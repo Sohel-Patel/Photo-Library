@@ -212,6 +212,20 @@
     color: #c9ced8;
 }
 
+/* A tap on the picture hides the bar and the arrows (task 3.3f-1): they fade out. The page also makes them "inert", so Tab cannot
+   reach them. They only fade: the picture does not move or grow (the bar lies on top of it). The Download message and the
+   errors are not part of this. */
+.viewer-bar,
+.viewer-nav {
+    transition: opacity 0.2s ease-out;
+}
+
+.viewer[data-controls-hidden="true"] .viewer-bar,
+.viewer[data-controls-hidden="true"] .viewer-nav {
+    opacity: 0;
+    pointer-events: none;
+}
+
 /* The round icon buttons (close, download, previous, next). They must not look like the blue page buttons. */
 .viewer-button {
     display: inline-flex;
@@ -407,6 +421,12 @@
     }
 
     .viewer-preview {
+        transition: none;
+    }
+
+    /* The bar and the arrows do not fade either: they are hidden / shown at once. */
+    .viewer-bar,
+    .viewer-nav {
         transition: none;
     }
 }

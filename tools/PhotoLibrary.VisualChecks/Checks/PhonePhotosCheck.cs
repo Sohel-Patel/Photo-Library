@@ -115,7 +115,9 @@ public sealed partial class PhonePhotosCheck : IVisualCheck
             {
                 // PL_CHECK_33_ONLY_B=1 skips Part A (only while looking for the cause of a Part B failure; a formal run has both parts).
                 // PL_CHECK_33_ONLY_SLIDES=1 runs only the slide steps of Part A (task 3.3e; only while hunting a failure there).
-                var onlySlides = Environment.GetEnvironmentVariable("PL_CHECK_33_ONLY_SLIDES") == "1";
+                // PL_CHECK_33_ONLY_TAPS=1 runs only the tap steps of Part A (task 3.3f-1; only while hunting a failure there).
+                var onlySlides = Environment.GetEnvironmentVariable("PL_CHECK_33_ONLY_SLIDES") == "1"
+                    || Environment.GetEnvironmentVariable("PL_CHECK_33_ONLY_TAPS") == "1";
                 if (Environment.GetEnvironmentVariable("PL_CHECK_33_ONLY_B") != "1")
                 {
                     await PartAAsync(world, onlySlides);
@@ -346,7 +348,15 @@ public sealed partial class PhonePhotosCheck : IVisualCheck
 
         if (onlySlides)
         {
-            await ViewerSlidesAsync(w, firstJuly);
+            if (Environment.GetEnvironmentVariable("PL_CHECK_33_ONLY_TAPS") == "1")
+            {
+                await ViewerTapsAsync(w, firstJuly);
+            }
+            else
+            {
+                await ViewerSlidesAsync(w, firstJuly);
+            }
+
             await LogOutOfDevServerAsync(w);
             return;
         }
@@ -378,6 +388,9 @@ public sealed partial class PhonePhotosCheck : IVisualCheck
 
         // A6b to A6i: the picture follows the finger, slides on, springs back; first and last item; a video; a real arrow key.
         await ViewerSlidesAsync(w, firstJuly);
+
+        // A6k (task 3.3f-1): a real tap hides and shows the bar.
+        await ViewerTapsAsync(w, firstJuly);
 
         // A7: a video.
         await VideoAsync(w);

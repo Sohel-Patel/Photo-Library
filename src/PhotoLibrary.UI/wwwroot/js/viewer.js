@@ -10,9 +10,13 @@
 //  3. keeps the page behind from scrolling, and the keyboard focus inside the viewer;
 //  4. loads the pictures before and after the shown one in the background;
 //  5. tells the page when a picture or video could not be loaded (a class "failed" on its stage);
-//  6. while open, stops the browser from restoring scroll positions by itself (see "scrollRestoration" below).
+//  6. while open, stops the browser from restoring scroll positions by itself (see "scrollRestoration" below);
+//  7. a single tap (finger or mouse) on the picture hides or shows the bar: the page is told 300 ms after the tap, when no second
+//     tap has followed (a double tap is for the zoom of task 3.3f-2, and leaves the bar alone). The rules are in viewer-zoom.js.
 
-const LOCK_PX = 10;             // the finger must move this far before it is clear if it goes sideways or up / down
+import { DOUBLE_TAP_MS, isDoubleTap, isTap } from './viewer-zoom.js';
+
+const LOCK_PX = 10;            // the finger must move this far before it is clear if it goes sideways or up / down
 const COMMIT_FRACTION = 0.25;   // a swipe of this part of the width (or more) goes to the next item
 const FLICK_PX_PER_MS = 0.35;   // ...and so does a quick flick (this fast, and at least FLICK_MIN_PX long)
 const FLICK_MIN_PX = 40;
@@ -27,7 +31,7 @@ const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home
 
 // Starts. dotNet = the PhotoViewer component, root = the viewer element. Returns an object with preload() and dispose().
 export function start(dotNet, root) {
-    let swipe = null; // where a finger went down: { x, y, id }
+    let focusAfterShow = null; // 'first' | 'last': Tab was pressed while the bar was hidden; focus its button when it shows
     const preloaded = new Map(); // url -> Image, so a picture is asked for once (and kept while the viewer is open)
 
     // Closing goes through history.back(). The browser would then put the page back to the scroll position it saved for
@@ -74,7 +78,15 @@ export function start(dotNet, root) {
                 }
                 break;
             case 'Tab':
-                keepFocusInside(event);
+                if (root.dataset.controlsHidden === 'true') {
+                    // The bar is hidden (and inert): Tab shows it, and the focus goes to its first (Shift+Tab: last) button
+                    // as soon as the page has drawn it (the observer below).
+                    event.preventDefault();
+                    focusAfterShow = event.shiftKey ? 'last' : 'first';
+                    dotNet.invokeMethodAsync('OnShowControls');
+                } else {
+                    keepFocusInside(event);
+                }
                 break;
             case ' ':
                 if (!onControl) {
@@ -90,8 +102,12 @@ export function start(dotNet, root) {
     document.addEventListener('keydown', onKeyDown);
 
     // Tab goes round inside the viewer: the page behind is not reachable.
+    // The things Tab can reach: not disabled, on the screen (a hidden arrow button has no box), and not inside the hidden (inert) bar.
+    const focusableElements = () => [...root.querySelectorAll('button, a[href], video[controls]')]
+        .filter(element => !element.disabled && element.getClientRects().length > 0 && !element.closest('[inert]'));
+
     function keepFocusInside(event) {
-        const focusable = [...root.querySelectorAll('button, a[href], video[controls]')].filter(element => !element.disabled && element.getClientRects().length > 0);
+        const focusable = focusableElements();
         if (focusable.length === 0) {
             event.preventDefault();
             return;
@@ -145,8 +161,20 @@ export function start(dotNet, root) {
             drag = null;
         }
         layout();
+
+        // The bar was hidden or shown (a tap, or the Tab key).
+        if (root.dataset.controlsHidden === 'true') {
+            focusAfterShow = null;
+            if (root.contains(document.activeElement) && document.activeElement.closest('[inert]')) {
+                root.focus({ preventScroll: true }); // the focus was on a button that is hidden now
+            }
+        } else if (focusAfterShow) {
+            const focusable = focusableElements();
+            (focusAfterShow === 'last' ? focusable[focusable.length - 1] : focusable[0])?.focus();
+            focusAfterShow = null;
+        }
     });
-    observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-slot', 'data-current'] });
+    observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-slot', 'data-current', 'data-controls-hidden'] });
     layout();
 
     // A pull towards a place where there is no slide: it follows the finger with resistance (like a rubber band).
@@ -310,6 +338,92 @@ export function start(dotNet, root) {
     root.addEventListener('pointerup', onPointerUp);
     root.addEventListener('pointercancel', onPointerCancel);
 
+    // ---- A tap on the picture: hide or show the bar ----
+    // A tap is a finger or the mouse button going down and up on the picture, moving less than 10 px and held less than 500 ms.
+    // It is NOT a tap on a button, the bar, the arrows, a link, a video (a tap on a video belongs to the video: this code only
+    // listens there and never calls preventDefault), a message, or the question dialog. A swipe, a pan or a pinch is not a tap.
+    // After a tap the code waits 300 ms: a second tap that starts within 300 ms and 48 px of the first is a double tap (it will
+    // zoom, task 3.3f-2) and the bar does not change; otherwise the bar changes when the 300 ms are over.
+    let tap = null;     // the finger / mouse button that is down on the picture: { id, x, y, t, moved, second }
+    let pending = null; // a first tap that waits to see if a second one follows: { x, y, t, timer }
+
+    const notATapTarget = target => !!target.closest?.('button, a, dialog, video, .viewer-bar, .viewer-nav, .viewer-note, .viewer-error');
+
+    // The waiting first tap counts as a single tap now.
+    function flushPending() {
+        if (pending) {
+            clearTimeout(pending.timer);
+            pending = null;
+            dotNet.invokeMethodAsync('OnTap');
+        }
+    }
+
+    function doubleTap() {
+        // Task 3.3f-2: zoom in or out here. For now a double tap does nothing, and the bar stays as it is.
+    }
+
+    // The tap that is down ends without being a tap (swipe, second finger, cancel): a first tap that waited for it is single.
+    function dropTap() {
+        const was = tap;
+        tap = null;
+        if (was?.second) {
+            flushPending();
+        }
+    }
+
+    const onTapDown = event => {
+        if (!event.isPrimary) {
+            dropTap(); // a second finger: a pinch
+            return;
+        }
+        focusAfterShow = null;
+        dropTap();
+        if ((event.pointerType === 'mouse' && event.button !== 0) || busy || document.querySelector('dialog[open]')
+            || document.fullscreenElement || notATapTarget(event.target)) {
+            return;
+        }
+        let second = false;
+        if (pending && isDoubleTap(pending, { x: event.clientX, y: event.clientY, t: event.timeStamp })) {
+            clearTimeout(pending.timer); // the decision waits for the end of this second tap
+            second = true;
+        } else {
+            flushPending(); // too late or too far: the first tap was a single one
+        }
+        tap = { id: event.pointerId, x: event.clientX, y: event.clientY, t: event.timeStamp, moved: false, second };
+    };
+
+    const onTapMove = event => {
+        if (tap && tap.id === event.pointerId && !isTap(Math.hypot(event.clientX - tap.x, event.clientY - tap.y), 0)) {
+            tap.moved = true;
+        }
+    };
+
+    const onTapUp = event => {
+        if (!tap || tap.id !== event.pointerId) {
+            return;
+        }
+        const finished = tap;
+        tap = null;
+        const movedPx = finished.moved ? Infinity : Math.hypot(event.clientX - finished.x, event.clientY - finished.y);
+        if (!isTap(movedPx, event.timeStamp - finished.t)) {
+            if (finished.second) {
+                flushPending();
+            }
+            return;
+        }
+        if (finished.second) {
+            pending = null; // its timer was stopped when the second tap went down
+            doubleTap();
+            return;
+        }
+        const first = { x: event.clientX, y: event.clientY, t: event.timeStamp };
+        pending = { ...first, timer: setTimeout(flushPending, DOUBLE_TAP_MS) };
+    };
+    root.addEventListener('pointerdown', onTapDown);
+    root.addEventListener('pointermove', onTapMove);
+    root.addEventListener('pointerup', onTapUp);
+    root.addEventListener('pointercancel', dropTap);
+
     // ---- The page behind does not scroll ----
     // (Not "overflow: hidden" on the page: that removes the scroll bar, so the grid becomes wider, gets other columns
     // and the scroll position jumps.)
@@ -347,6 +461,12 @@ export function start(dotNet, root) {
             root.removeEventListener('pointermove', onPointerMove);
             root.removeEventListener('pointerup', onPointerUp);
             root.removeEventListener('pointercancel', onPointerCancel);
+            root.removeEventListener('pointerdown', onTapDown);
+            root.removeEventListener('pointermove', onTapMove);
+            root.removeEventListener('pointerup', onTapUp);
+            root.removeEventListener('pointercancel', dropTap);
+            clearTimeout(pending?.timer); // a tap that waits must not tell a viewer that is gone
+            pending = null;
             root.removeEventListener('wheel', onWheel);
             root.removeEventListener('error', onError, true);
             preloaded.clear();

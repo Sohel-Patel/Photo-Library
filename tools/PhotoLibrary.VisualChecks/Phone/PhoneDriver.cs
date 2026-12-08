@@ -152,6 +152,12 @@ public sealed class PhoneDriver(CheckRun run, Adb adb, PhoneApp app, DevCredenti
 
     public Task TapAsync(string selector) => _view!.TapAsync(selector, token);
 
+    /// <summary>A real finger tap at a point of the page (CSS pixels).</summary>
+    public Task TapPointAsync(double cssX, double cssY) => _view!.TapPointAsync(cssX, cssY, token);
+
+    /// <summary>Two real taps in one adb call (the gap is about 0.2 s or more; read it in the page).</summary>
+    public Task TwoTapsPointAsync(double cssX, double cssY) => _view!.TwoTapsPointAsync(cssX, cssY, token);
+
     public Task SwipeAsync(double fromX, double fromY, double toX, double toY, int durationMs) =>
         _view!.SwipePointsAsync(fromX, fromY, toX, toY, durationMs, token);
 

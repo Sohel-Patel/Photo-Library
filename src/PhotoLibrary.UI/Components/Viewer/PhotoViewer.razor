@@ -7,8 +7,11 @@
    place). TimelineGrid shows this component only while the viewer is open. The rules are in ViewerState; viewer.js does
    the keys, the swipe and the preloading. *@
 <div class="viewer" @ref="_root" role="dialog" aria-modal="true" aria-label="Photo viewer" tabindex="-1" data-testid="viewer"
-     data-current="@State.Current?.Id" data-can-previous="@(State.CanGoPrevious ? "true" : "false")" data-can-next="@(State.CanGoNext ? "true" : "false")">
-    <div class="viewer-bar">
+     data-current="@State.Current?.Id" data-can-previous="@(State.CanGoPrevious ? "true" : "false")" data-can-next="@(State.CanGoNext ? "true" : "false")"
+     data-controls-hidden="@(State.ControlsHidden ? "true" : "false")">
+    @* A tap on the picture hides the bar and the arrows (State.ControlsHidden). Hidden = faded out, and "inert" + aria-hidden, so
+       Tab and screen readers cannot reach a button that nobody can see. The Download message and errors are not part of it. *@
+    <div class="viewer-bar" inert="@State.ControlsHidden" aria-hidden="@(State.ControlsHidden ? "true" : null)">
         <button type="button" class="viewer-button" data-testid="viewer-close" aria-label="Close" title="Close (Esc)" @onclick="CloseAsync">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" /></svg>
         </button>
@@ -72,13 +75,15 @@
 
     @if (State.CanGoPrevious)
     {
-        <button type="button" class="viewer-button viewer-nav viewer-prev" data-testid="viewer-previous" aria-label="Previous photo" title="Previous (Left arrow)" @onclick="PreviousAsync">
+        <button type="button" class="viewer-button viewer-nav viewer-prev" data-testid="viewer-previous" aria-label="Previous photo" title="Previous (Left arrow)" @onclick="PreviousAsync"
+                inert="@State.ControlsHidden" aria-hidden="@(State.ControlsHidden ? "true" : null)">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z" /></svg>
         </button>
     }
     @if (State.CanGoNext)
     {
-        <button type="button" class="viewer-button viewer-nav viewer-next" data-testid="viewer-next" aria-label="Next photo" title="Next (Right arrow)" @onclick="NextAsync">
+        <button type="button" class="viewer-button viewer-nav viewer-next" data-testid="viewer-next" aria-label="Next photo" title="Next (Right arrow)" @onclick="NextAsync"
+                inert="@State.ControlsHidden" aria-hidden="@(State.ControlsHidden ? "true" : null)">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.59 16.59 13.17 12 8.59 7.41 10 6l6 6-6 6z" /></svg>
         </button>
     }
@@ -203,6 +208,26 @@
             // The viewer was closed while a page was loading.
         }
     }
+
+    /// <summary>JS: a single tap on the picture (no second tap followed): the bar and the arrows hide, or show again.</summary>
+    [JSInvokable]
+    public Task OnTap() => _disposed ? Task.CompletedTask : InvokeAsync(() =>
+    {
+        if (State.ToggleControls())
+        {
+            StateHasChanged(); // a call from JavaScript does not draw the page again by itself
+        }
+    });
+
+    /// <summary>JS: the Tab key was pressed while the bar is hidden.</summary>
+    [JSInvokable]
+    public Task OnShowControls() => _disposed ? Task.CompletedTask : InvokeAsync(() =>
+    {
+        if (State.ShowControls())
+        {
+            StateHasChanged();
+        }
+    });
 
     /// <summary>JS: the Delete key was pressed.</summary>
     [JSInvokable]

@@ -392,7 +392,16 @@ public sealed partial class ViewerCheck
     {
         if (await ViewerIsOpenAsync(c))
         {
-            await PressAsync(c, c.Page.GetByTestId("viewer-close"));
+            // A hidden bar cannot be clicked (it is inert, task 3.3f-1): Esc closes the viewer then.
+            if (await c.Page.EvaluateAsync<bool>("() => document.querySelector('[data-testid=viewer]').dataset.controlsHidden === 'true'"))
+            {
+                await c.Page.Keyboard.PressAsync("Escape");
+            }
+            else
+            {
+                await PressAsync(c, c.Page.GetByTestId("viewer-close"));
+            }
+
             await WaitUntilAsync(async () => !await ViewerIsOpenAsync(c));
         }
     }

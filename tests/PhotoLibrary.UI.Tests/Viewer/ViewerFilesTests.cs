@@ -227,4 +227,107 @@ public sealed class ViewerFilesTests
         // The arrows are display: none on a touch screen: they must not be the "first" or "last" thing the Tab key goes to.
         Assert.Contains("getClientRects().length > 0", Script);
     }
+
+    // ----- Tap to hide the bar (task 3.3f-1) -----
+
+    [Fact]
+    public void HiddenBar_IsInertAndHiddenFromScreenReaders()
+    {
+        // The top bar and both arrow buttons: Tab cannot reach them and a screen reader skips them while they are hidden.
+        Assert.Equal(3, Regex.Matches(Markup, "inert=\"@State\\.ControlsHidden\"").Count);
+        Assert.Equal(3, Regex.Matches(Markup, "aria-hidden=\"@\\(State\\.ControlsHidden \\? \"true\" : null\\)\"").Count);
+        Assert.Contains("data-controls-hidden=\"@(State.ControlsHidden ? \"true\" : \"false\")\"", Markup);
+        Assert.Contains("!element.closest('[inert]')", Script); // the Tab key skips them too
+    }
+
+    [Fact]
+    public void HiddenBar_OnlyFadesOut_SoNothingJumps()
+    {
+        var hidden = Regex.Match(Css, @"\.viewer\[data-controls-hidden=""true""\] \.viewer-bar,\s*\.viewer\[data-controls-hidden=""true""\] \.viewer-nav\s*\{(?<body>[^}]*)\}");
+
+        Assert.True(hidden.Success, "no rule for the hidden bar and arrows");
+        Assert.Contains("opacity: 0", hidden.Groups["body"].Value);
+        Assert.Contains("pointer-events: none", hidden.Groups["body"].Value);
+        Assert.DoesNotContain("display", hidden.Groups["body"].Value); // they keep their place and size
+        Assert.DoesNotContain("height", hidden.Groups["body"].Value);
+
+        // The picture area does not depend on the bar: it is placed by its own rule, and the bar is not part of the page's flow.
+        Assert.DoesNotContain("data-controls-hidden", RuleBody(Css, ".viewer-stage"));
+        Assert.Contains("position: absolute", RuleBody(Css, ".viewer-bar"));
+    }
+
+    [Fact]
+    public void TheMessages_AreNotPartOfTheHiddenBar()
+    {
+        // The Download message and the errors are outside the bar and not covered by the rule that hides it.
+        var bar = Markup[Markup.IndexOf("<div class=\"viewer-bar\"", StringComparison.Ordinal)..Markup.IndexOf("@foreach (var slide", StringComparison.Ordinal)];
+
+        Assert.DoesNotContain("viewer-error", bar);
+        Assert.DoesNotContain("viewer-note", bar);
+        Assert.DoesNotContain("data-controls-hidden", CssRuleText(".viewer-error"));
+        Assert.DoesNotContain("data-controls-hidden", CssRuleText(".viewer-note"));
+    }
+
+    // The CSS rules whose selector list contains this exact selector (the text of the whole rule, selector included).
+    private static string CssRuleText(string selector) =>
+        string.Join('\n', Regex.Matches(Css, @"[^{}]*\{[^}]*\}").Select(match => match.Value).Where(rule => rule.Split('{')[0].Split(',').Select(s => s.Trim()).Contains(selector)));
+
+    [Fact]
+    public void ReducedMotion_HasNoFadeOfTheBar()
+    {
+        var reduced = MediaBlock("(prefers-reduced-motion: reduce)");
+        var rule = Regex.Match(reduced, @"\.viewer-bar,\s*\.viewer-nav\s*\{(?<body>[^}]*)\}");
+
+        Assert.True(rule.Success, "no reduced-motion rule for the bar and the arrows");
+        Assert.Contains("transition: none", rule.Groups["body"].Value);
+    }
+
+    [Fact]
+    public void ATap_WaitsForADoubleTap_BeforeItHidesTheBar()
+    {
+        Assert.Contains("setTimeout(flushPending, DOUBLE_TAP_MS)", Script);
+        Assert.Contains("isDoubleTap(pending", Script);
+        Assert.Contains("clearTimeout(pending.timer)", Script); // the second tap of a double tap stops the single tap
+        Assert.Contains("import { DOUBLE_TAP_MS, isDoubleTap, isTap } from './viewer-zoom.js'", Script);
+    }
+
+    [Fact]
+    public void ATapOnAButtonTheBarTheArrowsALinkAVideoAMessageOrTheDialog_IsNotATap()
+    {
+        var targets = Regex.Match(Script, @"closest\?\.\('(?<list>[^']*)'\);").Groups["list"].Value;
+
+        foreach (var part in new[] { "button", "a", "dialog", "video", ".viewer-bar", ".viewer-nav", ".viewer-note", ".viewer-error" })
+        {
+            Assert.Contains(part, targets.Split(',').Select(p => p.Trim()));
+        }
+
+        Assert.Contains("document.querySelector('dialog[open]')", Script);
+    }
+
+    [Fact]
+    public void OnAVideo_TheTapCodeOnlyListens_AndNeverPreventsTheDefault()
+    {
+        var section = Script[Script.IndexOf("// ---- A tap on the picture", StringComparison.Ordinal)..Script.IndexOf("// ---- The page behind does not scroll", StringComparison.Ordinal)];
+        var taps = string.Join('\n', section.Split('\n').Where(line => !line.TrimStart().StartsWith("//", StringComparison.Ordinal))); // the code, not its comments
+
+        Assert.DoesNotContain("preventDefault", taps);
+        Assert.DoesNotContain("stopPropagation", taps);
+    }
+
+    [Fact]
+    public void TabKey_ShowsAHiddenBar_AndTheTapCallbacksExist()
+    {
+        Assert.Contains("OnShowControls", Script);
+        Assert.Contains("dotNet.invokeMethodAsync('OnTap')", Script);
+        Assert.Contains("public Task OnTap()", Markup);
+        Assert.Contains("public Task OnShowControls()", Markup);
+    }
+
+    [Fact]
+    public void TheMouse_CanTap_ButStillDoesNotSwipe()
+    {
+        // The tap code takes the primary mouse button; the swipe code still refuses the mouse.
+        Assert.Contains("event.pointerType === 'mouse' && event.button !== 0", Script);
+        Assert.Contains("event.pointerType === 'mouse' || busy", Script);
+    }
 }

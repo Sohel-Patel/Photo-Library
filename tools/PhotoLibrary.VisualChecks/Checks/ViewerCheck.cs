@@ -89,10 +89,16 @@ public sealed partial class ViewerCheck : IVisualCheck
 
         await PageLogin.LoginAsync(run, page);
 
-        // Only for hunting a failure of the slide steps (task 3.3e); a formal run has all the steps.
+        // Only for hunting a failure of the slide steps (task 3.3e) or the tap steps (task 3.3f-1); a formal run has all the steps.
         if (Environment.GetEnvironmentVariable("PL_CHECK_25_ONLY_SLIDES") == "1")
         {
             await SlidesStepAsync(ctx, order);
+            return;
+        }
+
+        if (Environment.GetEnvironmentVariable("PL_CHECK_25_ONLY_TAPS") == "1")
+        {
+            await TapsStepAsync(ctx, order);
             return;
         }
 
@@ -103,6 +109,7 @@ public sealed partial class ViewerCheck : IVisualCheck
         await CloseStepAsync(ctx, order);
         await NoScrollStepAsync(ctx, order);
         await SlidesStepAsync(ctx, order);
+        await TapsStepAsync(ctx, order);
     }
 
     // ---- 1. Open ----
@@ -563,7 +570,17 @@ public sealed partial class ViewerCheck : IVisualCheck
 
     private static async Task ReloadGridAsync(Ctx c)
     {
-        await c.Page.GotoAsync(c.Run.Url("/"));
+        try
+        {
+            await c.Page.GotoAsync(c.Run.Url("/"));
+        }
+        catch (PlaywrightException ex) when (ex.Message.Contains("ERR_ABORTED", StringComparison.Ordinal))
+        {
+            // The step before closed the viewer with history.back(): that navigation was still settling. Once more.
+            await Task.Delay(800);
+            await c.Page.GotoAsync(c.Run.Url("/"));
+        }
+
         await c.Page.Locator("[data-testid=timeline] [data-asset]").First.WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
         await TimelineCheck.WaitUntilAsync(c.Page, TimelineCheck.VisibleImagesAllLoadedScript, timeoutSeconds: 30);
     }

@@ -49,6 +49,7 @@ public sealed class ViewerState(TimelineState timeline, TrashClient trash)
     private MonthState? _month;
     private int _index;
     private int _session; // goes up on every open and close, so a move that finishes after the viewer was closed does nothing
+    private bool _barHidden; // the person tapped the picture to hide the bar (task 3.3f-1)
 
     /// <summary>Raised whenever something the page shows has changed.</summary>
     public event Action? Changed;
@@ -66,6 +67,13 @@ public sealed class ViewerState(TimelineState timeline, TrashClient trash)
 
     /// <summary>Why the last move or delete failed, or null. The viewer stays on the photo it had.</summary>
     public string? Error { get; private set; }
+
+    /// <summary>
+    /// The top bar (and, on a computer, the arrow buttons) are hidden: the person tapped the picture. It stays hidden while the
+    /// person moves to other photos, and shows again when the viewer is opened again. A video always shows its bar: a tap on a
+    /// video belongs to the video and its controls (so after a video the next photo is hidden again).
+    /// </summary>
+    public bool ControlsHidden => _barHidden && Kind != ViewerKind.Video;
 
     /// <summary>How to show <see cref="Current"/>.</summary>
     public ViewerKind Kind => CurrentSlide?.Kind ?? ViewerKind.PhotoWithoutPreview;
@@ -169,7 +177,35 @@ public sealed class ViewerState(TimelineState timeline, TrashClient trash)
         }
 
         _session++;
+        _barHidden = false;
         Show(month, index, previousMonth: null);
+        return true;
+    }
+
+    /// <summary>
+    /// A single tap on the picture: hides the bar, or shows it again. Does nothing when the viewer is closed or a video is shown
+    /// (a video always shows its bar). Gives true when something changed.
+    /// </summary>
+    public bool ToggleControls()
+    {
+        if (_month is null || Kind == ViewerKind.Video)
+        {
+            return false;
+        }
+
+        _barHidden = !_barHidden;
+        return true;
+    }
+
+    /// <summary>Shows the bar (the Tab key does it when the bar is hidden). Gives true when something changed.</summary>
+    public bool ShowControls()
+    {
+        if (_month is null || !_barHidden)
+        {
+            return false;
+        }
+
+        _barHidden = false;
         return true;
     }
 
@@ -186,6 +222,7 @@ public sealed class ViewerState(TimelineState timeline, TrashClient trash)
         _session++;
         _month = null;
         _index = 0;
+        _barHidden = false;
         IsLoading = false;
         Error = null;
         timeline.Unpin(key);
