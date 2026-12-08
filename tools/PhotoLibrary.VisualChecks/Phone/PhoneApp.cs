@@ -192,6 +192,48 @@ public sealed class PhoneApp(Adb adb)
     public Task SwipeAsync(int fromX, int fromY, int toX, int toY, int durationMs, CancellationToken cancellationToken) =>
         adb.RunAsync(PhoneInput.SwipeArguments(fromX, fromY, toX, toY, durationMs), cancellationToken);
 
+    /// <summary>
+    /// Runs a script for Android's <c>uinput</c> tool (see <see cref="PhoneTouch"/>): two real fingers on a virtual touch screen. The
+    /// script is pushed to the phone's temp folder and deleted when it is over. Returns when the fingers have lifted and the tool has quit.
+    /// Throws a <see cref="VisualCheckException"/> with what <c>uinput</c> said when it cannot run (an Android older than 14, for example).
+    /// </summary>
+    public async Task RunTouchScriptAsync(string script, CancellationToken cancellationToken)
+    {
+        const string RemoteFile = "/data/local/tmp/photolibrary-check-touch.json";
+        var local = Path.Combine(Path.GetTempPath(), $"photolibrary-check-touch-{Guid.NewGuid():N}.json");
+        await File.WriteAllTextAsync(local, script, cancellationToken);
+        try
+        {
+            await adb.RunAsync(["push", local, RemoteFile], cancellationToken);
+            var said = await adb.RunAsync(["shell", "uinput", RemoteFile], cancellationToken);
+            if (said.Contains("Error", StringComparison.Ordinal) || said.Contains("Exception", StringComparison.Ordinal))
+            {
+                throw new VisualCheckException($"uinput could not run the touch script: {said.Trim()}");
+            }
+        }
+        finally
+        {
+            File.Delete(local);
+            try
+            {
+                await adb.RunAsync(["shell", "rm", "-f", RemoteFile], CancellationToken.None);
+            }
+            catch (VisualCheckException)
+            {
+                // The phone went away: nothing is left to delete.
+            }
+        }
+    }
+
+    /// <summary>The phone screen's size in pixels (<c>wm size</c>).</summary>
+    public async Task<(int Width, int Height)> DisplaySizeAsync(CancellationToken cancellationToken) =>
+        PhoneTouch.DisplaySize(await adb.RunAsync(["shell", "wm", "size"], cancellationToken))
+            ?? throw new VisualCheckException("The phone did not say how big its screen is (adb shell wm size).");
+
+    /// <summary>The app's total memory in KB (<c>dumpsys meminfo</c>), or null when it cannot be read.</summary>
+    public async Task<long?> MemoryKbAsync(CancellationToken cancellationToken) =>
+        PhoneTouch.TotalMemoryKb(await adb.RunAsync(["shell", "dumpsys", "meminfo", PackageId], cancellationToken));
+
     /// <summary>The phone's real Back key (key code 4), the same event the Back button sends.</summary>
     public Task PressBackAsync(CancellationToken cancellationToken) => adb.RunAsync(PhoneInput.BackKeyArguments, cancellationToken);
 

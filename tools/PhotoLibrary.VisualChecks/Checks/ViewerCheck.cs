@@ -89,7 +89,7 @@ public sealed partial class ViewerCheck : IVisualCheck
 
         await PageLogin.LoginAsync(run, page);
 
-        // Only for hunting a failure of the slide steps (task 3.3e) or the tap steps (task 3.3f-1); a formal run has all the steps.
+        // Only for hunting a failure of the slide steps (task 3.3e), the tap steps (task 3.3f-1) or the zoom step (3.3f-2); a formal run has all the steps.
         if (Environment.GetEnvironmentVariable("PL_CHECK_25_ONLY_SLIDES") == "1")
         {
             await SlidesStepAsync(ctx, order);
@@ -102,6 +102,12 @@ public sealed partial class ViewerCheck : IVisualCheck
             return;
         }
 
+        if (Environment.GetEnvironmentVariable("PL_CHECK_25_ONLY_ZOOM") == "1")
+        {
+            await ZoomStepAsync(ctx, order);
+            return;
+        }
+
         await OpenStepAsync(ctx, order);
         await WalkStepAsync(ctx, order);
         await DownloadStepAsync(ctx, order);
@@ -110,6 +116,7 @@ public sealed partial class ViewerCheck : IVisualCheck
         await NoScrollStepAsync(ctx, order);
         await SlidesStepAsync(ctx, order);
         await TapsStepAsync(ctx, order);
+        await ZoomStepAsync(ctx, order);
     }
 
     // ---- 1. Open ----

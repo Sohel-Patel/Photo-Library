@@ -16,7 +16,6 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" /></svg>
         </button>
         <div class="viewer-title" data-testid="viewer-date">@State.DateText</div>
-        <span class="viewer-status" data-testid="viewer-status" role="status">@(State.IsDeleting ? "Moving to trash..." : State.IsLoading ? "Loading..." : "")</span>
         @if (State.DownloadUrl is not null && OnDownload is null)
         {
             @* The web app: a normal link; the browser saves the file. *@
@@ -59,11 +58,30 @@
             {
                 @* The small thumbnail is in the browser cache from the grid: it shows at once (a bit blurry). The preview lies
                    on top of it and fades in when it has loaded. A neighbour video is only its poster (no video player, so
-                   no big file is asked for). *@
-                <img class="viewer-img" data-testid="@(shown ? "viewer-small" : "viewer-neighbour-small")"
-                     src="@(slide.Kind == ViewerKind.Video ? slide.PosterPlaceholderUrl : slide.PlaceholderUrl)" alt="" draggable="false" />
-                <img class="viewer-img viewer-preview" data-testid="@(shown ? "viewer-preview" : "viewer-neighbour-preview")" onload="this.classList.add('loaded')"
-                     src="@(slide.Kind == ViewerKind.Video ? slide.PosterUrl : slide.PreviewUrl)" alt="@(shown ? State.DateText : "")" draggable="false" />
+                   no big file is asked for). The pictures of a PHOTO are inside the zoom layer: viewer.js writes its transform
+                   (Blazor never writes a style on it). A video poster is not zoomed, so it has no layer. *@
+                @if (slide.Kind == ViewerKind.Photo)
+                {
+                    <div class="viewer-zoom" data-testid="@(shown ? "viewer-zoom" : "viewer-neighbour-zoom")">
+                        <img class="viewer-img" data-testid="@(shown ? "viewer-small" : "viewer-neighbour-small")"
+                             src="@slide.PlaceholderUrl" alt="" draggable="false" />
+                        <img class="viewer-img viewer-preview" data-testid="@(shown ? "viewer-preview" : "viewer-neighbour-preview")" onload="this.classList.add('loaded')"
+                             src="@slide.PreviewUrl" alt="@(shown ? State.DateText : "")" draggable="false" />
+                        @if (slide.SharpUrl is { } sharpUrl)
+                        {
+                            @* The sharper picture (the original): NO src here. viewer.js sets the src only when the person zooms in
+                               past what the preview can show, so nothing is downloaded when nobody zooms. If it fails, the preview stays. *@
+                            <img class="viewer-img viewer-sharp" data-testid="viewer-sharp" data-src="@sharpUrl" alt="" draggable="false" />
+                        }
+                    </div>
+                }
+                else
+                {
+                    <img class="viewer-img" data-testid="@(shown ? "viewer-small" : "viewer-neighbour-small")"
+                         src="@slide.PosterPlaceholderUrl" alt="" draggable="false" />
+                    <img class="viewer-img viewer-preview" data-testid="@(shown ? "viewer-preview" : "viewer-neighbour-preview")" onload="this.classList.add('loaded')"
+                         src="@slide.PosterUrl" alt="@(shown ? State.DateText : "")" draggable="false" />
+                }
                 <p class="viewer-message viewer-fail">This picture could not be loaded. You can still download it.</p>
             }
             else
@@ -87,6 +105,9 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.59 16.59 13.17 12 8.59 7.41 10 6l6 6-6 6z" /></svg>
         </button>
     }
+
+    @* "Loading..." / "Moving to trash...": outside the bar, so it stays on the screen when a tap hides the bar. Empty = not shown. *@
+    <div class="viewer-status" data-testid="viewer-status" role="status" hidden="@(StatusText.Length == 0)">@StatusText</div>
 
     @if (State.Error is not null)
     {
@@ -144,6 +165,8 @@
     [Parameter]
     public Func<string, string?, CancellationToken, Task<PhotoLibrary.UI.Connect.DownloadOutcome>>? OnDownload { get; set; }
 
+
+    private string StatusText => State.IsDeleting ? "Moving to trash..." : State.IsLoading ? "Loading..." : "";
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {

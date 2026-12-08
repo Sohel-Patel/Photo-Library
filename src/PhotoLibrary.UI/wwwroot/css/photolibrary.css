@@ -206,10 +206,24 @@
     white-space: nowrap;
 }
 
+/* "Loading..." / "Moving to trash...": a small pill at the bottom, OUTSIDE the bar, so it stays when a tap hides the bar. It is the
+   same on every screen size (before, it sat in the bar and was hidden on a phone). Empty = hidden. */
 .viewer-status {
-    min-width: 5em;
-    font-size: 0.8rem;
-    color: #c9ced8;
+    position: absolute;
+    left: 50%;
+    bottom: 24px;
+    z-index: 3;
+    padding: 6px 14px;
+    background: rgba(43, 47, 58, 0.9);
+    border-radius: 999px;
+    color: #ffffff;
+    font-size: 0.85rem;
+    pointer-events: none;
+    transform: translateX(-50%);
+}
+
+.viewer-status[hidden] {
+    display: none;
 }
 
 /* A tap on the picture hides the bar and the arrows (task 3.3f-1): they fade out. The page also makes them "inert", so Tab cannot
@@ -278,6 +292,25 @@
     transform: translate3d(100%, 0, 0);
 }
 
+/* The zoom layer of a photo (task 3.3f-2): the pictures of the shown slide lie inside it, and viewer.js writes its transform
+   (translate + scale) when the person pinches, double taps or Ctrl+wheels. It is as big as the picture area; the origin is its top-left
+   corner, so the maths in viewer-zoom.js is simple. NO "will-change" here: with it Chrome may keep the low-resolution drawing and a
+   zoomed photo looks blurry. (The slide itself has will-change, for the swipe.) */
+.viewer-zoom {
+    position: absolute;
+    inset: 0;
+    transform-origin: 0 0;
+}
+
+/* A zoomed photo can be dragged: a hand (mouse). viewer.js sets data-zoomed on the viewer and data-panning while the mouse drags. */
+.viewer[data-zoomed="true"] .viewer-stage[data-slot="0"] {
+    cursor: grab;
+}
+
+.viewer[data-panning="true"] .viewer-stage[data-slot="0"] {
+    cursor: grabbing;
+}
+
 .viewer-img {
     position: absolute;
     inset: 0;
@@ -285,6 +318,16 @@
     height: 100%;
     object-fit: contain;
     user-select: none;
+}
+
+/* The sharper picture (the original) lies on top of the preview and fades in when it is decoded (viewer.js adds "loaded"). */
+.viewer-sharp {
+    opacity: 0;
+    transition: opacity 0.15s ease-out;
+}
+
+.viewer-sharp.loaded {
+    opacity: 1;
 }
 
 /* The preview lies on top of the small thumbnail and fades in when it has loaded (onload adds "loaded"). */
@@ -400,10 +443,6 @@
     .viewer-next {
         right: 6px;
     }
-
-    .viewer-status {
-        display: none;
-    }
 }
 
 /* A touch screen swipes: the previous / next arrows are not needed there and only cover the picture. A computer with a mouse keeps
@@ -422,6 +461,15 @@
 
     .viewer-preview {
         transition: none;
+    }
+
+    .viewer-sharp {
+        transition: none;
+    }
+
+    /* The zoom has no animation either (viewer.js jumps): pinch and pan still follow the fingers, which is the person's own movement. */
+    .viewer-zoom {
+        transition: none !important;
     }
 
     /* The bar and the arrows do not fade either: they are hidden / shown at once. */

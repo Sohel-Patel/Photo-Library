@@ -12,9 +12,16 @@
 //  5. tells the page when a picture or video could not be loaded (a class "failed" on its stage);
 //  6. while open, stops the browser from restoring scroll positions by itself (see "scrollRestoration" below);
 //  7. a single tap (finger or mouse) on the picture hides or shows the bar: the page is told 300 ms after the tap, when no second
-//     tap has followed (a double tap is for the zoom of task 3.3f-2, and leaves the bar alone). The rules are in viewer-zoom.js.
+//     tap has followed (a double tap is for the zoom, and leaves the bar alone). The rules are in viewer-zoom.js;
+//  8. zoom of the shown photo (task 3.3f-2): pinch with two fingers, double tap / double click, Ctrl + wheel (a laptop trackpad pinch
+//     sends it too). While zoomed, one finger (or the mouse) pans the picture and the swipe is off; the arrow keys and buttons still
+//     change the item, and the zoom goes back to 1x when the item changes, the window is resized or the viewer closes. When the zoom
+//     goes past what the 1,920 px preview can show, the sharper picture (the original, data-src of .viewer-sharp) is loaded and fades in.
 
-import { DOUBLE_TAP_MS, isDoubleTap, isTap } from './viewer-zoom.js';
+import {
+    DOUBLE_TAP_MS, MAX_ZOOM, MIN_ZOOM, clamp, clampPan, doubleTapZoom, fitBox, isDoubleTap, isTap, pinch, settle, sharpNeeded,
+    wheelFactor, zoomAround,
+} from './viewer-zoom.js';
 
 const LOCK_PX = 10;            // the finger must move this far before it is clear if it goes sideways or up / down
 const COMMIT_FRACTION = 0.25;   // a swipe of this part of the width (or more) goes to the next item
@@ -22,6 +29,8 @@ const FLICK_PX_PER_MS = 0.35;   // ...and so does a quick flick (this fast, and 
 const FLICK_MIN_PX = 40;
 const SLIDE_MS = 260;           // the slide to the next item (shorter when the finger has gone most of the way)
 const SPRING_MS = 220;          // the way back after a short swipe
+const ZOOM_MS = 220;            // a double tap zooms in or out in this time (no animation with "reduced motion")
+const PAN_START_PX = 6;         // a zoomed picture follows one finger only after it moved this far (a tap that wobbles does not move it)
 
 // The control bar of a video (play, seek bar, volume) sits at the bottom of the video's box. Chrome's bar is roughly 48 to
 // 56 px high; this is a bit more, to be safe. A finger that goes down inside this zone belongs to the video, not to a
@@ -159,6 +168,9 @@ export function start(dotNet, root) {
             transition = 'none';
             busy = false;
             drag = null;
+            resetZoom(); // another item: it starts at normal size, with no animation
+        } else if (isZoomed() && !slideAt(0)?.querySelector(':scope > .viewer-zoom')?.style.transform) {
+            applyZoom(zoom, false); // Blazor made the zoom layer again: it gets its transform back
         }
         layout();
 
@@ -253,8 +265,9 @@ export function start(dotNet, root) {
             return;
         }
         // (A finger on the question dialog is not a swipe either.)
+        // (A zoomed picture is panned, not swiped: the zoom code below handles the finger.)
         if (event.pointerType === 'mouse' || busy || event.target.closest?.('dialog')
-            || document.fullscreenElement || isOnVideoControls(event)) {
+            || document.fullscreenElement || isOnVideoControls(event) || isZoomed()) {
             drag = null;
             return;
         }
@@ -358,8 +371,13 @@ export function start(dotNet, root) {
         }
     }
 
-    function doubleTap() {
-        // Task 3.3f-2: zoom in or out here. For now a double tap does nothing, and the bar stays as it is.
+    // A double tap (or double click) at a point of the screen: zooms in around it, or back to normal size. On something that cannot
+    // zoom (a video, a photo with no picture yet) it does nothing. The bar stays as it is.
+    function doubleTap(clientX, clientY) {
+        const target = zoomTarget();
+        if (target) {
+            applyZoom(doubleTapZoom(zoom, target.area, target.box, clientX - target.rect.left, clientY - target.rect.top), true);
+        }
     }
 
     // The tap that is down ends without being a tap (swipe, second finger, cancel): a first tap that waited for it is single.
@@ -413,7 +431,7 @@ export function start(dotNet, root) {
         }
         if (finished.second) {
             pending = null; // its timer was stopped when the second tap went down
-            doubleTap();
+            doubleTap(event.clientX, event.clientY);
             return;
         }
         const first = { x: event.clientX, y: event.clientY, t: event.timeStamp };
@@ -427,18 +445,249 @@ export function start(dotNet, root) {
     // ---- The page behind does not scroll ----
     // (Not "overflow: hidden" on the page: that removes the scroll bar, so the grid becomes wider, gets other columns
     // and the scroll position jumps.)
-    const onWheel = event => event.preventDefault();
+    // Ctrl + wheel zooms the photo (see "Zoom" below). Always stopped here, so the browser's own page zoom never changes.
+    const onWheel = event => {
+        event.preventDefault();
+        if (event.ctrlKey) {
+            zoomWithWheel(event);
+        }
+    };
     root.addEventListener('wheel', onWheel, { passive: false });
 
     // ---- A picture or video that cannot be loaded ----
-    // "error" does not bubble, so it is caught on the way down (capture).
+    // "error" does not bubble, so it is caught on the way down (capture). The sharper picture (the original) is not part of this:
+    // when it fails (an error, a link that ran out) the preview simply stays, and the photo is not marked as failed.
     const onError = event => {
         const stage = event.target.closest?.('.viewer-stage');
-        if (stage && (event.target instanceof HTMLImageElement || event.target instanceof HTMLVideoElement)) {
+        if (stage && !event.target.classList?.contains('viewer-sharp') && (event.target instanceof HTMLImageElement || event.target instanceof HTMLVideoElement)) {
             stage.classList.add('failed');
         }
     };
     root.addEventListener('error', onError, true);
+
+    // ---- Zoom (task 3.3f-2) ----
+    // Only the shown PHOTO zooms: the pictures of its slide lie in a .viewer-zoom layer, and this code writes that layer's transform
+    // (Blazor never writes a style on it). A video, a photo with no picture yet and the neighbour slides have no zoom.
+    // zoom = { s, x, y }: the layer is drawn with  translate(x px, y px) scale(s). The maths are in viewer-zoom.js (tested without a page).
+    // Two fingers pinch; one finger (or the mouse) pans a zoomed picture, and stops at its edges; the swipe is off while zoomed.
+    let zoom = { s: 1, x: 0, y: 0 };
+    const touches = new Map(); // the fingers that are down on the picture: pointerId -> { x, y } (client pixels)
+    let pinching = null;       // { ids, start, target, rect, center }
+    let panning = null;        // { id, pointerX, pointerY, zoomX, zoomY, started, target }
+
+    const isZoomed = () => zoom.s > MIN_ZOOM + 0.001;
+
+    // What the zoom needs to know about the shown slide, or null when it cannot zoom: the picture area, how big the picture is on
+    // it at 1x (a "contain" fit of the shape of the loaded picture), and where the area is on the screen.
+    function zoomTarget() {
+        const stage = slideAt(0);
+        const layer = stage?.querySelector(':scope > .viewer-zoom');
+        const image = layer && [...layer.querySelectorAll('img:not(.viewer-sharp)')].reverse().find(candidate => candidate.naturalWidth > 0);
+        if (!image) {
+            return null;
+        }
+        const area = { width: stage.clientWidth, height: stage.clientHeight };
+        return { stage, layer, area, box: fitBox(area, image.naturalWidth, image.naturalHeight), naturalWidth: image.naturalWidth, rect: stage.getBoundingClientRect() };
+    }
+
+    // Draws the zoom: instantly while fingers move the picture, or in ZOOM_MS (a double tap, the spring back after a pinch).
+    function applyZoom(next, animate) {
+        zoom = next;
+        const layer = slideAt(0)?.querySelector(':scope > .viewer-zoom');
+        if (layer) {
+            const atRest = zoom.s === 1 && zoom.x === 0 && zoom.y === 0;
+            layer.style.transition = animate && !reduceMotion.matches ? `transform ${ZOOM_MS}ms ease-out` : 'none';
+            layer.style.transform = atRest ? '' : `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.s})`;
+        }
+        if (isZoomed()) {
+            root.dataset.zoomed = 'true';
+            loadSharpPicture();
+        } else {
+            delete root.dataset.zoomed;
+        }
+    }
+
+    // Back to normal size at once (another item is shown, the window changed size). Every layer: the one that was zoomed may be a neighbour now.
+    function resetZoom() {
+        zoom = { s: 1, x: 0, y: 0 };
+        pinching = null;
+        panning = null;
+        touches.clear();
+        for (const layer of root.querySelectorAll('.viewer-zoom')) {
+            layer.style.transition = 'none';
+            layer.style.transform = '';
+        }
+        delete root.dataset.zoomed;
+        delete root.dataset.panning;
+    }
+
+    // The sharper picture: when the zoom would stretch the preview past its own pixels, the original is loaded (once per shown photo) and
+    // fades in on top of the preview. It has no src until now, so nothing is downloaded when nobody zooms. If it cannot be loaded or
+    // decoded, the preview stays.
+    function loadSharpPicture() {
+        const sharp = slideAt(0)?.querySelector('.viewer-sharp');
+        if (!sharp || sharp.dataset.asked) {
+            return;
+        }
+        const target = zoomTarget();
+        if (!target || !sharpNeeded(zoom.s, target.box.width, window.devicePixelRatio, target.naturalWidth)) {
+            return;
+        }
+        sharp.dataset.asked = String(Math.round(performance.now()));
+        sharp.src = sharp.dataset.src;
+        sharp.decode().then(() => {
+            sharp.dataset.loaded = String(Math.round(performance.now()));
+            sharp.classList.add('loaded');
+        }).catch(() => {
+            // The preview stays. (No "failed" mark: see onError.)
+        });
+    }
+
+    // Ctrl + wheel: zoom around the mouse pointer, from 1x to the most.
+    function zoomWithWheel(event) {
+        const target = busy ? null : zoomTarget();
+        if (!target) {
+            return;
+        }
+        const scale = clamp(zoom.s * wheelFactor(event.deltaY, event.deltaMode), MIN_ZOOM, MAX_ZOOM);
+        if (scale !== zoom.s) {
+            const x = event.clientX - target.rect.left;
+            const y = event.clientY - target.rect.top;
+            applyZoom(clampPan(zoomAround(zoom, scale < MIN_ZOOM + 0.001 ? MIN_ZOOM : scale, x, y), target.area, target.box), false);
+        }
+    }
+
+    const centreOf = (a, b, rect) => ({
+        centerX: (a.x + b.x) / 2 - rect.left,
+        centerY: (a.y + b.y) / 2 - rect.top,
+        distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
+    });
+
+    // A pinch starts when the second finger goes down on a picture that can zoom. What the first finger did (a swipe) is over.
+    function beginPinch() {
+        const target = zoomTarget();
+        if (!target) {
+            return;
+        }
+        panning = null;
+        const [first, second] = [...touches.entries()];
+        pinching = {
+            ids: [first[0], second[0]],
+            start: { zoom: { ...zoom }, ...centreOf(first[1], second[1], target.rect) },
+            target,
+            rect: target.rect,
+            center: centreOf(first[1], second[1], target.rect),
+        };
+    }
+
+    function beginPan(id, x, y, started, target) {
+        panning = { id, pointerX: x, pointerY: y, zoomX: zoom.x, zoomY: zoom.y, started, target };
+    }
+
+    function endPan() {
+        if (panning) {
+            try {
+                root.releasePointerCapture(panning.id);
+            } catch {
+                // Not captured, or the pointer is gone.
+            }
+        }
+        panning = null;
+        delete root.dataset.panning;
+    }
+
+    // The fingers lift: the scale goes back inside 1x to the most, around the middle between them, and the picture inside its edges.
+    function endPinch() {
+        const finished = pinching;
+        pinching = null;
+        applyZoom(settle(zoom, finished.target.area, finished.target.box, finished.center.centerX, finished.center.centerY), true);
+        const rest = [...touches.entries()][0];
+        if (rest && isZoomed()) {
+            beginPan(rest[0], rest[1].x, rest[1].y, true, finished.target); // a finger that stays down goes on as a pan
+        }
+    }
+
+    const notAZoomTarget = target => !!target.closest?.('button, a, dialog, video, .viewer-bar, .viewer-nav, .viewer-note, .viewer-error');
+
+    const onZoomDown = event => {
+        if ((event.pointerType === 'mouse' && event.button !== 0) || busy || document.querySelector('dialog[open]')
+            || document.fullscreenElement || notAZoomTarget(event.target)) {
+            return;
+        }
+        if (event.pointerType === 'mouse') {
+            // The mouse only pans (a click and the double click are in the tap code, the wheel is above).
+            const target = isZoomed() ? zoomTarget() : null;
+            if (target) {
+                beginPan(event.pointerId, event.clientX, event.clientY, false, target);
+            }
+            return;
+        }
+        touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
+        if (touches.size === 2 && !pinching) {
+            drag = null; // (the swipe code has sent the picture back already when the second finger went down)
+            beginPinch();
+        } else if (touches.size === 1 && isZoomed()) {
+            const target = zoomTarget();
+            if (target) {
+                beginPan(event.pointerId, event.clientX, event.clientY, false, target);
+            }
+        }
+    };
+
+    const onZoomMove = event => {
+        if (touches.has(event.pointerId)) {
+            touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
+        }
+        if (pinching && pinching.ids.includes(event.pointerId)) {
+            const now = centreOf(touches.get(pinching.ids[0]), touches.get(pinching.ids[1]), pinching.rect);
+            pinching.center = now;
+            applyZoom(pinch(pinching.start, now), false);
+            return;
+        }
+        if (panning && panning.id === event.pointerId) {
+            if (!panning.started) {
+                if (Math.hypot(event.clientX - panning.pointerX, event.clientY - panning.pointerY) < PAN_START_PX) {
+                    return;
+                }
+                panning.started = true;
+                panning.pointerX = event.clientX; // from here on: no jump
+                panning.pointerY = event.clientY;
+                if (event.pointerType === 'mouse') {
+                    root.dataset.panning = 'true';
+                    try {
+                        root.setPointerCapture(event.pointerId);
+                    } catch {
+                        // The pointer is gone already.
+                    }
+                }
+                return;
+            }
+            const { area, box } = panning.target;
+            applyZoom(clampPan({ s: zoom.s, x: panning.zoomX + event.clientX - panning.pointerX, y: panning.zoomY + event.clientY - panning.pointerY }, area, box), false);
+        }
+    };
+
+    const onZoomEnd = event => {
+        touches.delete(event.pointerId);
+        if (panning && panning.id === event.pointerId) {
+            endPan();
+        }
+        if (pinching && pinching.ids.includes(event.pointerId)) {
+            endPinch();
+        }
+    };
+    root.addEventListener('pointerdown', onZoomDown);
+    root.addEventListener('pointermove', onZoomMove);
+    root.addEventListener('pointerup', onZoomEnd);
+    root.addEventListener('pointercancel', onZoomEnd);
+
+    // A new size of the window (the phone is turned): the picture goes back to normal size, so it cannot be left outside its edges.
+    const resizeObserver = new ResizeObserver(() => {
+        if (isZoomed() || pinching) {
+            resetZoom();
+        }
+    });
+    resizeObserver.observe(root);
 
     return {
         // Loads these pictures in the background (the previews before and after the shown one).
@@ -469,6 +718,12 @@ export function start(dotNet, root) {
             pending = null;
             root.removeEventListener('wheel', onWheel);
             root.removeEventListener('error', onError, true);
+            root.removeEventListener('pointerdown', onZoomDown);
+            root.removeEventListener('pointermove', onZoomMove);
+            root.removeEventListener('pointerup', onZoomEnd);
+            root.removeEventListener('pointercancel', onZoomEnd);
+            resizeObserver.disconnect();
+            resetZoom();
             preloaded.clear();
             history.scrollRestoration = savedRestoration;
         },

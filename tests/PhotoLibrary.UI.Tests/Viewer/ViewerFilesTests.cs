@@ -288,7 +288,11 @@ public sealed class ViewerFilesTests
         Assert.Contains("setTimeout(flushPending, DOUBLE_TAP_MS)", Script);
         Assert.Contains("isDoubleTap(pending", Script);
         Assert.Contains("clearTimeout(pending.timer)", Script); // the second tap of a double tap stops the single tap
-        Assert.Contains("import { DOUBLE_TAP_MS, isDoubleTap, isTap } from './viewer-zoom.js'", Script);
+        var imports = Regex.Match(Script, @"import {(?<names>[^}]*)} from './viewer-zoom.js';").Groups["names"].Value;
+        foreach (var name in new[] { "DOUBLE_TAP_MS", "isDoubleTap", "isTap" })
+        {
+            Assert.Contains(name, imports.Split(',').Select(part => part.Trim()));
+        }
     }
 
     [Fact]
@@ -329,5 +333,136 @@ public sealed class ViewerFilesTests
         // The tap code takes the primary mouse button; the swipe code still refuses the mouse.
         Assert.Contains("event.pointerType === 'mouse' && event.button !== 0", Script);
         Assert.Contains("event.pointerType === 'mouse' || busy", Script);
+    }
+
+    // ----- The "Loading..." text (task 3.3f-2) -----
+
+    [Fact]
+    public void LoadingText_IsOutsideTheBar_SoItStaysWhenTheBarIsHidden()
+    {
+        var bar = Markup[Markup.IndexOf("<div class=\"viewer-bar\"", StringComparison.Ordinal)..Markup.IndexOf("@foreach (var slide", StringComparison.Ordinal)];
+        var status = Markup.IndexOf("class=\"viewer-status\"", StringComparison.Ordinal);
+
+        Assert.DoesNotContain("viewer-status", bar);
+        Assert.True(status > Markup.IndexOf("@foreach (var slide", StringComparison.Ordinal), "the status text must come after the slides, outside the bar");
+        Assert.DoesNotContain("data-controls-hidden", CssRuleText(".viewer-status"));
+    }
+
+    [Fact]
+    public void LoadingText_IsShownOnEveryScreenSize_NotHiddenOnAPhone()
+    {
+        // It used to be display: none under 600 px wide (a phone), so a phone never saw it.
+        foreach (Match rule in Regex.Matches(Css, @"\.viewer-status\s*\{(?<body>[^}]*)\}"))
+        {
+            Assert.DoesNotContain("display: none", rule.Groups["body"].Value.Replace("[hidden]", ""));
+        }
+
+        Assert.DoesNotContain(".viewer-status", MediaBlock("(max-width: 600px)"));
+        Assert.Contains("position: absolute", RuleBody(Css, ".viewer-status"));
+    }
+
+    // ----- Zoom (task 3.3f-2) -----
+
+    [Fact]
+    public void BlazorNeverWritesAStyleOnTheZoomLayer()
+    {
+        // viewer.js writes the layer's transform; if Blazor wrote a style too, a draw of the page would undo the zoom.
+        var layer = Regex.Match(Markup, "<div class=\"viewer-zoom\"[^>]*>").Value;
+
+        Assert.NotEmpty(layer);
+        Assert.DoesNotContain("style", layer);
+        Assert.DoesNotContain("data-zoomed", Markup);
+        Assert.DoesNotContain("data-panning", Markup);
+    }
+
+    [Fact]
+    public void TheZoomLayer_HasNoWillChange_SoTheZoomedPhotoIsDrawnSharp()
+    {
+        Assert.DoesNotContain("will-change", RuleBody(Css, ".viewer-zoom"));
+        Assert.Contains("transform-origin: 0 0", RuleBody(Css, ".viewer-zoom")); // the maths in viewer-zoom.js count from the top-left corner
+    }
+
+    [Fact]
+    public void OnlyAPhotoHasAZoomLayer_AVideoPosterDoesNot()
+    {
+        // The layer is inside the branch for photos; the poster of a neighbour video is drawn without it.
+        var photoBranch = Markup.IndexOf("slide.Kind == ViewerKind.Photo)", StringComparison.Ordinal);
+        var layer = Markup.IndexOf("class=\"viewer-zoom\"", StringComparison.Ordinal);
+        var poster = Markup.IndexOf("src=\"@slide.PosterUrl\"", StringComparison.Ordinal);
+
+        Assert.True(photoBranch >= 0 && layer > photoBranch, "the zoom layer must be inside the photo branch");
+        Assert.True(poster > layer, "the poster of a neighbour video comes after the photo branch and has no zoom layer around it");
+        Assert.Single(Regex.Matches(Markup, "class=\"viewer-zoom\""));
+    }
+
+    [Fact]
+    public void SharpImage_IsNotLoadedUntilTheScriptAsksForIt()
+    {
+        var tag = Regex.Match(Markup, "<img class=\"viewer-img viewer-sharp\"[^>]*>").Value;
+
+        Assert.NotEmpty(tag);
+        Assert.Contains("data-src=\"@sharpUrl\"", tag);
+        Assert.DoesNotMatch(@"\ssrc=", tag); // no src: the browser asks for nothing
+        Assert.Contains("sharp.src = sharp.dataset.src", Script);
+        Assert.Contains("sharpNeeded(", Script);
+        Assert.Contains("if (!sharp || sharp.dataset.asked)", Script); // at most once for each shown photo
+    }
+
+    [Fact]
+    public void SharpImage_FadesInOnlyAfterItIsDecoded_AndIsOnlyForTheShownSlide()
+    {
+        Assert.Contains("sharp.decode().then(", Script);
+        Assert.Contains("opacity: 0", RuleBody(Css, ".viewer-sharp"));
+        Assert.Contains("opacity: 1", RuleBody(Css, ".viewer-sharp.loaded"));
+        Assert.Contains("slide.SharpUrl is { } sharpUrl", Markup);
+    }
+
+    [Fact]
+    public void BrokenSharpImage_DoesNotMarkThePhotoAsFailed()
+    {
+        // The error handler skips the sharp picture: the preview just stays.
+        Assert.Contains("!event.target.classList?.contains('viewer-sharp')", Script);
+        Assert.Contains(".catch(", Script[Script.IndexOf("sharp.decode()", StringComparison.Ordinal)..]);
+    }
+
+    [Fact]
+    public void ReducedMotion_HasNoZoomAnimation_ButThePinchStillFollowsTheFingers()
+    {
+        var reduced = MediaBlock("(prefers-reduced-motion: reduce)");
+
+        Assert.Contains("transition: none !important", RuleBody(reduced, ".viewer-zoom"));
+        Assert.Contains("transition: none", RuleBody(reduced, ".viewer-sharp"));
+        Assert.Contains("animate && !reduceMotion.matches", Script);
+        // The pinch and the pan are not held back by the setting: they are the person's own movement.
+        var pinchMove = Script[Script.IndexOf("const onZoomMove", StringComparison.Ordinal)..Script.IndexOf("const onZoomEnd", StringComparison.Ordinal)];
+        Assert.DoesNotContain("reduceMotion", pinchMove);
+    }
+
+    [Fact]
+    public void TheWheel_ZoomsOnlyWithCtrl_AndTheBrowsersOwnZoomIsAlwaysStopped()
+    {
+        var wheel = Script[Script.IndexOf("const onWheel", StringComparison.Ordinal)..Script.IndexOf("root.addEventListener('wheel'", StringComparison.Ordinal)];
+
+        Assert.Contains("event.preventDefault()", wheel);
+        Assert.Contains("if (event.ctrlKey)", wheel);
+        Assert.Contains("{ passive: false }", Script); // otherwise preventDefault would not stop the page zoom
+    }
+
+    [Fact]
+    public void WhileZoomed_TheSwipeIsOff_AndTheMouseStillDoesNotSwipe()
+    {
+        Assert.Contains("|| isZoomed()", Script[Script.IndexOf("const onPointerDown", StringComparison.Ordinal)..Script.IndexOf("const onPointerMove", StringComparison.Ordinal)]);
+    }
+
+    [Fact]
+    public void TheZoom_GoesBackToNormalSize_WhenTheItemChanges_TheWindowResizes_OrTheViewerCloses()
+    {
+        var observer = Script[Script.IndexOf("const observer = new MutationObserver", StringComparison.Ordinal)..Script.IndexOf("observer.observe(", StringComparison.Ordinal)];
+        var dispose = Script[Script.IndexOf("dispose() {", StringComparison.Ordinal)..];
+
+        Assert.Contains("resetZoom()", observer);                      // data-current changed
+        Assert.Contains("new ResizeObserver(", Script);               // the window changed size
+        Assert.Contains("resetZoom()", dispose);                       // the viewer closes
+        Assert.Contains("resizeObserver.disconnect()", dispose);
     }
 }

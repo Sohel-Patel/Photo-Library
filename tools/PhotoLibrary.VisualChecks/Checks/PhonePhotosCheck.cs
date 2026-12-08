@@ -116,8 +116,10 @@ public sealed partial class PhonePhotosCheck : IVisualCheck
                 // PL_CHECK_33_ONLY_B=1 skips Part A (only while looking for the cause of a Part B failure; a formal run has both parts).
                 // PL_CHECK_33_ONLY_SLIDES=1 runs only the slide steps of Part A (task 3.3e; only while hunting a failure there).
                 // PL_CHECK_33_ONLY_TAPS=1 runs only the tap steps of Part A (task 3.3f-1; only while hunting a failure there).
+                // PL_CHECK_33_ONLY_ZOOM=1 runs only the zoom steps of Part A (task 3.3f-2; only while hunting a failure there).
                 var onlySlides = Environment.GetEnvironmentVariable("PL_CHECK_33_ONLY_SLIDES") == "1"
-                    || Environment.GetEnvironmentVariable("PL_CHECK_33_ONLY_TAPS") == "1";
+                    || Environment.GetEnvironmentVariable("PL_CHECK_33_ONLY_TAPS") == "1"
+                    || Environment.GetEnvironmentVariable("PL_CHECK_33_ONLY_ZOOM") == "1";
                 if (Environment.GetEnvironmentVariable("PL_CHECK_33_ONLY_B") != "1")
                 {
                     await PartAAsync(world, onlySlides);
@@ -352,6 +354,10 @@ public sealed partial class PhonePhotosCheck : IVisualCheck
             {
                 await ViewerTapsAsync(w, firstJuly);
             }
+            else if (Environment.GetEnvironmentVariable("PL_CHECK_33_ONLY_ZOOM") == "1")
+            {
+                await ViewerZoomAsync(w, firstJuly);
+            }
             else
             {
                 await ViewerSlidesAsync(w, firstJuly);
@@ -391,6 +397,9 @@ public sealed partial class PhonePhotosCheck : IVisualCheck
 
         // A6k (task 3.3f-1): a real tap hides and shows the bar.
         await ViewerTapsAsync(w, firstJuly);
+
+        // A6l (task 3.3f-2): zoom with a real double tap, a real pan and two real fingers (uinput).
+        await ViewerZoomAsync(w, firstJuly);
 
         // A7: a video.
         await VideoAsync(w);
