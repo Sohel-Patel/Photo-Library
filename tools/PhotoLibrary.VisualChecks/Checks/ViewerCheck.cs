@@ -12,7 +12,7 @@ namespace PhotoLibrary.VisualChecks.Checks;
 /// original with its real name and size, a video plays and jumps (Range request, 206), closing (button, Esc, Back)
 /// brings back the same scroll position and the focus on the cell, the page behind does not scroll, no console errors.
 /// </summary>
-public sealed class ViewerCheck : IVisualCheck
+public sealed partial class ViewerCheck : IVisualCheck
 {
     public string Name => "2.5";
 
@@ -89,12 +89,20 @@ public sealed class ViewerCheck : IVisualCheck
 
         await PageLogin.LoginAsync(run, page);
 
+        // Only for hunting a failure of the slide steps (task 3.3e); a formal run has all the steps.
+        if (Environment.GetEnvironmentVariable("PL_CHECK_25_ONLY_SLIDES") == "1")
+        {
+            await SlidesStepAsync(ctx, order);
+            return;
+        }
+
         await OpenStepAsync(ctx, order);
         await WalkStepAsync(ctx, order);
         await DownloadStepAsync(ctx, order);
         await VideoStepAsync(ctx, order);
         await CloseStepAsync(ctx, order);
         await NoScrollStepAsync(ctx, order);
+        await SlidesStepAsync(ctx, order);
     }
 
     // ---- 1. Open ----
@@ -146,13 +154,16 @@ public sealed class ViewerCheck : IVisualCheck
         c.Check(await c.Page.GetByTestId("viewer-previous").CountAsync() == 0, "the newest item has no Previous button");
         c.Check(await c.Page.GetByTestId("viewer-next").CountAsync() == 1, "the newest item has a Next button");
 
-        // Forward: keys (desktop) or swipes (phone) on even steps, buttons on odd steps.
+        // Task 3.3e: a touch screen has no arrow buttons (it swipes); a computer with a mouse keeps them.
+        await ArrowsStateAsync(c, "the first item");
+
+        // Forward: keys (desktop) or swipes (phone) on even steps, buttons on odd steps (desktop only: on the phone every step is a swipe).
         var ok = true;
         var borders = 0;
         for (var k = 1; k < order.Count && ok; k++)
         {
             // On the phone a swipe works on a video too (task 2.7a). On the desktop the arrow keys stay with a focused video.
-            ok = await MoveAsync(c, forward: true, byGesture: k % 2 == 0 && (c.Phone || !order[k - 1].IsVideo), expectedId: order[k].Id);
+            ok = await MoveAsync(c, forward: true, byGesture: UsesGesture(c, k, order[k - 1]), expectedId: order[k].Id);
             if (!ok)
             {
                 c.Run.Note($"stopped at item {k + 1} of {order.Count}: the viewer shows item {await PositionAsync(c, order)}");
@@ -161,7 +172,7 @@ public sealed class ViewerCheck : IVisualCheck
             borders += order[k].Month == order[k - 1].Month ? 0 : 1;
         }
 
-        var how = c.Phone ? "swipes and buttons" : "Right key and buttons";
+        var how = c.Phone ? "swipes" : "Right key and buttons";
         c.Check(ok, $"Next ({how}) walks through all {order.Count} items in the order of the server, over {borders} month borders");
         c.Check(await c.Page.GetByTestId("viewer-next").CountAsync() == 0, "the oldest item has no Next button");
         c.Check(await c.Page.GetByTestId("viewer-previous").CountAsync() == 1, "the oldest item has a Previous button");
@@ -171,14 +182,14 @@ public sealed class ViewerCheck : IVisualCheck
         ok = true;
         for (var k = order.Count - 2; k >= 0 && ok; k--)
         {
-            ok = await MoveAsync(c, forward: false, byGesture: k % 2 == 0 && (c.Phone || !order[k + 1].IsVideo), expectedId: order[k].Id);
+            ok = await MoveAsync(c, forward: false, byGesture: UsesGesture(c, k, order[k + 1]), expectedId: order[k].Id);
             if (!ok)
             {
                 c.Run.Note($"stopped at item {k + 1} of {order.Count}: the viewer shows item {await PositionAsync(c, order)}");
             }
         }
 
-        how = c.Phone ? "swipes and buttons" : "Left key and buttons";
+        how = c.Phone ? "swipes" : "Left key and buttons";
         c.Check(ok, $"Previous ({how}) walks back through all {order.Count} items in the opposite order");
         c.Check(await c.Page.GetByTestId("viewer-previous").CountAsync() == 0, "back at the newest item the Previous button is gone");
         c.Check(await HashAsync(c) == "#viewer", "walking added no history entry (the address still ends in #viewer, one Back closes)");
@@ -484,16 +495,17 @@ public sealed class ViewerCheck : IVisualCheck
 
     // ----- Moving, opening, closing -----
 
-    // Goes to the next or the previous item, by key / swipe or by button, and waits for the expected item.
+    // Goes to the next or the previous item, and waits for the expected item. byGesture: a swipe (phone) or the arrow key (desktop);
+    // otherwise the button (desktop) or the arrow key (phone: there are no buttons on a touch screen, task 3.3e).
     private static async Task<bool> MoveAsync(Ctx c, bool forward, bool byGesture, string expectedId)
     {
-        if (byGesture && c.Phone)
+        if (c.Phone && byGesture)
         {
             var from = forward ? c.Size.Width * 0.8 : c.Size.Width * 0.2;
             var to = forward ? c.Size.Width * 0.2 : c.Size.Width * 0.8;
             await SwipeAsync(c, from, c.Size.Height * 0.65, to, c.Size.Height * 0.65);
         }
-        else if (byGesture)
+        else if (byGesture || c.Phone)
         {
             await c.Page.Keyboard.PressAsync(forward ? "ArrowRight" : "ArrowLeft");
         }
@@ -504,6 +516,12 @@ public sealed class ViewerCheck : IVisualCheck
 
         return await WaitUntilAsync(async () => await ShownIdAsync(c) == expectedId, seconds: 10);
     }
+
+    // The walk uses a real swipe on the phone for every fifth step (and after a video, which keeps the arrow keys for itself), the Right /
+    // Left key for the others (a swipe slides for a quarter of a second: all of them would take too long). On the desktop: the key every
+    // second step, the button on the others.
+    private static bool UsesGesture(Ctx c, int step, Item previous) =>
+        c.Phone ? step % 5 == 0 || previous.IsVideo : step % 2 == 0 && !previous.IsVideo;
 
     // Opens a photo with a click (desktop) or a tap (phone) on its cell, and waits until the keys work.
     private static async Task OpenAsync(Ctx c, string id)

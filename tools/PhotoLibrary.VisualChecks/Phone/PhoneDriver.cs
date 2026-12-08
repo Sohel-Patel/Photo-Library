@@ -155,6 +155,12 @@ public sealed class PhoneDriver(CheckRun run, Adb adb, PhoneApp app, DevCredenti
     public Task SwipeAsync(double fromX, double fromY, double toX, double toY, int durationMs) =>
         _view!.SwipePointsAsync(fromX, fromY, toX, toY, durationMs, token);
 
+    /// <summary>A finger goes down, moves or lifts at a point of the page (CSS pixels) and stays there until the next call (task 3.3e).</summary>
+    public Task FingerAsync(string action, double cssX, double cssY) => _view!.FingerAsync(action, cssX, cssY, token);
+
+    /// <summary>A real key press (a keyboard connected to the phone), for example <see cref="PhoneInput.DpadRightKeyCode"/>.</summary>
+    public Task PressKeyAsync(int keyCode) => adb.RunAsync(PhoneInput.KeyEventArguments(keyCode), token);
+
     /// <summary>The phone's real Back key, then a moment for the page to answer.</summary>
     public async Task BackAsync(int settleMs = 700)
     {

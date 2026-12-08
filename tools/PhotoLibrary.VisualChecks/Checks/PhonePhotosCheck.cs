@@ -14,7 +14,7 @@ namespace PhotoLibrary.VisualChecks.Checks;
 /// <item><b>Part A, the dev library over home Wi-Fi (read only).</b> The address comes from <c>admin/phone-addresses</c> of the dev
 /// server (the real path: Wi-Fi address, plain http on the home network). Connect, log in, months and counts, thumbnails (and no
 /// "Mixed Content"), real flings through the whole library (frame times printed), a photo opens, the viewer walk over all of
-/// July 2025 and some month borders (swipes and buttons), a video that plays and answers a Range request with 206, Download,
+/// July 2025 and some month borders (real swipes: a touch screen has no arrow buttons), the picture that follows the finger, slides on and springs back (task 3.3e), a video that plays and answers a Range request with 206, Download,
 /// and Back: closes the viewer, Trash and Settings go to Photos, Photos moves the app to the background and it comes back as it was.
 /// The dev library is only read: the files of <c>.devdata/library</c> and <c>thumbs</c> are listed before and after.</item>
 /// <item><b>Part B, trash, on its own small new library over the USB cable</b> (<c>adb reverse</c>; <c>.devdata</c> is never
@@ -26,7 +26,7 @@ namespace PhotoLibrary.VisualChecks.Checks;
 /// At the end the phone is clean: the downloaded files are deleted, no <c>adb reverse</c> link is left, the stay-awake setting is
 /// as before, the app's saved settings are deleted and it shows the Connect screen. Temp folders are deleted.
 /// </summary>
-public sealed class PhonePhotosCheck : IVisualCheck
+public sealed partial class PhonePhotosCheck : IVisualCheck
 {
     private const string SmallServerName = "Small PC";
     private const string MediumLongName = "Family-holiday-beach-day-2";
@@ -114,12 +114,17 @@ public sealed class PhonePhotosCheck : IVisualCheck
             try
             {
                 // PL_CHECK_33_ONLY_B=1 skips Part A (only while looking for the cause of a Part B failure; a formal run has both parts).
+                // PL_CHECK_33_ONLY_SLIDES=1 runs only the slide steps of Part A (task 3.3e; only while hunting a failure there).
+                var onlySlides = Environment.GetEnvironmentVariable("PL_CHECK_33_ONLY_SLIDES") == "1";
                 if (Environment.GetEnvironmentVariable("PL_CHECK_33_ONLY_B") != "1")
                 {
-                    await PartAAsync(world);
+                    await PartAAsync(world, onlySlides);
                 }
 
-                await PartBAsync(world);
+                if (!onlySlides)
+                {
+                    await PartBAsync(world);
+                }
             }
             catch (Exception ex) when (ex is VisualCheckException or PlaywrightException or TimeoutException)
             {
@@ -274,7 +279,7 @@ public sealed class PhonePhotosCheck : IVisualCheck
     // Part A: the dev library over home Wi-Fi
     // =====================================================================================================================
 
-    private static async Task PartAAsync(World w)
+    private static async Task PartAAsync(World w, bool onlySlides = false)
     {
         var run = w.Run;
         var d = w.Driver;
@@ -326,13 +331,23 @@ public sealed class PhonePhotosCheck : IVisualCheck
         await d.ShotAsync("A3-grid");
 
         // A4: real flings through the whole library, then back to July 2025.
-        await FlingThroughTheLibraryAsync(w);
+        if (!onlySlides)
+        {
+            await FlingThroughTheLibraryAsync(w);
+        }
 
         // A5: open a photo.
         var firstJuly = w.Library.InMonth("2025-07").FirstOrDefault();
         if (firstJuly is null)
         {
             run.Check(false, "The dev library has no July 2025 (the check needs it)");
+            return;
+        }
+
+        if (onlySlides)
+        {
+            await ViewerSlidesAsync(w, firstJuly);
+            await LogOutOfDevServerAsync(w);
             return;
         }
 
@@ -349,8 +364,20 @@ public sealed class PhonePhotosCheck : IVisualCheck
         run.Check(previewOk, $"A5. The viewer shows the small thumbnail first ({(small ? "it was there" : "not seen")}), then the preview loads through the app");
         await d.ShotAsync("A5-viewer");
 
+        // Task 3.3e: this is a touch screen, so the previous / next arrow buttons are hidden (the Close and Download buttons stay).
+        var arrows = await d.Page.EvaluateAsync<string[]>(
+            "() => [document.querySelector('[data-testid=viewer-next]') ? getComputedStyle(document.querySelector('[data-testid=viewer-next]')).display : 'missing', "
+            + "String(matchMedia('(hover: none), (pointer: coarse)').matches), "
+            + "String(document.querySelector('[data-testid=viewer-close]').getBoundingClientRect().width > 0 && document.querySelector('[data-testid=viewer-download]').getBoundingClientRect().width > 0)]");
+        run.Check(arrows[1] == "true", $"A5. The phone's page says it is a touch screen (hover: none / pointer: coarse: {arrows[1]})");
+        run.Check(arrows[0] == "none", $"A5. The Next arrow button is hidden in the app (display: {arrows[0]})");
+        run.Check(arrows[2] == "true", "A5. The Close and Download buttons are still on the screen");
+
         // A6: the viewer walk.
         await ViewerWalkAsync(w, firstJuly, julyMonthItems.Count);
+
+        // A6b to A6i: the picture follows the finger, slides on, springs back; first and last item; a video; a real arrow key.
+        await ViewerSlidesAsync(w, firstJuly);
 
         // A7: a video.
         await VideoAsync(w);
@@ -361,12 +388,18 @@ public sealed class PhonePhotosCheck : IVisualCheck
         // A9: the Back key.
         await BackKeyAsync(w, firstJuly);
 
-        // End of part A: log out of the dev server (the session is not left open there).
+        await LogOutOfDevServerAsync(w);
+    }
+
+    // End of part A: log out of the dev server (the session is not left open there).
+    private static async Task LogOutOfDevServerAsync(World w)
+    {
+        var d = w.Driver;
         if (await d.OpenTabAsync("settings"))
         {
             await d.WaitAsync("home-user");
             await d.TapAsync("[data-testid=logout]");
-            run.Check(await d.WaitConditionAsync("document.querySelector('form.login-form') !== null"), $"A10. Log out on the dev server leads to the Login screen");
+            w.Run.Check(await d.WaitConditionAsync("document.querySelector('form.login-form') !== null"), $"A10. Log out on the dev server leads to the Login screen");
         }
     }
 
@@ -500,7 +533,7 @@ public sealed class PhonePhotosCheck : IVisualCheck
         run.Check(d.MixedContentMessages.Count == 0, $"A4. Still no \"Mixed Content\" message after scrolling the whole library ({d.MixedContentMessages.Count})");
     }
 
-    // A6: swipes and buttons through all of July 2025, and a few month borders in both directions.
+    // A6: real swipes through all of July 2025, and a few month borders in both directions.
     private static async Task ViewerWalkAsync(World w, LibraryItem start, int julyCount)
     {
         var run = w.Run;
@@ -517,18 +550,12 @@ public sealed class PhonePhotosCheck : IVisualCheck
             return await d.WaitConditionAsync(condition, TimeSpan.FromSeconds(12));
         }
 
-        async Task StepAsync(LibraryItem expected, bool forward, bool useSwipe, string label)
+        // Task 3.3e: a touch screen has no arrow buttons, so every step is a real swipe on the picture.
+        async Task StepAsync(LibraryItem expected, bool forward, string label)
         {
             var size = await d.Page.EvaluateAsync<double[]>("() => [innerWidth, innerHeight]");
-            if (useSwipe)
-            {
-                var y = size[1] * 0.45; // the picture, not the bottom 64 px of a video (its control bar)
-                await d.SwipeAsync(forward ? size[0] * 0.8 : size[0] * 0.2, y, forward ? size[0] * 0.2 : size[0] * 0.8, y, 250);
-            }
-            else
-            {
-                await d.TapAsync(forward ? "[data-testid=viewer-next]" : "[data-testid=viewer-previous]");
-            }
+            var y = size[1] * 0.45; // the picture, not the bottom 64 px of a video (its control bar)
+            await d.SwipeAsync(forward ? size[0] * 0.8 : size[0] * 0.2, y, forward ? size[0] * 0.2 : size[0] * 0.8, y, 250);
 
             if (!await ShowsAsync(expected))
             {
@@ -537,23 +564,23 @@ public sealed class PhonePhotosCheck : IVisualCheck
             }
         }
 
-        // Forward through all of July 2025 (alternating swipe and button), then 3 more into the older month.
+        // Forward through all of July 2025 (real swipes), then 3 more into the older month.
         var startIndex = start.FlatIndex;
         var forwardSteps = julyCount - 1 + Math.Min(3, flat.Count - startIndex - julyCount);
         for (var i = 1; i <= forwardSteps; i++)
         {
-            await StepAsync(flat[startIndex + i], forward: true, useSwipe: i % 2 == 1, $"forward {i}");
+            await StepAsync(flat[startIndex + i], forward: true, $"forward {i}");
         }
 
         var forwardEnd = startIndex + forwardSteps;
-        run.Check(problems.Count == 0, $"A6. {forwardSteps} steps Next through all {julyCount} items of July 2025 and into {flat[forwardEnd].Month} (swipes and buttons): every step showed the right item");
+        run.Check(problems.Count == 0, $"A6. {forwardSteps} steps Next through all {julyCount} items of July 2025 and into {flat[forwardEnd].Month} (real swipes): every step showed the right item");
 
         // And back again, 3 more into the newer month (a border in the other direction).
         var backSteps = forwardEnd - startIndex + Math.Min(3, startIndex);
         var before = problems.Count;
         for (var i = 1; i <= backSteps; i++)
         {
-            await StepAsync(flat[forwardEnd - i], forward: false, useSwipe: i % 2 == 0, $"back {i}");
+            await StepAsync(flat[forwardEnd - i], forward: false, $"back {i}");
         }
 
         run.Check(problems.Count == before, $"A6. {backSteps} steps Previous back over the same items and into {flat[Math.Max(0, startIndex - 3)].Month}: every step showed the right item");
@@ -571,8 +598,8 @@ public sealed class PhonePhotosCheck : IVisualCheck
             var okBefore = problems.Count;
             if (opened)
             {
-                await StepAsync(flat[first.FlatIndex - 1], forward: false, useSwipe: true, $"border {month} previous");
-                await StepAsync(first, forward: true, useSwipe: false, $"border {month} next");
+                await StepAsync(flat[first.FlatIndex - 1], forward: false, $"border {month} previous");
+                await StepAsync(first, forward: true, $"border {month} next");
             }
             else
             {

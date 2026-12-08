@@ -250,6 +250,18 @@
 .viewer-stage {
     position: absolute;
     inset: calc(60px + env(safe-area-inset-top, 0px)) 0 0 0;
+    will-change: transform;
+}
+
+/* The slides stand side by side: the shown item in the middle, its neighbours one screen to the left and right. viewer.js moves them
+   with the finger by writing a transform on each (which replaces these two); until it runs, the neighbours must not lie on top of
+   the shown item. */
+.viewer-stage[data-slot="-1"] {
+    transform: translate3d(-100%, 0, 0);
+}
+
+.viewer-stage[data-slot="1"] {
+    transform: translate3d(100%, 0, 0);
 }
 
 .viewer-img {
@@ -377,6 +389,25 @@
 
     .viewer-status {
         display: none;
+    }
+}
+
+/* A touch screen swipes: the previous / next arrows are not needed there and only cover the picture. A computer with a mouse keeps
+   them (and the keyboard arrows work everywhere). */
+@media (hover: none), (pointer: coarse) {
+    .viewer-nav {
+        display: none;
+    }
+}
+
+/* Reduced motion: nothing slides or fades (viewer.js does not move the picture with the finger either). */
+@media (prefers-reduced-motion: reduce) {
+    .viewer-stage {
+        transition: none !important;
+    }
+
+    .viewer-preview {
+        transition: none;
     }
 }
 

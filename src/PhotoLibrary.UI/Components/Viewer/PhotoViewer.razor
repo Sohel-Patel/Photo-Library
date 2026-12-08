@@ -6,7 +6,8 @@
 @* The photo viewer: a black layer over the whole screen, on top of the grid (the grid stays underneath, so it keeps its
    place). TimelineGrid shows this component only while the viewer is open. The rules are in ViewerState; viewer.js does
    the keys, the swipe and the preloading. *@
-<div class="viewer" @ref="_root" role="dialog" aria-modal="true" aria-label="Photo viewer" tabindex="-1" data-testid="viewer">
+<div class="viewer" @ref="_root" role="dialog" aria-modal="true" aria-label="Photo viewer" tabindex="-1" data-testid="viewer"
+     data-current="@State.Current?.Id" data-can-previous="@(State.CanGoPrevious ? "true" : "false")" data-can-next="@(State.CanGoNext ? "true" : "false")">
     <div class="viewer-bar">
         <button type="button" class="viewer-button" data-testid="viewer-close" aria-label="Close" title="Close (Esc)" @onclick="CloseAsync">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" /></svg>
@@ -34,31 +35,37 @@
         </button>
     </div>
 
-    @if (State.Current is not null)
+    @* The row of slides: the shown item and, when they are loaded, its two neighbours. viewer.js puts each slide in its place
+       (data-slot -1, 0, +1) and moves them with the finger; Blazor never writes a style on a slide. A slide is kept (the key)
+       when it moves from "next" to "shown", so its picture stays loaded and nothing flickers. *@
+    @foreach (var slide in State.Slides)
     {
-        @* A new stage for every photo (the key), so the preview starts hidden again and a "failed" mark is gone. *@
-        <div class="viewer-stage" @key="State.Current.Id" data-testid="viewer-stage" data-asset="@State.Current.Id">
-            @switch (State.Kind)
+        var shown = slide.IsCurrent;
+        <div class="viewer-stage" @key="SlideKey(slide)" data-testid="@(shown ? "viewer-stage" : "viewer-neighbour-stage")"
+             data-asset="@slide.Asset.Id" data-slot="@slide.Offset" aria-hidden="@(shown ? null : "true")">
+            @if (shown && slide.Kind == ViewerKind.Video)
             {
-                case ViewerKind.Photo:
-                    @* The small thumbnail is in the browser cache from the grid: it shows at once (a bit blurry). The
-                       preview lies on top of it and fades in when it has loaded. *@
-                    <img class="viewer-img" data-testid="viewer-small" src="@State.PlaceholderUrl" alt="" draggable="false" />
-                    <img class="viewer-img viewer-preview" data-testid="viewer-preview" onload="this.classList.add('loaded')"
-                         src="@State.PreviewUrl" alt="@State.DateText" draggable="false" />
-                    <p class="viewer-message viewer-fail">This picture could not be loaded. You can still download it.</p>
-                    break;
-                case ViewerKind.Video:
-                    @* The poster (the 1,920 px preview) shows before Play. The small poster is the video's CSS background, so
-                       something is on the screen at once. Both are missing for a video without a poster: it stays black. *@
-                    <video class="@(HideVideoFullscreen ? "viewer-video no-fullscreen" : "viewer-video")" data-testid="viewer-video" controls playsinline preload="metadata" src="@State.VideoUrl"
-                           poster="@State.PosterUrl" style="@BackgroundStyle(State.PosterPlaceholderUrl)"
-                           controlslist="@(HideVideoFullscreen ? "nofullscreen" : null)"></video>
-                    <p class="viewer-message viewer-fail">This video cannot be played in the browser. Use Download.</p>
-                    break;
-                default:
-                    <p class="viewer-message viewer-nopreview" data-testid="viewer-no-preview">No preview yet. You can still download it.</p>
-                    break;
+                @* The poster (the 1,920 px preview) shows before Play. The small poster is the video's CSS background, so
+                   something is on the screen at once. Both are missing for a video without a poster: it stays black. *@
+                <video class="@(HideVideoFullscreen ? "viewer-video no-fullscreen" : "viewer-video")" data-testid="viewer-video" controls playsinline preload="metadata" src="@slide.VideoUrl"
+                       poster="@slide.PosterUrl" style="@BackgroundStyle(slide.PosterPlaceholderUrl)"
+                       controlslist="@(HideVideoFullscreen ? "nofullscreen" : null)"></video>
+                <p class="viewer-message viewer-fail">This video cannot be played in the browser. Use Download.</p>
+            }
+            else if (slide.Kind == ViewerKind.Photo || slide.Kind == ViewerKind.Video)
+            {
+                @* The small thumbnail is in the browser cache from the grid: it shows at once (a bit blurry). The preview lies
+                   on top of it and fades in when it has loaded. A neighbour video is only its poster (no video player, so
+                   no big file is asked for). *@
+                <img class="viewer-img" data-testid="@(shown ? "viewer-small" : "viewer-neighbour-small")"
+                     src="@(slide.Kind == ViewerKind.Video ? slide.PosterPlaceholderUrl : slide.PlaceholderUrl)" alt="" draggable="false" />
+                <img class="viewer-img viewer-preview" data-testid="@(shown ? "viewer-preview" : "viewer-neighbour-preview")" onload="this.classList.add('loaded')"
+                     src="@(slide.Kind == ViewerKind.Video ? slide.PosterUrl : slide.PreviewUrl)" alt="@(shown ? State.DateText : "")" draggable="false" />
+                <p class="viewer-message viewer-fail">This picture could not be loaded. You can still download it.</p>
+            }
+            else
+            {
+                <p class="viewer-message viewer-nopreview" data-testid="@(shown ? "viewer-no-preview" : "viewer-neighbour-no-preview")">No preview yet. You can still download it.</p>
             }
         </div>
     }
@@ -102,6 +109,7 @@
     private IJSObjectReference? _module;
     private IJSObjectReference? _helper;
     private string _preloaded = "";
+    private string _slidesKey = "";
     private bool _disposed;
     private bool _asking; // the "Move to trash?" question is on the screen
     private bool _downloading;     // the phone app is starting a download
@@ -151,6 +159,16 @@
             }
         }
 
+        // The items before and after the shown one: when they are not loaded yet, load them in the background, so the swipe can slide
+        // to them. Asked again only when another item is shown (or a neighbour arrived), not on every draw.
+        var shown = State.Current?.Id;
+        var slidesKey = string.Join('|', State.Slides.Select(slide => slide.Asset.Id));
+        if (shown is not null && slidesKey != _slidesKey)
+        {
+            _slidesKey = slidesKey;
+            _ = PrepareNeighboursAsync();
+        }
+
         // The pictures before and after the shown one are loaded in the background (only when the list changed).
         var urls = State.PreloadUrls;
         var key = string.Join('|', urls);
@@ -172,6 +190,19 @@
     /// <summary>JS: Right arrow or a swipe to the left.</summary>
     [JSInvokable]
     public Task OnNext() => _disposed ? Task.CompletedTask : InvokeAsync(NextAsync);
+
+    // Fire and forget: errors of a page that could not load are on the month (the grid shows "Try again"), not here.
+    private async Task PrepareNeighboursAsync()
+    {
+        try
+        {
+            await State.PrepareNeighboursAsync(_stop.Token);
+        }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested)
+        {
+            // The viewer was closed while a page was loading.
+        }
+    }
 
     /// <summary>JS: the Delete key was pressed.</summary>
     [JSInvokable]
@@ -213,6 +244,11 @@
             _downloading = false;
         }
     }
+
+    // The shown video gets its own element (a "failed" mark of its poster must not stay on the player, and the neighbour that
+    // was only a poster has no player to keep). Every other slide keeps its element when it moves between the three places.
+    private static string SlideKey(ViewerSlide slide) =>
+        slide.IsCurrent && slide.Kind == ViewerKind.Video ? slide.Asset.Id + ":video" : slide.Asset.Id.ToString();
 
     // null leaves the style attribute out
     private static string? BackgroundStyle(string? url) => url is null ? null : $"background-image:url('{url}')";

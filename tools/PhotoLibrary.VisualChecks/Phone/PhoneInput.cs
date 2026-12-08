@@ -51,6 +51,27 @@ public static partial class PhoneInput
     }
 
     /// <summary>
+    /// The adb arguments for ONE step of a finger that is held on the screen: <c>DOWN</c>, <c>MOVE</c> or <c>UP</c> at a real screen pixel
+    /// (<c>input motionevent</c>, Android 12 and later). Unlike <c>input swipe</c> the finger stays where it is between two calls, so the
+    /// check can look at the page while the finger is still down.
+    /// </summary>
+    public static IReadOnlyList<string> MotionEventArguments(string action, int x, int y)
+    {
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        return ["shell", "input", "motionevent", action, x.ToString(inv), y.ToString(inv)];
+    }
+
+    /// <summary>Android's key code of the keyboard / d-pad arrow to the right (<c>KEYCODE_DPAD_RIGHT</c>): the page sees the Right arrow key.</summary>
+    public const int DpadRightKeyCode = 22;
+
+    /// <summary>Android's key code of the arrow to the left (<c>KEYCODE_DPAD_LEFT</c>).</summary>
+    public const int DpadLeftKeyCode = 21;
+
+    /// <summary>The adb arguments that press one key (a real key event, like a keyboard connected to the phone).</summary>
+    public static IReadOnlyList<string> KeyEventArguments(int keyCode) =>
+        ["shell", "input", "keyevent", keyCode.ToString(System.Globalization.CultureInfo.InvariantCulture)];
+
+    /// <summary>
     /// Looks for one file in the answer of <c>ls -l /sdcard/Download/</c>. Gives its name and size in bytes, or null when it is not listed.
     /// A line looks like <c>-rw-rw---- 1 u0_a287 media_rw 378657 2026-12-07 10:11 IMG_4650.JPG</c>; a name may have spaces.
     /// </summary>

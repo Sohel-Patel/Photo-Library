@@ -14,6 +14,27 @@ public sealed class PhonePhotosTests
         Assert.Equal(["shell", "input", "swipe", "540", "1800", "540", "600", "120"], arguments);
     }
 
+    [Theory]
+    [InlineData("DOWN")]
+    [InlineData("MOVE")]
+    [InlineData("UP")]
+    public void HeldFingerSteps_AreBuilt(string action)
+    {
+        // A finger that stays on the screen between two calls (task 3.3e): the page can be looked at while it is down.
+        var arguments = PhoneInput.MotionEventArguments(action, 756, 1190);
+
+        Assert.Equal(["shell", "input", "motionevent", action, "756", "1190"], arguments);
+    }
+
+    [Fact]
+    public void ArrowKeys_AreAndroidKeyCodes21And22()
+    {
+        // The d-pad keys of a keyboard connected to the phone: the page sees them as the Left and Right arrow keys.
+        Assert.Equal(21, PhoneInput.DpadLeftKeyCode);
+        Assert.Equal(22, PhoneInput.DpadRightKeyCode);
+        Assert.Equal(["shell", "input", "keyevent", "22"], PhoneInput.KeyEventArguments(PhoneInput.DpadRightKeyCode));
+    }
+
     [Fact]
     public void BackKey_IsKeyCode4()
     {

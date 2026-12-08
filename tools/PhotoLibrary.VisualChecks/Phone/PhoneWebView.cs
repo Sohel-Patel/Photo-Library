@@ -162,6 +162,16 @@ public sealed class PhoneWebView : IAsyncDisposable
         await _adb.RunAsync(PhoneInput.SwipeArguments(from.X, from.Y, to.X, to.Y, durationMs), cancellationToken);
     }
 
+    /// <summary>
+    /// One step of a real finger that stays on the screen (task 3.3e): <c>DOWN</c>, <c>MOVE</c> or <c>UP</c> at a point of the page
+    /// (CSS pixels). The page can be looked at between two steps.
+    /// </summary>
+    public async Task FingerAsync(string action, double cssX, double cssY, CancellationToken cancellationToken)
+    {
+        var (x, y) = await ScreenPointAsync(cssX, cssY, cancellationToken);
+        await _adb.RunAsync(PhoneInput.MotionEventArguments(action, x, y), cancellationToken);
+    }
+
     public async ValueTask DisposeAsync()
     {
         if (_forwardRemoved)

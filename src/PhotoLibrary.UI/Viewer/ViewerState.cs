@@ -68,28 +68,54 @@ public sealed class ViewerState(TimelineState timeline, TrashClient trash)
     public string? Error { get; private set; }
 
     /// <summary>How to show <see cref="Current"/>.</summary>
-    public ViewerKind Kind => Current switch
-    {
-        null => ViewerKind.PhotoWithoutPreview,
-        { Type: "Video" } => ViewerKind.Video,
-        { ThumbStatus: "Ready", Urls.Preview: not null } => ViewerKind.Photo,
-        _ => ViewerKind.PhotoWithoutPreview,
-    };
+    public ViewerKind Kind => CurrentSlide?.Kind ?? ViewerKind.PhotoWithoutPreview;
 
     /// <summary>The small thumbnail: it is in the browser cache from the grid, so it shows at once while the preview loads.</summary>
-    public string? PlaceholderUrl => Kind == ViewerKind.Photo ? Current?.Urls.Small : null;
+    public string? PlaceholderUrl => CurrentSlide?.PlaceholderUrl;
 
     /// <summary>The 1,920 px preview of a photo. Photos never load the original.</summary>
-    public string? PreviewUrl => Kind == ViewerKind.Photo ? Current?.Urls.Preview : null;
+    public string? PreviewUrl => CurrentSlide?.PreviewUrl;
 
     /// <summary>The original of a video, for the video tag (the server supports Range, so the video can jump).</summary>
-    public string? VideoUrl => Kind == ViewerKind.Video ? NoneIfEmpty(Current?.Urls.Original) : null;
+    public string? VideoUrl => CurrentSlide?.VideoUrl;
 
     /// <summary>The 1,920 px poster of a video (the picture shown before Play), or null when the video has no poster.</summary>
-    public string? PosterUrl => Kind == ViewerKind.Video && HasPoster(Current) ? Current!.Urls.Preview : null;
+    public string? PosterUrl => CurrentSlide?.PosterUrl;
 
     /// <summary>The small poster of a video: in the browser cache from the grid, so it shows while the big poster loads.</summary>
-    public string? PosterPlaceholderUrl => Kind == ViewerKind.Video && HasPoster(Current) ? Current!.Urls.Small : null;
+    public string? PosterPlaceholderUrl => CurrentSlide?.PosterPlaceholderUrl;
+
+    private ViewerSlide? CurrentSlide => Current is { } current ? new ViewerSlide(0, current) : null;
+
+    /// <summary>
+    /// What the page draws: the shown item and, when they are loaded, the item before it and the item after it (in this order).
+    /// While a finger drags, the neighbours slide in beside the shown item, so they must be on the page already and never
+    /// arrive empty. Empty when the viewer is closed.
+    /// </summary>
+    public IReadOnlyList<ViewerSlide> Slides
+    {
+        get
+        {
+            if (Current is not { } current)
+            {
+                return [];
+            }
+
+            var slides = new List<ViewerSlide>(3);
+            if (NeighbourItem(-1) is { } before)
+            {
+                slides.Add(new ViewerSlide(-1, before));
+            }
+
+            slides.Add(new ViewerSlide(0, current));
+            if (NeighbourItem(+1) is { } after)
+            {
+                slides.Add(new ViewerSlide(+1, after));
+            }
+
+            return slides;
+        }
+    }
 
     /// <summary>The original file, for the download button.</summary>
     public string? DownloadUrl => NoneIfEmpty(Current?.Urls.Original);
@@ -189,6 +215,82 @@ public sealed class ViewerState(TimelineState timeline, TrashClient trash)
 
         await MoveAsync(forward: false, cancellationToken);
         await timeline.LoadPendingAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Makes sure the item after the shown one and the item before it are loaded (when there are such items), so the swipe can
+    /// slide to them at once. Loads the next page of the month, the first page of the next (older) month, or the whole newer
+    /// month. It runs quietly: no "Loading..." and no error (a failed page leaves the month with its usual error and the
+    /// swipe then works as before: it goes to the item when the press has loaded it). Does nothing while a move or a delete is
+    /// running, and stops when the viewer is closed or opened on another item. Call it again when the shown item changed.
+    /// </summary>
+    public async Task PrepareNeighboursAsync(CancellationToken cancellationToken)
+    {
+        if (_month is null || IsLoading || IsDeleting)
+        {
+            return;
+        }
+
+        var session = _session;
+        await PrepareAsync(+1, session, cancellationToken);
+        if (session == _session && !IsLoading && !IsDeleting)
+        {
+            await PrepareAsync(-1, session, cancellationToken);
+        }
+    }
+
+    private async Task PrepareAsync(int step, int session, CancellationToken cancellationToken)
+    {
+        if (_month is not { } start || NeighbourItem(step) is not null || !(step > 0 ? CanGoNext : CanGoPrevious))
+        {
+            return;
+        }
+
+        var pinned = new List<string>();
+        try
+        {
+            // The next item is still on the next page of this month.
+            if (step > 0 && _index + 1 >= start.Items.Count && !start.IsComplete
+                && (!await timeline.LoadUntilAsync(start, _index + 1, cancellationToken) || session != _session))
+            {
+                return;
+            }
+
+            // Months with nothing in them are skipped, like a move does.
+            var month = start;
+            while (session == _session && NeighbourItem(step) is null && NeighbourMonth(month, step) is { } neighbour)
+            {
+                timeline.Pin(neighbour.Key);
+                pinned.Add(neighbour.Key);
+                if (!await timeline.LoadUntilAsync(neighbour, step > 0 ? 0 : int.MaxValue, cancellationToken))
+                {
+                    return;
+                }
+
+                if (neighbour.Items.Count > 0)
+                {
+                    break;
+                }
+
+                month = neighbour;
+            }
+
+            if (session == _session)
+            {
+                Changed?.Invoke(); // the page can draw the neighbour now
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // The viewer was closed while a page was loading.
+        }
+        finally
+        {
+            foreach (var key in pinned)
+            {
+                timeline.Unpin(key);
+            }
+        }
     }
 
     /// <summary>
@@ -477,7 +579,4 @@ public sealed class ViewerState(TimelineState timeline, TrashClient trash)
             urls.Add(preview);
         }
     }
-
-    private static bool HasPoster(AssetSummary? asset) =>
-        asset is { Type: "Video", ThumbStatus: "Ready", Urls: { Small: not null, Preview: not null } };
 }
