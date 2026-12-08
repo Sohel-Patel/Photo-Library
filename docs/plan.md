@@ -231,7 +231,7 @@ Rule: `Core` knows nothing about HTTP or the database provider.
 | 2 Web app | Wizard, login, timeline grid, viewer, download, trash, video posters and swipe on videos (task 2.7) | Whole library scrolls smoothly in a browser. **Passed 2026-12-06** (see "Phase 2 gate result"). **Phase 2 done 2026-12-07:** task 2.7 (video posters, swipe on videos) passed its phone test |
 | 3 Android app | QR pairing, Backup now, status ("Backup complete" only after assets/check), browse, download | Full phone backs up; shutdown mid-upload resumes. **In progress: tasks 3.1 and 3.2 done 2026-12-07, task 3.3 (with the viewer polish 3.3e and 3.3f) and task 3.4 (server on / off) done 2026-12-08** (see "Phase 3 plan") |
 | 4 Packaging + v0.1 | Windows installer, Docker, Linux script, README, release | Fresh install on another PC in under 10 minutes |
-| 5 Extras | Albums, favourites, Wi-Fi auto-backup, export, selection mode (select several items in the timeline and the trash, then act on all of them), tone-map HDR video posters (iPhone HLG videos look flat), real video fullscreen in the app (the WebView has no fullscreen for video: the button is hidden in the app; found in task 3.3b), swipe on to the next photo from the edge of a zoomed photo (left out of task 3.3f), choose which folders of the phone to back up (Phase 3 backs up all photos and videos), remote access via Tailscale with https (Tailscale certificates; then the Tailscale range 100.64.0.0/10 can be looked at again for the app's "home network" rule, see `docs/tasks/3.2-connect-and-login.md`) | - |
+| 5 Extras | Albums, favourites, Wi-Fi auto-backup, export, selection mode (select several items in the timeline and the trash, then act on all of them), tone-map HDR video posters (iPhone HLG videos look flat), real video fullscreen in the app (the WebView has no fullscreen for video: the button is hidden in the app; found in task 3.3b), swipe on to the next photo from the edge of a zoomed photo (left out of task 3.3f), choose which folders of the phone to back up (Phase 3 backs up all photos and videos), a real tablet layout (task 3.R only makes sure nothing is broken on a tablet), remote access via Tailscale with https (Tailscale certificates; then the Tailscale range 100.64.0.0/10 can be looked at again for the app's "home network" rule, see `docs/tasks/3.2-connect-and-login.md`) | - |
 | 6 Smart (optional) | Search, face grouping (ONNX) | - |
 
 ### Phase 2 gate result
@@ -439,6 +439,9 @@ Progress:
   (3.4c) and were not run again (3.4d changed only the check tool, its tests and docs); `dotnet test` passes (1,686 tests).
   Details, timings and what changed from the plan: `docs/tasks/3.4-online-status.md` ("3.4c result", "3.4d result").
 - Next: 3.5 (pairing with a QR code). Plan approved 2026-12-08 with the owner's answers: `docs/tasks/3.5-qr-pairing.md`.
+  3.5a (server) is done. Before 3.5b comes **task 3.R** (the app works on every screen: an Android 16 emulator as a
+  second test device, screen edges, sizes from 320 px to tablets, landscape, text up to 200 %, check `3.R` on the Oppo and
+  the emulator, `3.R-web`). Plan approved 2026-12-08 with the owner's answers: `docs/tasks/3.R-every-screen.md`.
 
 ## Risks and open decisions
 
