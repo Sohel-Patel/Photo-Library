@@ -2,7 +2,8 @@
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:components="clr-namespace:PhotoLibrary.Mobile.Components"
-             x:Class="PhotoLibrary.Mobile.MainPage">
+             x:Class="PhotoLibrary.Mobile.MainPage"
+             SafeAreaEdges="Container">
 
     <!-- The one window of the app: a web view that shows the Razor pages of the Components folder. -->
     <BlazorWebView x:Name="blazorWebView" HostPage="wwwroot/index.html">

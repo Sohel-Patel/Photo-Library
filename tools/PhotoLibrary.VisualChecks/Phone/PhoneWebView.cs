@@ -10,6 +10,13 @@ namespace PhotoLibrary.VisualChecks.Phone;
 /// "webview_devtools_remote_&lt;process id&gt;". adb forwards it to a port here, and Playwright connects to that port
 /// like it does to Chrome. Taps are real finger taps (adb "input tap"), so the check also proves that the page reacts to a finger.
 /// </summary>
+/// <summary>
+/// The app's WebView is not in the screen dump: the screen is off, the app is not in front, or ANOTHER window covers it (a password
+/// manager's "Save password?" sheet). A tap helper that knows the sheet closes it and tries once more; the text is the old message.
+/// </summary>
+public sealed class WebViewNotOnScreenException()
+    : VisualCheckException("The app's WebView is not on the screen (is the screen on and the app in front?).");
+
 public sealed class PhoneWebView : IAsyncDisposable
 {
     /// <summary>The page of the app inside the WebView has this address (the MAUI Blazor "app" host).</summary>
@@ -104,7 +111,7 @@ public sealed class PhoneWebView : IAsyncDisposable
             selector) ?? throw new VisualCheckException($"'{selector}' is not on the page.");
 
         var webView = PhoneScreen.WebViewPlace(await _adb.RunAsync(["exec-out", "uiautomator", "dump", "/dev/tty"], cancellationToken))
-            ?? throw new VisualCheckException("The app's WebView is not on the screen (is the screen on and the app in front?).");
+            ?? throw new WebViewNotOnScreenException();
         return new PageElementPlace(box[0], box[1], box[2], box[3], box[4], webView);
     }
 
@@ -138,7 +145,7 @@ public sealed class PhoneWebView : IAsyncDisposable
     /// <summary>Where the WebView is on the screen (read once with uiautomator, which is slow; it does not move while the app is in front).</summary>
     public async Task<ScreenRect> WebViewPlaceAsync(CancellationToken cancellationToken) =>
         _webViewPlace ??= PhoneScreen.WebViewPlace(await _adb.RunAsync(["exec-out", "uiautomator", "dump", "/dev/tty"], cancellationToken))
-            ?? throw new VisualCheckException("The app's WebView is not on the screen (is the screen on and the app in front?).");
+            ?? throw new WebViewNotOnScreenException();
 
     /// <summary>The screen pixel (real pixels) of a point of the page given in CSS pixels, relative to the page's visible area.</summary>
     public async Task<(int X, int Y)> ScreenPointAsync(double cssX, double cssY, CancellationToken cancellationToken)

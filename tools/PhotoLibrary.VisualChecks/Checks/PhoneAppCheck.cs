@@ -80,11 +80,14 @@ public sealed class PhoneAppCheck : IVisualCheck
         await ScreenshotsAsync(run, adb, page, "3-start", cancellationToken);
 
         // Step 4: the title is not behind the status bar.
-        var statusBar = await app.StatusBarHeightAsync(cancellationToken) ?? 0;
+        // An unreadable height is a FAILURE, not "0 px": a check that cannot measure must not pass (it hid a real bug on Android 13).
+        var statusBar = await app.StatusBarHeightAsync(cancellationToken);
         var place = await webView.LocateAsync("[data-testid=connect-title]", cancellationToken);
         run.Check(
-            place.ScreenTop >= statusBar,
-            $"The title starts at {place.ScreenTop} px on the screen, below the status bar ({statusBar} px)");
+            statusBar is not null && place.ScreenTop >= statusBar,
+            statusBar is null
+                ? "The status bar height could not be read from 'dumpsys window' (no statusBars / ITYPE_STATUS_BAR line)"
+                : $"The title starts at {place.ScreenTop} px on the screen, below the status bar ({statusBar} px)");
 
         // Step 5: the shared dialog and the real login moved to check 3.2 (it needs a server). Here: the address box is there.
         run.Check(

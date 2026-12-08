@@ -518,7 +518,19 @@ public sealed partial class PhoneConnectCheck : IVisualCheck
 
         public Task<string> TextAsync(string testId) => PhoneAppCheck.Text(Page, testId);
 
-        public Task TapAsync(string selector) => _view!.TapAsync(selector, token);
+        /// <summary>A real finger tap. If another app's window (a "Save password?" sheet) hides the app, close it and tap once more.</summary>
+        public async Task TapAsync(string selector)
+        {
+            try
+            {
+                await _view!.TapAsync(selector, token);
+            }
+            catch (WebViewNotOnScreenException)
+            {
+                await CloseOtherWindowAsync("before-tap");
+                await _view!.TapAsync(selector, token);
+            }
+        }
 
         public Task ShotAsync(string name) => PhoneAppCheck.ScreenshotsAsync(run, adb, Page, name, token);
 

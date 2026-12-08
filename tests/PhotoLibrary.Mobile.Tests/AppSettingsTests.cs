@@ -19,6 +19,16 @@ public class AppSettingsTests
     }
 
     [Fact]
+    public void MainPage_KeepsTheWebViewInsideTheSystemBars()
+    {
+        // Found on an Android 13 phone (Oppo): the page was drawn under the status bar and the WebView reported a safe-area inset of 0,
+        // so the title was hidden. MAUI itself must keep the page inside the status bar, the camera hole and the navigation bar.
+        var page = MobileProjectFiles.Read("MainPage.xaml");
+
+        Assert.Contains("SafeAreaEdges=\"Container\"", page);
+    }
+
+    [Fact]
     public void AppIsBuiltForAndroidOnly()
     {
         Assert.Equal("net10.0-android", MobileProjectFiles.Setting("TargetFramework"));

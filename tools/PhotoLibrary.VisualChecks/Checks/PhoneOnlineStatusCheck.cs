@@ -257,12 +257,17 @@ public sealed class PhoneOnlineStatusCheck : IVisualCheck
         var picturesShown = await d.WaitConditionAsync(
             "(() => { const imgs = [...document.querySelectorAll('.timeline-grid img')]; return imgs.length >= 6 && imgs.slice(0, 6).every(i => i.complete && i.naturalWidth > 0); })()",
             TimeSpan.FromSeconds(30));
+        // A slower phone (the Oppo's Debug app) is still loading dozens of pictures when the first six are there: stopping the server in the
+        // middle of that makes pictures fail and keeps the phone busy, which is not what step 2 wants to look at. Wait until the grid is at rest.
+        await WaitPicturesAtRestAsync();
+        run.Note($"thumbnails when the grid is at rest: {await ImageStatsAsync()}");
         var cellsBefore = await CellCountAsync();
         run.Check(picturesShown && cellsBefore > 0, $"1. The pictures at the top of the grid are loaded ({cellsBefore} cells loaded in {await MonthCountAsync()} months)");
         await AssertNoRedAsync("1");
 
         // ---- 2. server stopped (refused) ----
         run.Note("---- 2. server stopped ----");
+        run.Note($"thumbnails when the server is stopped: {await ImageStatsAsync()}");
         await StopServerAsync();
         var offSeconds = await WaitChipAsync("off", 45);
         chip = await ChipAsync();
@@ -276,14 +281,18 @@ public sealed class PhoneOnlineStatusCheck : IVisualCheck
 
         // Six thumbnails are asked for AGAIN with a new address (the same address would come from the WebView's own cache and never
         // reach the server). The server is off, so they fail and stay empty: step 3 must show that they load again by themselves.
-        await Page.EvaluateAsync("() => { let n = 0; for (const img of [...document.querySelectorAll('.timeline-grid img')].slice(0, 6)) { img.setAttribute('src', img.getAttribute('src') + '&again=' + (++n)); } }");
+        // Only THESE six are counted (data-again). Other thumbnails of the grid may have failed too while the server was stopping (a phone
+        // that loads pictures more slowly still had some on their way): that is fine and is reported; step 3 then demands that NONE of the
+        // empty pictures of the whole grid stays empty. (Counting every empty picture made a slower phone end the wait at once.)
+        run.Note($"thumbnails before the six are asked again: {await ImageStatsAsync()}");
+        await Page.EvaluateAsync("() => { let n = 0; for (const img of [...document.querySelectorAll('.timeline-grid img')].slice(0, 6)) { img.dataset.again = '1'; img.setAttribute('src', img.getAttribute('src') + '&again=' + (++n)); } }");
         var failClock = Stopwatch.StartNew();
-        while (failClock.Elapsed < TimeSpan.FromSeconds(30) && await BrokenImagesAsync() < 6)
+        while (failClock.Elapsed < TimeSpan.FromSeconds(30) && await BrokenAskedAgainAsync() < 6)
         {
             await Task.Delay(500, _token);
         }
 
-        var brokenWhileOff = await BrokenImagesAsync();
+        var brokenWhileOff = await BrokenAskedAgainAsync();
         run.Check(brokenWhileOff == 6, $"2. While the server is off, 6 thumbnails that are asked for cannot load ({brokenWhileOff} empty after {failClock.Elapsed.TotalSeconds:0.0} s)");
         if (brokenWhileOff != 6)
         {
@@ -590,6 +599,34 @@ public sealed class PhoneOnlineStatusCheck : IVisualCheck
 
     private Task<int> BrokenImagesAsync() =>
         Page.EvaluateAsync<int>("() => [...document.querySelectorAll('.timeline-grid img')].filter(i => i.complete && i.naturalWidth === 0).length");
+
+    // Waits (at most 60 s) until the number of loaded pictures has not changed for 4 s: nothing is on its way any more. Pictures far below
+    // the screen are lazy and stay unloaded; they are not "on their way".
+    private async Task WaitPicturesAtRestAsync()
+    {
+        const string Count = "() => [...document.querySelectorAll('.timeline-grid img')].filter(i => i.complete && i.naturalWidth > 0).length";
+        var clock = Stopwatch.StartNew();
+        var last = await Page.EvaluateAsync<int>(Count);
+        var unchangedSince = Stopwatch.StartNew();
+        while (clock.Elapsed < TimeSpan.FromSeconds(60) && unchangedSince.Elapsed < TimeSpan.FromSeconds(4))
+        {
+            await Task.Delay(500, _token);
+            var now = await Page.EvaluateAsync<int>(Count);
+            if (now != last)
+            {
+                last = now;
+                unchangedSince.Restart();
+            }
+        }
+    }
+
+    // The six thumbnails that step 2 asks for again (they carry data-again): how many of them failed.
+    private Task<int> BrokenAskedAgainAsync() =>
+        Page.EvaluateAsync<int>("() => [...document.querySelectorAll('.timeline-grid img[data-again]')].filter(i => i.complete && i.naturalWidth === 0).length");
+
+    // For the report: how the pictures of the grid are doing (loaded / empty / still on their way).
+    private Task<string> ImageStatsAsync() =>
+        Page.EvaluateAsync<string>("() => { const imgs = [...document.querySelectorAll('.timeline-grid img')]; return `${imgs.length} pictures: ${imgs.filter(i => i.complete && i.naturalWidth > 0).length} loaded, ${imgs.filter(i => i.complete && i.naturalWidth === 0).length} empty, ${imgs.filter(i => !i.complete).length} still loading`; }");
 
     private Task<int> CellCountAsync() => Page.EvaluateAsync<int>("() => document.querySelectorAll('.timeline-grid [data-testid=cell]').length");
 

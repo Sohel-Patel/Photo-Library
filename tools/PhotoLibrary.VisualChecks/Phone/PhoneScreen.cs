@@ -13,10 +13,13 @@ public static class PhoneScreen
     public static bool IsLocked(string dumpsysWindowOutput) =>
         dumpsysWindowOutput.Contains("isKeyguardShowing=true", StringComparison.Ordinal);
 
-    /// <summary>The status bar height in pixels, from the "type=statusBars frame=[0,0][1080,99]" line. Null when there is none.</summary>
+    /// <summary>
+    /// The status bar height in pixels. Android 14 and later print "type=statusBars frame=[0,0][1080,99]"; Android 13 and older print
+    /// "type=ITYPE_STATUS_BAR frame=[0,0][1080,118]". Null when neither line is there (the caller must NOT take that as "no status bar").
+    /// </summary>
     public static int? StatusBarHeight(string dumpsysWindowOutput)
     {
-        var match = Regex.Match(dumpsysWindowOutput, @"type=statusBars frame=\[\d+,\d+\]\[\d+,(\d+)\]");
+        var match = Regex.Match(dumpsysWindowOutput, @"type=(?:statusBars|ITYPE_STATUS_BAR) frame=\[\d+,\d+\]\[\d+,(\d+)\]");
         return match.Success ? int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture) : null;
     }
 

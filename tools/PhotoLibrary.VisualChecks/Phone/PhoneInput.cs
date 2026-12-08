@@ -96,6 +96,13 @@ public static partial class PhoneInput
         return match.Success ? match.Groups[1].Value : null;
     }
 
+    /// <summary>
+    /// True when the "stay_on_while_plugged_in" setting keeps the screen on while a USB cable is plugged in. The value is a sum:
+    /// 1 = charger (AC), 2 = USB, 4 = wireless (so 7 = all). Anything that cannot be read is "no".
+    /// </summary>
+    public static bool StayAwakeCoversUsb(string setting) =>
+        int.TryParse(setting.Trim(), out var value) && (value & 2) != 0;
+
     /// <summary>True when "dumpsys input_method" says the on-screen keyboard is showing.</summary>
     public static bool KeyboardShown(string dumpsysInputMethodOutput) =>
         dumpsysInputMethodOutput.Contains("mInputShown=true", StringComparison.Ordinal);

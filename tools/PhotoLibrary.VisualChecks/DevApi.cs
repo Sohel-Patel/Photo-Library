@@ -9,7 +9,7 @@ using PhotoLibrary.Contracts.Trash;
 namespace PhotoLibrary.VisualChecks;
 
 /// <summary>A problem the user must fix (login failed, server not running). Shown without a stack trace.</summary>
-public sealed class VisualCheckException(string message) : Exception(message);
+public class VisualCheckException(string message) : Exception(message);
 
 /// <summary>Talks to the server's API with an access token, to find things for the checks to open.</summary>
 public sealed class DevApi

@@ -29,6 +29,32 @@ public static class PhoneTouch
     /// <param name="HoldMs">How long both fingers stay on the screen after the last move (the check looks at the page then).</param>
     public sealed record Pinch(int DisplayWidth, int DisplayHeight, int CenterX, int CenterY, int StartGap, int EndGap, int Steps, int StepMs, int HoldMs);
 
+    /// <summary>How the check presses two fingers on a phone.</summary>
+    public enum PinchMethod
+    {
+        /// <summary>Plan A: Android's <c>uinput</c> tool makes a virtual touch screen, so the WebView sees real touches.</summary>
+        RealFingers,
+
+        /// <summary>Plan B: Chrome DevTools <c>Input.dispatchTouchEvent</c> sent through the WebView's debug link. The page gets real touch
+        /// events with two points (the same ones as a finger), but they do not pass through Android's input system.</summary>
+        DebugLinkTouchEvents,
+    }
+
+    /// <summary>The first Android API level that has <c>uinput</c> with JSON scripts: Android 14.</summary>
+    public const int FirstApiWithUinput = 34;
+
+    /// <summary>Plan A on Android 14 and newer, Plan B on older phones. <c>PL_CHECK_PINCH=link</c> or <c>=real</c> forces one (for comparing the two).</summary>
+    public static PinchMethod ChoosePinchMethod(int apiLevel, string? forced = null) => forced?.Trim().ToLowerInvariant() switch
+    {
+        "link" => PinchMethod.DebugLinkTouchEvents,
+        "real" => PinchMethod.RealFingers,
+        _ => apiLevel >= FirstApiWithUinput ? PinchMethod.RealFingers : PinchMethod.DebugLinkTouchEvents,
+    };
+
+    /// <summary>The distance between the two fingers after each move: equal steps from the start gap to the end gap (the last one is the end gap).</summary>
+    public static IReadOnlyList<int> GapsOf(int startGap, int endGap, int steps) =>
+        [.. Enumerable.Range(1, steps).Select(step => startGap + ((endGap - startGap) * step / steps))];
+
     /// <summary>The text for <c>uinput</c>: make the touch screen, two fingers down, move, hold, both lift.</summary>
     public static string PinchScript(Pinch pinch)
     {
@@ -56,9 +82,8 @@ public static class PhoneTouch
             + (firstFrame ? "1,330,1, " : "") + "0,0,0";
 
         Line($"{{\"id\":1,\"command\":\"inject\",\"events\":[{Frame(pinch.StartGap, firstFrame: true)}]}}");
-        for (var step = 1; step <= pinch.Steps; step++)
+        foreach (var gap in GapsOf(pinch.StartGap, pinch.EndGap, pinch.Steps))
         {
-            var gap = pinch.StartGap + ((pinch.EndGap - pinch.StartGap) * step / pinch.Steps);
             Line($"{{\"id\":1,\"command\":\"delay\",\"duration\":{Number(pinch.StepMs)}}}");
             Line($"{{\"id\":1,\"command\":\"inject\",\"events\":[{Frame(gap, firstFrame: false)}]}}");
         }

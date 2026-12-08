@@ -9,8 +9,9 @@ namespace PhotoLibrary.VisualChecks.Checks;
 /// Task 3.3f-2, step A6l of check 3.3 on the real phone: zoom. A REAL double tap (<c>adb shell input tap</c> twice) zooms in around the
 /// point, the sharper original loads on top of the preview (asked for once; the check takes two real screenshots and the one with the
 /// original must be sharper), one real finger pans (<c>input swipe</c>) and does not swipe to the next item, a real double tap zooms out,
-/// two REAL fingers pinch out and in (Android's <c>uinput</c> tool, see <see cref="PhoneTouch"/>; the page is read while the fingers
-/// stay on the screen), a pinch past the smallest size springs back to normal size, the swipe works again at normal size, and the real
+/// two fingers pinch out and in (Plan A on Android 14 and newer: two REAL fingers from Android's <c>uinput</c> tool, see
+/// <see cref="PhoneTouch"/>; Plan B on older Android: two touch points through the WebView's debug link; the page is read while the
+/// fingers stay on the screen), a pinch past the smallest size springs back to normal size, the swipe works again at normal size, and the real
 /// Back key closes the viewer while it is zoomed. The dev library is only read.
 /// Not done on the phone (done by check 2.5): a broken original, a HEIC photo, a video, a window resize, "prefers-reduced-motion",
 /// and the "Loading..." text (it needs a slow server).
@@ -110,6 +111,26 @@ public sealed partial class PhonePhotosCheck
             run.Check(await RequestsOfAsync(d, originalUrl) == 0, "A6l. No request for the original yet");
             await d.ShotAsync("A6l-1-normal");
 
+            // The page writes down what happens to the viewer (resizes, touches that start or end, the shown item, the zoom flag): printed only
+            // when the pan step fails, to say WHY (found on the Oppo: the zoom was gone before the finger touched the screen).
+            await d.Page.EvaluateAsync("""
+                () => {
+                    window.__resizes = [];
+                    window.__zoomLog = [];
+                    const t0 = performance.now();
+                    const root = document.querySelector('[data-testid=viewer]');
+                    const log = text => window.__zoomLog.push(`${Math.round(performance.now() - t0)}ms ${text}`);
+                    window.__zoomMark = text => log(`-- ${text}`);
+                    window.addEventListener('resize', () => { window.__resizes.push(`${innerWidth}x${innerHeight}`); log(`resize ${innerWidth}x${innerHeight}`); });
+                    for (const type of ['pointerdown', 'pointerup', 'pointercancel']) {
+                        window.addEventListener(type, e => log(`${type} id=${e.pointerId} ${e.pointerType} x=${Math.round(e.clientX)} y=${Math.round(e.clientY)} zoomed=${root?.dataset.zoomed ?? 'no'}`), true);
+                    }
+                    document.addEventListener('visibilitychange', () => log(`visibility ${document.visibilityState}`));
+                    new MutationObserver(() => log(`viewer: current=${root?.dataset.current?.slice(0, 8)} zoomed=${root?.dataset.zoomed ?? 'no'} transform=${root?.querySelector('.viewer-zoom')?.style.transform}`))
+                        .observe(root, { attributes: true, attributeFilter: ['data-current', 'data-zoomed'] });
+                }
+                """);
+
             // A6l-1. A real double tap zooms in around the point.
             await d.Page.EvaluateAsync(TapTimingScript);
             await d.TwoTapsPointAsync(spot.X, spot.Y);
@@ -195,12 +216,22 @@ public sealed partial class PhonePhotosCheck
             // A6l-3. One real finger pans and does not swipe to the next item.
             var panFrom = (X: size[0] * 0.7, Y: size[1] * 0.55);
             var panTo = (X: size[0] * 0.45, Y: size[1] * 0.45);
+            await d.Page.EvaluateAsync("() => window.__zoomMark?.('before the pan swipe')");
             await d.SwipeAsync(panFrom.X, panFrom.Y, panTo.X, panTo.Y, 500);
             await Task.Delay(500, d.Token);
             var panned = await ZoomStillAsync(d);
             var moved = panned is not null && (panned.Tx < zoomed.Tx - 10 || panned.Ty < zoomed.Ty - 10);
-            run.Check(moved && await ShownIdAsync(d) == shown.Asset.Id.ToString("D") && panned!.IsZoomed,
-                $"A6l. One real finger pans the picture ({panned?.Tx - zoomed.Tx:0} / {panned?.Ty - zoomed.Ty:0} px) and does not change the item");
+            var stillSameItem = await ShownIdAsync(d) == shown.Asset.Id.ToString("D");
+            var resizes = await d.Page.EvaluateAsync<string[]>("() => window.__resizes ?? []");
+            run.Check(moved && stillSameItem && panned!.IsZoomed,
+                $"A6l. One real finger pans the picture ({panned?.Tx - zoomed.Tx:0} / {panned?.Ty - zoomed.Ty:0} px) and does not change the item"
+                + (moved && stillSameItem && panned!.IsZoomed ? "" : $" [same item: {stillSameItem}, still zoomed: {panned?.IsZoomed}, scale {panned?.Scale:0.00}, resize events: {resizes.Length} {string.Join(",", resizes)}]"));
+            if (!(moved && stillSameItem && panned!.IsZoomed))
+            {
+                var panLog = await d.Page.EvaluateAsync<string[]>("() => window.__zoomLog ?? []");
+                run.Note($"what the page saw since the viewer was opened ({panLog.Length} entries): " + string.Join(" | ", panLog.Take(60)));
+            }
+
             run.Check(panned is { NoGaps: true }, "A6l. After panning there is still no black gap");
 
             // A quick flick sideways while zoomed pans (or stops at the edge); it is not a swipe to the next item.
@@ -227,16 +258,18 @@ public sealed partial class PhonePhotosCheck
                 await ZoomTimingAsync(w, shown, ups[^1].Time);
             }
 
-            // A6l-5. Two real fingers: pinch out. The page is read while both fingers stay on the screen.
-            var (cx, cy) = await d.View.ScreenPointAsync(spot.X, spot.Y, d.Token);
-            var ratio = await d.Page.EvaluateAsync<double>("() => window.devicePixelRatio");
-            var startGap = (int)Math.Round(60 * ratio);
-            var endGap = (int)Math.Round(180 * ratio); // three times as far apart
-            var script = PhoneTouch.PinchScript(new PhoneTouch.Pinch(display.Width, display.Height, cx, cy, startGap, endGap, Steps: 12, StepMs: 40, HoldMs: 3000));
-            var pinch = d.App.RunTouchScriptAsync(script, d.Token);
+            // A6l-5. Two fingers: pinch out. The page is read while both fingers stay on the screen.
+            // Plan A (Android 14 and newer): two REAL fingers made by Android's uinput tool. Plan B (older Android, no uinput): two touch points
+            // sent through the WebView's debug link. The page sees the same touch events; same sizes and same limits for both.
+            var method = PhoneTouch.ChoosePinchMethod(await d.App.ApiLevelAsync(d.Token), Environment.GetEnvironmentVariable("PL_CHECK_PINCH"));
+            var fingers = method == PhoneTouch.PinchMethod.RealFingers ? "Two REAL fingers" : "Two fingers (touch events through the debug link)";
+            run.Note(method == PhoneTouch.PinchMethod.RealFingers
+                ? "pinch: Plan A, two real fingers on a virtual touch screen (Android's uinput, Android 14 or newer)"
+                : "pinch: Plan B, two touch points sent through the WebView's debug link (this phone has no uinput touch: Android below 14)");
+            var pinch = StartPinchAsync(d, method, display, spot.X, spot.Y, startGap: 60, endGap: 180, holdMs: 3000); // three times as far apart (CSS pixels)
             var held = await WaitForAsync(d, async () => (await ZoomOfAsync(d)) is { Scale: > 2.2 }, seconds: 12);
             var whileHeld = await ZoomOfAsync(d);
-            run.Check(held && whileHeld is { Scale: > 2.2 and < 3.6 }, $"A6l. Two REAL fingers moving apart (x3) zoom the picture while they are down: {whileHeld?.Scale:0.00}x (expected about 3x)");
+            run.Check(held && whileHeld is { Scale: > 2.2 and < 3.6 }, $"A6l. {fingers} moving apart (x3) zoom the picture while they are down: {whileHeld?.Scale:0.00}x (expected about 3x)");
             if (whileHeld?.Stage is { } stage)
             {
                 var under = (X: (spot.X - stage.Left - whileHeld.Tx) / whileHeld.Scale, Y: (spot.Y - stage.Top - whileHeld.Ty) / whileHeld.Scale);
@@ -252,8 +285,7 @@ public sealed partial class PhonePhotosCheck
                 $"A6l. After the fingers lift the picture stays zoomed ({pinched?.Scale:0.00}x) with no gap, and the item did not change");
 
             // A6l-6. Pinch in past the smallest size: it springs back to normal size when the fingers lift.
-            var smaller = PhoneTouch.PinchScript(new PhoneTouch.Pinch(display.Width, display.Height, cx, cy, (int)Math.Round(200 * ratio), (int)Math.Round(20 * ratio), Steps: 12, StepMs: 40, HoldMs: 2000));
-            var pinchIn = d.App.RunTouchScriptAsync(smaller, d.Token);
+            var pinchIn = StartPinchAsync(d, method, display, spot.X, spot.Y, startGap: 200, endGap: 20, holdMs: 2000);
             var low = double.MaxValue;
             var watchUntil = DateTime.UtcNow.AddSeconds(5);
             while (DateTime.UtcNow < watchUntil && !pinchIn.IsCompleted)
@@ -325,10 +357,18 @@ public sealed partial class PhonePhotosCheck
 
         // The same link, from the phone's own curl: Wi-Fi and the server, no app.
         var url = $"http://{w.PcAddress}:{w.PcPort}{src}";
-        for (var i = 0; i < 2; i++)
+        // Not every phone has curl (the Samsung had it, the Oppo with ColorOS 13 has not): then only this part is left out. Nothing here is judged.
+        try
         {
-            var said = await d.Adb.RunAsync(["shell", $"curl -s -o /dev/null -w 'ttfb %{{time_starttransfer}} s, total %{{time_total}} s, %{{size_download}} bytes, %{{speed_download}} bytes/s' '{url}'"], d.Token);
-            run.Note($"timing (phone curl, Wi-Fi + server, no app) run {i + 1}: {said.Trim()}");
+            for (var i = 0; i < 2; i++)
+            {
+                var said = await d.Adb.RunAsync(["shell", $"curl -s -o /dev/null -w 'ttfb %{{time_starttransfer}} s, total %{{time_total}} s, %{{size_download}} bytes, %{{speed_download}} bytes/s' '{url}'"], d.Token);
+                run.Note($"timing (phone curl, Wi-Fi + server, no app) run {i + 1}: {said.Trim()}");
+            }
+        }
+        catch (VisualCheckException ex) when (ex.Message.Contains("curl: inaccessible or not found", StringComparison.Ordinal))
+        {
+            run.Note("timing (phone curl): this phone has no curl command, so this part is left out");
         }
 
         // The same link from this computer: the server alone.
@@ -394,6 +434,53 @@ public sealed partial class PhonePhotosCheck
         }
 
         return await condition();
+    }
+
+    /// <summary>
+    /// Presses two fingers at a point of the page, moves them apart (or together) in 12 steps of 40 ms, keeps them down for <paramref name="holdMs"/>,
+    /// and lifts both. The returned task ends when the fingers are up; the caller reads the page while they are down. Sizes are CSS pixels.
+    /// </summary>
+    private static async Task StartPinchAsync(PhoneDriver d, PhoneTouch.PinchMethod method, (int Width, int Height) display, double cssX, double cssY, int startGap, int endGap, int holdMs)
+    {
+        const int Steps = 12;
+        const int StepMs = 40;
+        if (method == PhoneTouch.PinchMethod.RealFingers)
+        {
+            // uinput works in real screen pixels.
+            var (cx, cy) = await d.View.ScreenPointAsync(cssX, cssY, d.Token);
+            var ratio = await d.Page.EvaluateAsync<double>("() => window.devicePixelRatio");
+            var script = PhoneTouch.PinchScript(new PhoneTouch.Pinch(
+                display.Width, display.Height, cx, cy, (int)Math.Round(startGap * ratio), (int)Math.Round(endGap * ratio), Steps, StepMs, holdMs));
+            await d.App.RunTouchScriptAsync(script, d.Token);
+            return;
+        }
+
+        // The debug link works in CSS pixels of the page.
+        var cdp = await d.Page.Context.NewCDPSessionAsync(d.Page);
+        try
+        {
+            Task Fingers(string type, int gap) => cdp.SendAsync("Input.dispatchTouchEvent", new Dictionary<string, object>
+            {
+                ["type"] = type,
+                ["touchPoints"] = type == "touchEnd"
+                    ? Array.Empty<object>()
+                    : new object[] { new { x = cssX - (gap / 2.0), y = cssY, id = 0 }, new { x = cssX + (gap / 2.0), y = cssY, id = 1 } },
+            });
+
+            await Fingers("touchStart", startGap);
+            foreach (var gap in PhoneTouch.GapsOf(startGap, endGap, Steps))
+            {
+                await Task.Delay(StepMs, d.Token);
+                await Fingers("touchMove", gap);
+            }
+
+            await Task.Delay(holdMs, d.Token);
+            await Fingers("touchEnd", endGap);
+        }
+        finally
+        {
+            await cdp.DetachAsync();
+        }
     }
 
     // Two touches through the WebView's debug link (the same way as in check 2.5); used when adb's two taps are too slow for a double tap.

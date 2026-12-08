@@ -117,6 +117,19 @@ public sealed class PhoneConnectTests : IDisposable
         Assert.Equal("com.samsung.android.samsungpass", PhoneInput.FocusedPackage(dump));
     }
 
+    [Theory]
+    [InlineData("7", true)]   // the Oppo F19 Pro+: Stay awake is on for AC, USB and wireless
+    [InlineData("2", true)]   // USB only (what the check sets itself)
+    [InlineData("3", true)]
+    [InlineData("1", false)]  // charger only: a PC's USB port may not count
+    [InlineData("0", false)]
+    [InlineData("", false)]
+    [InlineData("null", false)]
+    public void StayAwakeSetting_SaysIfTheScreenStaysOnOverUsb(string setting, bool expected)
+    {
+        Assert.Equal(expected, PhoneInput.StayAwakeCoversUsb(setting + "\r\n"));
+    }
+
     [Fact]
     public void KeyboardState_IsReadFromTheInputMethodDump()
     {

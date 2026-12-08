@@ -133,6 +133,43 @@ public sealed class PhoneTouchTests
         Assert.Throws<ArgumentException>(() => PhoneTouch.PinchScript(Plan with { StartGap = 0 }));
     }
 
+    [Theory]
+    [InlineData(36, PhoneTouch.PinchMethod.RealFingers)]          // Samsung Galaxy S21 FE, Android 16
+    [InlineData(34, PhoneTouch.PinchMethod.RealFingers)]          // Android 14 is the first with uinput
+    [InlineData(33, PhoneTouch.PinchMethod.DebugLinkTouchEvents)] // Oppo F19 Pro+, Android 13
+    [InlineData(29, PhoneTouch.PinchMethod.DebugLinkTouchEvents)] // Android 10, the lowest the app supports
+    public void ThePinchMethod_DependsOnTheAndroidVersion(int apiLevel, PhoneTouch.PinchMethod expected)
+    {
+        Assert.Equal(expected, PhoneTouch.ChoosePinchMethod(apiLevel));
+    }
+
+    [Theory]
+    [InlineData("link", 36, PhoneTouch.PinchMethod.DebugLinkTouchEvents)]
+    [InlineData("real", 33, PhoneTouch.PinchMethod.RealFingers)]
+    [InlineData(" LINK ", 36, PhoneTouch.PinchMethod.DebugLinkTouchEvents)]
+    [InlineData("nonsense", 33, PhoneTouch.PinchMethod.DebugLinkTouchEvents)]
+    [InlineData("", 36, PhoneTouch.PinchMethod.RealFingers)]
+    public void TheEnvironmentSwitch_CanForceOneMethod(string forced, int apiLevel, PhoneTouch.PinchMethod expected)
+    {
+        Assert.Equal(expected, PhoneTouch.ChoosePinchMethod(apiLevel, forced));
+    }
+
+    [Fact]
+    public void TheFingerGaps_GoInEqualStepsAndEndExactlyAtTheEndGap()
+    {
+        Assert.Equal([300, 400, 500, 600], PhoneTouch.GapsOf(200, 600, 4));
+        Assert.Equal([150, 100, 50], PhoneTouch.GapsOf(200, 50, 3)); // closing together works too
+    }
+
+    [Fact]
+    public void BothPinchMethods_UseTheSameGaps()
+    {
+        // Plan A (the uinput script) and Plan B (touch events through the debug link) must move the fingers the same way.
+        var fromScript = Injected(PhoneTouch.PinchScript(Plan)).Skip(1).Take(Plan.Steps).Select(frame => { var f = Fingers(frame); return f.X1 - f.X0; }).ToArray();
+
+        Assert.Equal(PhoneTouch.GapsOf(Plan.StartGap, Plan.EndGap, Plan.Steps), fromScript);
+    }
+
     // (code, value) of every event with type 3 (ABS) or 1 (KEY): enough to see tracking ids and BTN_TOUCH.
     private static List<(int Code, int Value)> Pairs(int[] frame)
     {

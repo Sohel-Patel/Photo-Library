@@ -137,7 +137,7 @@ public sealed class PhoneDriver(CheckRun run, Adb adb, PhoneApp app, DevCredenti
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
             timeout.CancelAfter(TimeSpan.FromSeconds(8));
-            await run.ScreenshotAsync(Page, $"{name}-page.png").WaitAsync(timeout.Token);
+            await PageShotAsync($"{name}-page.png").WaitAsync(timeout.Token);
         }
         catch (Exception ex) when (ex is OperationCanceledException or TimeoutException or PlaywrightException)
         {
@@ -148,9 +148,44 @@ public sealed class PhoneDriver(CheckRun run, Adb adb, PhoneApp app, DevCredenti
         await run.SaveFileAsync($"{name}-screen.png", await adb.ScreenshotAsync(token), token);
     }
 
+    /// <summary>
+    /// The picture of the page, taken with the DevTools command <c>Page.captureScreenshot</c> itself. Playwright's <c>page.screenshot</c>
+    /// briefly sets a viewport of its own, and on a phone whose page height is not a whole number of CSS pixels (the Oppo: 716.67) that
+    /// is a different size by 1 px: a REAL resize, so the viewer (rightly) reset its zoom after every picture. This command changes nothing.
+    /// </summary>
+    private async Task PageShotAsync(string fileName)
+    {
+        var cdp = await Page.Context.NewCDPSessionAsync(Page);
+        try
+        {
+            var answer = await cdp.SendAsync("Page.captureScreenshot", new Dictionary<string, object> { ["format"] = "png" });
+            var data = answer?.GetProperty("data").GetString() ?? throw new VisualCheckException("The page did not give a screenshot.");
+            await run.SaveFileAsync(fileName, Convert.FromBase64String(data), token);
+        }
+        finally
+        {
+            await cdp.DetachAsync();
+        }
+    }
+
     // ---- acting ----
 
-    public Task TapAsync(string selector) => _view!.TapAsync(selector, token);
+    /// <summary>
+    /// A real finger tap. When another app's window covers the app (a "Save password?" sheet: on the Oppo it comes a little late, after
+    /// the check moved on), the WebView is not in the screen dump: close that window like a person would, and tap again once.
+    /// </summary>
+    public async Task TapAsync(string selector)
+    {
+        try
+        {
+            await _view!.TapAsync(selector, token);
+        }
+        catch (WebViewNotOnScreenException)
+        {
+            await CloseOtherWindowAsync("before-tap");
+            await _view!.TapAsync(selector, token);
+        }
+    }
 
     /// <summary>A real finger tap at a point of the page (CSS pixels).</summary>
     public Task TapPointAsync(double cssX, double cssY) => _view!.TapPointAsync(cssX, cssY, token);

@@ -130,6 +130,32 @@ public sealed class PhoneTests
     }
 
     [Fact]
+    public void StatusBarHeight_IsReadFromAnAndroid13WindowDump()
+    {
+        // Real line from the Oppo F19 Pro+ (Android 13): the type has a different name there.
+        const string dump = "        InsetsSource type=ITYPE_STATUS_BAR frame=[0,0][1080,118] visible=true insetsRoundedCornerFrame=false";
+
+        Assert.Equal(118, PhoneScreen.StatusBarHeight(dump));
+    }
+
+    [Fact]
+    public void StatusBarHeight_WithoutAStatusBarLine_IsNull()
+    {
+        const string dump = "InsetsSource type=ITYPE_NAVIGATION_BAR frame=[0,2268][1080,2400] visible=true";
+
+        Assert.Null(PhoneScreen.StatusBarHeight(dump));
+    }
+
+    [Fact]
+    public void WebViewNotOnScreen_IsACheckErrorWithTheOldMessage()
+    {
+        // A tap helper catches this exact type to close a "Save password?" sheet; every other code still sees a normal check error.
+        VisualCheckException error = new WebViewNotOnScreenException();
+
+        Assert.Contains("WebView is not on the screen", error.Message);
+    }
+
+    [Fact]
     public void LockScreen_IsRecognised()
     {
         Assert.True(PhoneScreen.IsLocked("  isKeyguardShowing=true"));

@@ -94,11 +94,40 @@ public sealed class PhoneApp(Adb adb)
     /// Keeps the screen on while the USB cable is plugged in (a run can take minutes; a screen that goes off locks the phone,
     /// and the check cannot type a PIN). Pass the old value to <see cref="RestoreStayAwakeAsync"/> at the end.
     /// </summary>
-    public Task KeepScreenOnWhilePluggedInAsync(CancellationToken cancellationToken) =>
-        adb.RunAsync(["shell", "svc", "power", "stayon", "usb"], cancellationToken);
+    /// <remarks>
+    /// Some phones (Oppo / ColorOS) do not let adb change this setting (WRITE_SECURE_SETTINGS) but the owner can switch "Stay awake" on in
+    /// Developer options. So: when the phone already keeps the screen on over USB, nothing is changed (and <see cref="RestoreStayAwakeAsync"/>
+    /// has nothing to put back); when it does not and the phone refuses the change, the run stops with a plain instruction.
+    /// </remarks>
+    public async Task KeepScreenOnWhilePluggedInAsync(CancellationToken cancellationToken)
+    {
+        if (PhoneInput.StayAwakeCoversUsb(await StayAwakeSettingAsync(cancellationToken)))
+        {
+            return;
+        }
 
-    public Task RestoreStayAwakeAsync(string oldValue, CancellationToken cancellationToken) =>
-        adb.RunAsync(["shell", "settings", "put", "global", "stay_on_while_plugged_in", int.TryParse(oldValue, out var number) ? number.ToString(CultureInfo.InvariantCulture) : "0"], cancellationToken);
+        try
+        {
+            await adb.RunAsync(["shell", "svc", "power", "stayon", "usb"], cancellationToken);
+        }
+        catch (VisualCheckException ex)
+        {
+            throw new VisualCheckException(
+                "The phone does not let adb keep the screen on. On the phone: Settings > Developer options > turn on \"Stay awake\" (screen never sleeps while charging), then run the check again. " + ex.Message);
+        }
+    }
+
+    /// <summary>Puts the "stay awake" setting back. Does nothing when it already has that value (it was never changed, or the phone does not allow changes).</summary>
+    public async Task RestoreStayAwakeAsync(string oldValue, CancellationToken cancellationToken)
+    {
+        var wanted = int.TryParse(oldValue, out var number) ? number.ToString(CultureInfo.InvariantCulture) : "0";
+        if (await StayAwakeSettingAsync(cancellationToken) == wanted)
+        {
+            return;
+        }
+
+        await adb.RunAsync(["shell", "settings", "put", "global", "stay_on_while_plugged_in", wanted], cancellationToken);
+    }
 
     /// <summary>The phone's Do Not Disturb mode: 0 off, 1 priority only, 2 total silence, 3 alarms only.</summary>
     public async Task<string> DoNotDisturbModeAsync(CancellationToken cancellationToken) =>
@@ -187,6 +216,12 @@ public sealed class PhoneApp(Adb adb)
     /// <summary>The Android version people see in Settings, for example "16".</summary>
     public async Task<string> AndroidVersionAsync(CancellationToken cancellationToken) =>
         (await adb.RunAsync(["shell", "getprop", "ro.build.version.release"], cancellationToken)).Trim();
+
+    /// <summary>The Android API level, for example 33 for Android 13 (<c>ro.build.version.sdk</c>).</summary>
+    public async Task<int> ApiLevelAsync(CancellationToken cancellationToken) =>
+        int.TryParse((await adb.RunAsync(["shell", "getprop", "ro.build.version.sdk"], cancellationToken)).Trim(), CultureInfo.InvariantCulture, out var level)
+            ? level
+            : throw new VisualCheckException("The phone did not say its Android API level (getprop ro.build.version.sdk).");
 
     /// <summary>A real finger swipe in screen pixels (<c>adb shell input swipe</c>); see <see cref="PhoneInput.SwipeArguments"/>.</summary>
     public Task SwipeAsync(int fromX, int fromY, int toX, int toY, int durationMs, CancellationToken cancellationToken) =>
