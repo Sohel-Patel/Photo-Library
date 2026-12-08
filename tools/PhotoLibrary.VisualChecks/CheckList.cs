@@ -18,5 +18,6 @@ public static class CheckList
         new NetworkAccessCheck(),
         new PhoneAppCheck(),
         new PhoneConnectCheck(),
+        new PhonePhotosCheck(),
     ];
 }

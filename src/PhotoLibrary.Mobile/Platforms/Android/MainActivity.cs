@@ -24,7 +24,8 @@ public class MainActivity : MauiAppCompatActivity
         var controller = IPlatformApplication.Current?.Services.GetService<BackController>();
         if (controller is not null)
         {
-            _backCallback = new AppBackCallback(OnBackPressedDispatcher, controller);
+            // MoveTaskToBack(true): Back on a root screen puts the app in the background instead of closing it (like Google Photos).
+            _backCallback = new AppBackCallback(OnBackPressedDispatcher, controller, () => MoveTaskToBack(true));
         }
     }
 

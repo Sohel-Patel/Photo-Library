@@ -428,6 +428,7 @@ Progress:
 - **3.2 done (2026-12-07):** connect by typed address, login, tokens in Android secure storage, log out, plain `http` for the
   home network only, the server id check before any token is sent (`ServerTrust`), phone check `3.2` passes. Details and
   results: `docs/tasks/3.2-connect-and-login.md`.
+- **3.3 built, NOT yet marked done (2026-12-08):** photo grid, viewer, video, Download, Trash and the Back button in the app; Back on a root screen moves the app to the background. Phone checks 3.1, 3.2 and 3.3 pass, web checks 2.5 and 2.6 pass, `dotnet test` passes (1,415 tests). Web check 2.4 fails today in its four Release smoothness steps, on the last commit's code as well (the computer was busy), so 3.3 stays open until 2.4 passes. Details: `docs/tasks/3.3-photos-in-the-app.md` ("3.3d result").
 - Next: 3.3 (photos, viewer and trash in the app).
 
 ## Risks and open decisions

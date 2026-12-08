@@ -16,6 +16,7 @@ public sealed class BackController
 {
     private readonly object _lock = new();
     private readonly List<Func<Task>> _questions = [];
+    private int _viewers; // how many photo viewers say they are open (one in practice)
     private string _path = "";
     private string? _connectFrom; // "settings" or "login": where Connect was opened from
 
@@ -32,18 +33,18 @@ public sealed class BackController
         {
             lock (_lock)
             {
-                return BackButtonRules.Decide(new BackSituation(_path, _questions.Count > 0, _connectFrom));
+                return BackButtonRules.Decide(new BackSituation(_path, _questions.Count > 0, _connectFrom, _viewers > 0));
             }
         }
     }
 
-    /// <summary>The page changed. Leaving the Connect page forgets where it was opened from.</summary>
+    /// <summary>The address changed (a new page, or the viewer opened or closed). Leaving the Connect page forgets where it was opened from.</summary>
     public void PageChanged(string relativePath)
     {
         lock (_lock)
         {
-            _path = BackButtonRules.NormalPath(relativePath);
-            if (_path != "connect")
+            _path = relativePath; // as the browser shows it: "#viewer" at the end means the viewer is open
+            if (BackButtonRules.NormalPath(_path) != "connect")
             {
                 _connectFrom = null;
             }
@@ -63,6 +64,21 @@ public sealed class BackController
         Changed?.Invoke();
     }
 
+    /// <summary>
+    /// The photo viewer is open (it has added its history entry): Back is left to MAUI, which goes one step back and closes it.
+    /// The viewer tells this itself, because the app is not always told about the <c>#viewer</c> address change. Dispose the result when the viewer is closed.
+    /// </summary>
+    public IDisposable ViewerOpened()
+    {
+        lock (_lock)
+        {
+            _viewers++;
+        }
+
+        Changed?.Invoke();
+        return new ViewerRegistration(this);
+    }
+
     /// <summary>A question is on the screen. <paramref name="cancel"/> answers it with "Cancel". Dispose the result when the question is gone.</summary>
     public IDisposable QuestionOpened(Func<Task> cancel)
     {
@@ -76,7 +92,8 @@ public sealed class BackController
     }
 
     /// <summary>
-    /// Does what the Back button means now. Returns what it did; <see cref="BackAction.LeaveToSystem"/> means: nothing, it is not ours.
+    /// Does what the Back button means now. Returns what it did. <see cref="BackAction.LeaveToSystem"/> means: nothing, it is not ours.
+    /// <see cref="BackAction.MoveToBackground"/> means: nothing here, the phone's callback moves the app to the background.
     /// </summary>
     public async Task<BackAction> HandleBackAsync()
     {
@@ -84,7 +101,7 @@ public sealed class BackController
         BackAction action;
         lock (_lock)
         {
-            action = BackButtonRules.Decide(new BackSituation(_path, _questions.Count > 0, _connectFrom));
+            action = BackButtonRules.Decide(new BackSituation(_path, _questions.Count > 0, _connectFrom, _viewers > 0));
             if (action == BackAction.CancelQuestion)
             {
                 cancel = _questions[^1]; // the newest question is the one on top
@@ -120,6 +137,29 @@ public sealed class BackController
         }
 
         Changed?.Invoke();
+    }
+
+    private void ViewerClosed()
+    {
+        lock (_lock)
+        {
+            _viewers = Math.Max(0, _viewers - 1);
+        }
+
+        Changed?.Invoke();
+    }
+
+    private sealed class ViewerRegistration(BackController owner) : IDisposable
+    {
+        private int _done;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _done, 1) == 0)
+            {
+                owner.ViewerClosed();
+            }
+        }
     }
 
     private sealed class QuestionRegistration(BackController owner, Func<Task> cancel) : IDisposable

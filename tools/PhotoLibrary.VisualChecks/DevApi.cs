@@ -107,6 +107,20 @@ public sealed class DevApi
         await _http.GetFromJsonAsync<LibraryReportResponse>("api/v1/admin/library-report", cancellationToken)
         ?? throw new VisualCheckException("The library report was empty.");
 
+    /// <summary>The addresses a phone can use to reach this server (admin only): this computer's network addresses with the port.</summary>
+    public async Task<PhoneAddressesResponse> GetPhoneAddressesAsync(CancellationToken cancellationToken) =>
+        await _http.GetFromJsonAsync<PhoneAddressesResponse>("api/v1/admin/phone-addresses", cancellationToken)
+        ?? throw new VisualCheckException("The phone addresses answer was empty.");
+
+    /// <summary>Saves the ORIGINAL file of an item (its signed link) to <paramref name="file"/>. A read: nothing changes on the server.</summary>
+    public async Task DownloadOriginalAsync(AssetSummary asset, string file, CancellationToken cancellationToken)
+    {
+        using var response = await _http.GetAsync(asset.Urls.Original, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        response.EnsureSuccessStatusCode();
+        await using var target = File.Create(file);
+        await response.Content.CopyToAsync(target, cancellationToken);
+    }
+
     /// <summary>All photos and videos of one month (every page), newest first.</summary>
     public async Task<IReadOnlyList<AssetSummary>> GetMonthAsync(string month, CancellationToken cancellationToken)
     {

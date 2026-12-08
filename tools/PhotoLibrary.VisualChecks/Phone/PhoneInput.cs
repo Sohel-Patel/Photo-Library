@@ -33,6 +33,41 @@ public static partial class PhoneInput
     public static IReadOnlyList<string> RemoveReverseArguments(int phonePort) =>
         ["reverse", "--remove", $"tcp:{phonePort}"];
 
+    /// <summary>Android's key code of the Back key (<c>KEYCODE_BACK</c>).</summary>
+    public const int BackKeyCode = 4;
+
+    /// <summary>The adb arguments that press the real Back key (the same key event the phone's own Back button sends).</summary>
+    public static IReadOnlyList<string> BackKeyArguments { get; } =
+        ["shell", "input", "keyevent", BackKeyCode.ToString(System.Globalization.CultureInfo.InvariantCulture)];
+
+    /// <summary>
+    /// The adb arguments for a finger that goes down at the first point, moves in a straight line to the second and lifts after
+    /// <paramref name="durationMs"/>. Real screen pixels. A short duration (about 150 ms) is a fling; a longer one (400 ms or more) is a slow swipe.
+    /// </summary>
+    public static IReadOnlyList<string> SwipeArguments(int fromX, int fromY, int toX, int toY, int durationMs)
+    {
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        return ["shell", "input", "swipe", fromX.ToString(inv), fromY.ToString(inv), toX.ToString(inv), toY.ToString(inv), durationMs.ToString(inv)];
+    }
+
+    /// <summary>
+    /// Looks for one file in the answer of <c>ls -l /sdcard/Download/</c>. Gives its name and size in bytes, or null when it is not listed.
+    /// A line looks like <c>-rw-rw---- 1 u0_a287 media_rw 378657 2026-12-07 10:11 IMG_4650.JPG</c>; a name may have spaces.
+    /// </summary>
+    public static (string Name, long Size)? FindFile(string lsOutput, string fileName)
+    {
+        foreach (var line in lsOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var match = LsLineRegex().Match(line);
+            if (match.Success && match.Groups[2].Value == fileName)
+            {
+                return (fileName, long.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture));
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>The package of the window that has the focus, from "dumpsys window" (null when nothing can be read).</summary>
     public static string? FocusedPackage(string dumpsysWindowOutput)
     {
@@ -80,6 +115,9 @@ public static partial class PhoneInput
 
         return problems;
     }
+
+    [GeneratedRegex(@"^\S+\s+\d+\s+\S+\s+\S+\s+(\d+)\s+\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}\s+(.+)$")]
+    private static partial Regex LsLineRegex();
 
     [GeneratedRegex(@"mCurrentFocus=Window\{[0-9a-f]+ u\d+ ([^/\s}]+)")]
     private static partial Regex FocusRegex();

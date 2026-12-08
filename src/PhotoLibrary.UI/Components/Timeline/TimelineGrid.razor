@@ -1,6 +1,7 @@
 @using Microsoft.AspNetCore.Components.Routing
 @using Microsoft.JSInterop
 @using PhotoLibrary.UI.Components.Viewer
+@using PhotoLibrary.UI.Connect
 @using PhotoLibrary.UI.Timeline
 @using PhotoLibrary.UI.Trash
 @using PhotoLibrary.UI.Viewer
@@ -9,6 +10,7 @@
 @inject TrashClient TrashApi
 @inject IJSRuntime Js
 @inject NavigationManager Nav
+@inject IServiceProvider Services
 
 @* The photo grid: every month of the library, newest first. Only the months near the screen have photos in them
    (see TimelineState); the other months are empty blocks of the right height. *@
@@ -69,7 +71,9 @@ else if (_state.IsEmpty)
     // The Back button closes the viewer: opening adds "#viewer" to the address (one history entry), and Back removes it.
     private const string ViewerFragment = "#viewer";
     private bool _historyEntry; // true while the address ends with #viewer because WE added it
+    private IDisposable? _backViewer; // tells the phone's Back button that the viewer is open (the web app has no Back button controller)
     private bool _closing;      // a "back" is on its way: a second press must not go back twice
+    private ViewerHistoryGuard? _historyGuard; // when the page changes under an open viewer, takes the viewer's entry away first
 
     // A new state each time the grid is shown: photos of one person are never kept for the next person on this tab.
     protected override async Task OnInitializedAsync()
@@ -79,6 +83,7 @@ else if (_state.IsEmpty)
         _viewer = new ViewerState(_state, TrashApi);
         _viewer.Changed += OnStateChanged;
         Nav.LocationChanged += OnLocationChanged;
+        _historyGuard = new ViewerHistoryGuard(Nav, () => _historyEntry, GoBackAsync, TimeSpan.FromSeconds(1));
 
         // A page loaded with #viewer (reload, or a copied address): the viewer cannot open on its own, so the
         // address is cleaned (replace: no extra history entry).
@@ -88,6 +93,22 @@ else if (_state.IsEmpty)
         }
 
         await LoadMonthsAsync();
+    }
+
+    // The viewer's history entry is added or taken away. The phone's Back button is told, because the page does not always tell
+    // the app about the "#viewer" address change (then Back would be taken for a Back on the root screen).
+    private void SetHistoryEntry(bool on)
+    {
+        _historyEntry = on;
+        if (on)
+        {
+            _backViewer ??= (Services.GetService(typeof(BackController)) as BackController)?.ViewerOpened();
+        }
+        else
+        {
+            _backViewer?.Dispose();
+            _backViewer = null;
+        }
     }
 
     private bool HasViewerFragment() => Nav.Uri.EndsWith(ViewerFragment, StringComparison.Ordinal);
@@ -162,7 +183,7 @@ else if (_state.IsEmpty)
             _viewer.Open(id);
             if (_viewer.IsOpen && !_historyEntry)
             {
-                _historyEntry = true;
+                SetHistoryEntry(true);
                 Nav.NavigateTo(AddressWithoutFragment() + ViewerFragment);
             }
         }
@@ -196,7 +217,7 @@ else if (_state.IsEmpty)
 
     private void CloseViewer()
     {
-        _historyEntry = false;
+        SetHistoryEntry(false);
         _closing = false;
 
         // Noted BEFORE closing: closing already draws the page again, and that render must find the id.
@@ -272,7 +293,7 @@ else if (_state.IsEmpty)
         // address must still go back one step, or a "#viewer" entry stays behind for the Forward button.
         if (_historyEntry && !_viewer.IsOpen && !_closing)
         {
-            _historyEntry = false;
+            SetHistoryEntry(false);
             _ = GoBackAsync();
         }
 
@@ -322,6 +343,8 @@ else if (_state.IsEmpty)
     {
         _disposed = true;
         Nav.LocationChanged -= OnLocationChanged;
+        _historyGuard?.Dispose();
+        _backViewer?.Dispose();
         _state.Changed -= OnStateChanged;
         _viewer.Changed -= OnStateChanged;
         await _stop.CancelAsync();

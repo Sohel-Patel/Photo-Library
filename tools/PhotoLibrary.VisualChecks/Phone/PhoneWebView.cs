@@ -115,9 +115,51 @@ public sealed class PhoneWebView : IAsyncDisposable
     public async Task TapAsync(string selector, CancellationToken cancellationToken)
     {
         var place = await LocateAsync(selector, cancellationToken);
+        // A dialog or a button may still be moving when it appears (the first tap on it was missed once): wait until it stands still.
+        for (var i = 0; i < 12; i++)
+        {
+            await Task.Delay(150, cancellationToken);
+            var next = await LocateAsync(selector, cancellationToken);
+            var still = Math.Abs(next.Left - place.Left) < 1 && Math.Abs(next.Top - place.Top) < 1 && Math.Abs(next.Width - place.Width) < 1 && Math.Abs(next.Height - place.Height) < 1;
+            place = next;
+            if (still)
+            {
+                break;
+            }
+        }
+
         var (x, y) = PhoneScreen.TapPoint(place.Left + (place.Width / 2), place.Top + (place.Height / 2), place.PixelRatio, place.WebView);
 
         await _adb.RunAsync(["shell", "input", "tap", x.ToString(CultureInfo.InvariantCulture), y.ToString(CultureInfo.InvariantCulture)], cancellationToken);
+    }
+
+    private ScreenRect? _webViewPlace;
+
+    /// <summary>Where the WebView is on the screen (read once with uiautomator, which is slow; it does not move while the app is in front).</summary>
+    public async Task<ScreenRect> WebViewPlaceAsync(CancellationToken cancellationToken) =>
+        _webViewPlace ??= PhoneScreen.WebViewPlace(await _adb.RunAsync(["exec-out", "uiautomator", "dump", "/dev/tty"], cancellationToken))
+            ?? throw new VisualCheckException("The app's WebView is not on the screen (is the screen on and the app in front?).");
+
+    /// <summary>The screen pixel (real pixels) of a point of the page given in CSS pixels, relative to the page's visible area.</summary>
+    public async Task<(int X, int Y)> ScreenPointAsync(double cssX, double cssY, CancellationToken cancellationToken)
+    {
+        var ratio = await Page.EvaluateAsync<double>("() => window.devicePixelRatio");
+        return PhoneScreen.TapPoint(cssX, cssY, ratio, await WebViewPlaceAsync(cancellationToken));
+    }
+
+    /// <summary>A real finger tap at a point of the page (CSS pixels).</summary>
+    public async Task TapPointAsync(double cssX, double cssY, CancellationToken cancellationToken)
+    {
+        var (x, y) = await ScreenPointAsync(cssX, cssY, cancellationToken);
+        await _adb.RunAsync(["shell", "input", "tap", x.ToString(CultureInfo.InvariantCulture), y.ToString(CultureInfo.InvariantCulture)], cancellationToken);
+    }
+
+    /// <summary>A real finger swipe between two points of the page (CSS pixels): <c>adb shell input swipe</c>.</summary>
+    public async Task SwipePointsAsync(double fromX, double fromY, double toX, double toY, int durationMs, CancellationToken cancellationToken)
+    {
+        var from = await ScreenPointAsync(fromX, fromY, cancellationToken);
+        var to = await ScreenPointAsync(toX, toY, cancellationToken);
+        await _adb.RunAsync(PhoneInput.SwipeArguments(from.X, from.Y, to.X, to.Y, durationMs), cancellationToken);
     }
 
     public async ValueTask DisposeAsync()

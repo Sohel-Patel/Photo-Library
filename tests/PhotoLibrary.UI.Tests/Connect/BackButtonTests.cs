@@ -14,6 +14,59 @@ public class BackButtonTests
     // ----- The rules -----
 
     [Theory]
+    [InlineData("https://0.0.0.1/", "https://0.0.0.1/", "")]
+    [InlineData("https://0.0.0.1/", "https://0.0.0.1/#viewer", "#viewer")]
+    [InlineData("https://0.0.0.1/", "https://0.0.0.1/trash", "trash")]
+    [InlineData("https://0.0.0.1/", "https://0.0.0.1/?month=2025-07#viewer", "?month=2025-07#viewer")]
+    public void RelativeAddress_KeepsTheViewerFragment(string baseUri, string uri, string expected)
+    {
+        // Blazor's ToBaseRelativePath drops the #fragment; the Back button needs it to know that the viewer is open.
+        Assert.Equal(expected, BackButtonRules.RelativeAddress(baseUri, uri));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("settings")]
+    public void Back_WhenTheViewerSaysItIsOpen_IsLeftToMauiEvenWithoutAFragmentInTheAddress(string page)
+    {
+        // In the phone app the page does not always tell about the #viewer address change: the viewer tells it itself.
+        Assert.Equal(BackAction.LeaveToSystem, BackButtonRules.Decide(new BackSituation(page, false, null, ViewerIsOpen: true)));
+    }
+
+    [Fact]
+    public void ViewerRegistration_SwitchesBackToMauiWhileTheViewerIsOpen()
+    {
+        var controller = new BackController();
+        controller.PageChanged("");
+        Assert.Equal(BackAction.MoveToBackground, controller.Current);
+
+        var registration = controller.ViewerOpened();
+        Assert.Equal(BackAction.LeaveToSystem, controller.Current);
+
+        registration.Dispose();
+        registration.Dispose(); // twice is fine
+        Assert.Equal(BackAction.MoveToBackground, controller.Current);
+    }
+
+    [Fact]
+    public void ViewerRegistration_AQuestionOverTheViewerStillComesFirst()
+    {
+        var controller = new BackController();
+        controller.PageChanged("");
+        using var viewer = controller.ViewerOpened();
+        using var question = controller.QuestionOpened(() => Task.CompletedTask);
+        Assert.Equal(BackAction.CancelQuestion, controller.Current);
+    }
+
+    [Fact]
+    public void Back_WithTheViewerOpenOnPhotos_IsNotMovedToTheBackground()
+    {
+        // The address as the app really tells it (through RelativeAddress): the viewer is open, MAUI closes it.
+        var page = BackButtonRules.RelativeAddress("https://0.0.0.1/", "https://0.0.0.1/#viewer");
+        Assert.Equal(BackAction.LeaveToSystem, Decide(page));
+    }
+
+    [Theory]
     [InlineData("")]
     [InlineData("trash")]
     [InlineData("settings")]
@@ -51,17 +104,36 @@ public class BackButtonTests
     [Theory]
     [InlineData("login")]
     [InlineData("connect")] // the first Connect screen: nobody opened it from a page
-    public void Back_OnLoginOrFirstConnect_LeavesTheApp(string page)
+    public void Back_OnLoginOrFirstConnect_MovesTheAppToTheBackground(string page)
     {
-        // "Leaves the app" = our rules say nothing: the system does its normal thing (the app goes to the background).
-        Assert.Equal(BackAction.LeaveToSystem, Decide(page));
+        // Like Google Photos: the app is not closed, so it comes back as it was.
+        Assert.Equal(BackAction.MoveToBackground, Decide(page));
+    }
+
+    [Fact]
+    public void Back_OnPhotos_MovesTheAppToTheBackground()
+    {
+        Assert.Equal(BackAction.MoveToBackground, Decide(""));
     }
 
     [Theory]
-    [InlineData("")]
     [InlineData("#viewer")] // the viewer is open: MAUI goes back in the history, which closes it
     [InlineData("?x=1#viewer")]
-    public void Back_OnPhotos_IsLeftToMauiAndAndroid(string page)
+    public void Back_WithTheViewerOpen_IsLeftToMauiToCloseIt(string page)
+    {
+        Assert.Equal(BackAction.LeaveToSystem, Decide(page));
+    }
+
+    [Fact]
+    public void Back_WithAQuestionOverTheViewer_StillCancelsTheQuestionFirst()
+    {
+        Assert.Equal(BackAction.CancelQuestion, Decide("#viewer", questionOpen: true));
+    }
+
+    [Theory]
+    [InlineData("somewhere-else")]
+    [InlineData("login#viewer")]
+    public void Back_OnAnUnknownPage_IsLeftToTheSystem(string page)
     {
         Assert.Equal(BackAction.LeaveToSystem, Decide(page));
     }
@@ -70,7 +142,7 @@ public class BackButtonTests
     public void WhereConnectWasOpenedFrom_OnlyCountsOnTheConnectPage()
     {
         Assert.Equal(BackAction.GoToPhotos, Decide("trash", connectFrom: "settings"));
-        Assert.Equal(BackAction.LeaveToSystem, Decide("login", connectFrom: "settings"));
+        Assert.Equal(BackAction.MoveToBackground, Decide("login", connectFrom: "settings"));
     }
 
     // ----- The controller: keeps the facts and runs the answer -----
@@ -162,19 +234,34 @@ public class BackButtonTests
 
         pages.Controller.PageChanged("settings");
         pages.Controller.PageChanged("connect"); // opened another way this time
-        Assert.Equal(BackAction.LeaveToSystem, pages.Controller.Current);
+        Assert.Equal(BackAction.MoveToBackground, pages.Controller.Current);
     }
 
     [Fact]
-    public async Task BackOnPhotos_DoesNothing_AndSaysItIsNotOurs()
+    public async Task BackOnPhotos_ChangesNoPage_AndAsksTheAppToGoToTheBackground()
     {
         var pages = new Pages();
         pages.Controller.PageChanged("");
 
         var action = await pages.Controller.HandleBackAsync();
 
-        Assert.Equal(BackAction.LeaveToSystem, action);
+        Assert.Equal(BackAction.MoveToBackground, action);
         Assert.Empty(pages.Visited);
+    }
+
+    [Fact]
+    public async Task OpeningTheViewer_GivesBackToMauiUntilItCloses()
+    {
+        var pages = new Pages();
+        pages.Controller.PageChanged("");
+        Assert.Equal(BackAction.MoveToBackground, pages.Controller.Current);
+
+        pages.Controller.PageChanged("#viewer"); // the viewer adds "#viewer" to the address
+        Assert.Equal(BackAction.LeaveToSystem, pages.Controller.Current);
+        Assert.Equal(BackAction.LeaveToSystem, await pages.Controller.HandleBackAsync());
+
+        pages.Controller.PageChanged(""); // closed again
+        Assert.Equal(BackAction.MoveToBackground, pages.Controller.Current);
     }
 
     [Fact]

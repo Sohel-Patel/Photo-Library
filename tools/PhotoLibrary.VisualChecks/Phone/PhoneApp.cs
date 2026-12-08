@@ -61,8 +61,12 @@ public sealed class PhoneApp(Adb adb)
         return (process.ExitCode == 0, string.Join(Environment.NewLine, lines.TakeLast(12)));
     }
 
-    public Task StartAsync(CancellationToken cancellationToken) =>
-        adb.RunAsync(["shell", "am", "start", "-n", StartScreen], cancellationToken);
+    /// <summary>
+    /// Starts the app like a tap on its launcher icon (action main, category launcher). A plain <c>am start -n</c> would make a task
+    /// whose first intent is not the launcher one, and a later start from the launcher would then build a second MainActivity
+    /// (a new page) on top of it instead of bringing the first one back.
+    /// </summary>
+    public Task StartAsync(CancellationToken cancellationToken) => OpenFromLauncherAsync(cancellationToken);
 
     public Task StopAsync(CancellationToken cancellationToken) =>
         adb.RunAsync(["shell", "am", "force-stop", PackageId], cancellationToken);
@@ -95,6 +99,21 @@ public sealed class PhoneApp(Adb adb)
 
     public Task RestoreStayAwakeAsync(string oldValue, CancellationToken cancellationToken) =>
         adb.RunAsync(["shell", "settings", "put", "global", "stay_on_while_plugged_in", int.TryParse(oldValue, out var number) ? number.ToString(CultureInfo.InvariantCulture) : "0"], cancellationToken);
+
+    /// <summary>The phone's Do Not Disturb mode: 0 off, 1 priority only, 2 total silence, 3 alarms only.</summary>
+    public async Task<string> DoNotDisturbModeAsync(CancellationToken cancellationToken) =>
+        (await adb.RunAsync(["shell", "settings", "get", "global", "zen_mode"], cancellationToken)).Trim();
+
+    /// <summary>
+    /// Total silence for a long check: a notification that pops up at the top of the screen (a chat message, for example)
+    /// would take a real finger tap meant for the app and open another app. Pass the old mode to
+    /// <see cref="RestoreDoNotDisturbAsync"/> at the end.
+    /// </summary>
+    public Task BlockNotificationsAsync(CancellationToken cancellationToken) =>
+        adb.RunAsync(["shell", "cmd", "notification", "set_dnd", "none"], cancellationToken);
+
+    public Task RestoreDoNotDisturbAsync(string oldMode, CancellationToken cancellationToken) =>
+        adb.RunAsync(["shell", "cmd", "notification", "set_dnd", oldMode switch { "1" => "priority", "2" => "none", "3" => "alarms", _ => "off" }], cancellationToken);
 
     /// <summary>Makes the phone's port lead to a port on this computer (over the USB cable). Replaces an older link for the same phone port.</summary>
     public async Task ReverseAsync(int phonePort, int pcPort, CancellationToken cancellationToken)
@@ -168,6 +187,51 @@ public sealed class PhoneApp(Adb adb)
     /// <summary>The Android version people see in Settings, for example "16".</summary>
     public async Task<string> AndroidVersionAsync(CancellationToken cancellationToken) =>
         (await adb.RunAsync(["shell", "getprop", "ro.build.version.release"], cancellationToken)).Trim();
+
+    /// <summary>A real finger swipe in screen pixels (<c>adb shell input swipe</c>); see <see cref="PhoneInput.SwipeArguments"/>.</summary>
+    public Task SwipeAsync(int fromX, int fromY, int toX, int toY, int durationMs, CancellationToken cancellationToken) =>
+        adb.RunAsync(PhoneInput.SwipeArguments(fromX, fromY, toX, toY, durationMs), cancellationToken);
+
+    /// <summary>The phone's real Back key (key code 4), the same event the Back button sends.</summary>
+    public Task PressBackAsync(CancellationToken cancellationToken) => adb.RunAsync(PhoneInput.BackKeyArguments, cancellationToken);
+
+    /// <summary>The Home key: the app goes to the background and the launcher shows.</summary>
+    public Task PressHomeAsync(CancellationToken cancellationToken) => adb.RunAsync(["shell", "input", "keyevent", "KEYCODE_HOME"], cancellationToken);
+
+    /// <summary>
+    /// Opens the app like a tap on its launcher icon: the same "main + launcher" start, so Android brings the app that is already
+    /// running back to the front instead of starting a second copy (a plain <c>am start -n</c> has no launcher category).
+    /// </summary>
+    public Task OpenFromLauncherAsync(CancellationToken cancellationToken) =>
+        adb.RunAsync(["shell", "am", "start", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", "-n", StartScreen], cancellationToken);
+
+    /// <summary>The app's window is in front (not the launcher, not another app).</summary>
+    public async Task<bool> IsInFrontAsync(CancellationToken cancellationToken) =>
+        await FocusedPackageAsync(cancellationToken) == PackageId;
+
+    /// <summary>The id of the task (the "stack of screens") the app's activity lives in, or null when the app has none. The same id = the same running app.</summary>
+    public async Task<int?> TaskIdAsync(CancellationToken cancellationToken)
+    {
+        var text = await adb.RunAsync(["shell", "dumpsys", "activity", "activities"], cancellationToken);
+        var match = Regex.Match(text, @"Task\{[0-9a-f]+ #(\d+)[^}]*" + Regex.Escape(PackageId));
+        return match.Success ? int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture) : null;
+    }
+
+    /// <summary>The phone's Wi-Fi address (for example <c>192.168.31.145</c>), or null when it is not on Wi-Fi.</summary>
+    public async Task<string?> WifiAddressAsync(CancellationToken cancellationToken)
+    {
+        var text = await adb.RunAsync(["shell", "ip", "-f", "inet", "addr", "show", "wlan0"], cancellationToken);
+        var match = Regex.Match(text, @"inet (\d+\.\d+\.\d+\.\d+)/");
+        return match.Success ? match.Groups[1].Value : null;
+    }
+
+    /// <summary>The answer of <c>ls -l /sdcard/Download/</c>.</summary>
+    public Task<string> ListDownloadsAsync(CancellationToken cancellationToken) =>
+        adb.RunAsync(["shell", "ls", "-l", "/sdcard/Download/"], cancellationToken);
+
+    /// <summary>Deletes one file of the phone's Downloads folder (the check's own download, by exact name).</summary>
+    public Task DeleteDownloadAsync(string fileName, CancellationToken cancellationToken) =>
+        adb.RunAsync(["shell", "rm", "-f", "/sdcard/Download/" + fileName.Replace("'", "")], cancellationToken);
 
     /// <summary>The height of the status bar in pixels (from "dumpsys window"), or null when it is not shown.</summary>
     public async Task<int?> StatusBarHeightAsync(CancellationToken cancellationToken) =>

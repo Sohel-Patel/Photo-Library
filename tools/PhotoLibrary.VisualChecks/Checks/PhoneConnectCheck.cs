@@ -196,8 +196,8 @@ public sealed partial class PhoneConnectCheck : IVisualCheck
         run.Check(await w.Page.EvaluateAsync<bool>("() => document.getElementById('login-password').type === 'password'"), "The password field shows dots, not letters");
         await w.ShotAsync("5b-password-filled");
         await w.TapAsync("form.login-form button[type=submit]");
-        var home = await w.WaitAsync("home-user");
-        run.Check(home, "The right password leads to Home");
+        var home = await w.WaitSettingsAsync("home-user");
+        run.Check(home, "The right password leads into the app (Photos first; the Settings tab shows who is logged in)");
         await w.CloseOtherWindowAsync("5c");
         if (!home)
         {
@@ -205,8 +205,8 @@ public sealed partial class PhoneConnectCheck : IVisualCheck
             return;
         }
 
-        run.Check((await w.TextAsync("home-user")).Contains(user, StringComparison.Ordinal) && await w.TextAsync("home-title") == "Logged in",
-            "Home says \"Logged in\" and \"Logged in as\" the dev user");
+        run.Check((await w.TextAsync("home-user")).Contains(user, StringComparison.Ordinal) && await w.TextAsync("home-title") == "Settings",
+            "After login the Photos tab opens first; Settings says \"Settings\" and \"Logged in as\" the dev user");
         await w.ShotAsync("5d-home");
         var lines = w.ServerA!.RequestLines();
         var login = lines.IndexOf("POST /api/v1/auth/login");
@@ -228,12 +228,15 @@ public sealed partial class PhoneConnectCheck : IVisualCheck
             "The settings file has the server's address and its ServerId");
 
         // Step 7: close and open again: still logged in; the server is asked first.
+        var linesBeforeRestart = w.ServerA!.RequestLines().Count;
         await w.RestartAppAsync();
-        run.Check(await w.WaitAsync("home-user"), "After closing and opening the app, Home shows at once");
+        run.Check(await w.WaitSettingsAsync("home-user"), "After closing and opening the app, the app shows at once (Settings tab opened)");
         run.Check((await w.TextAsync("home-user")).Contains(user, StringComparison.Ordinal), "It is still logged in as the dev user");
-        lines = w.ServerA!.RequestLines();
-        var me = lines.LastIndexOf("GET /api/v1/auth/me");
-        run.Check(me > 0 && lines[me - 1] == "GET /api/v1/server/info", "At the start, the server was asked who it is BEFORE the login was used");
+        var afterRestart = w.ServerA!.RequestLines().Skip(linesBeforeRestart).ToList();
+        var me = afterRestart.IndexOf("GET /api/v1/auth/me");
+        run.Check(
+            me > 0 && afterRestart[0] == "GET /api/v1/server/info",
+            "At the start, the server was asked who it is BEFORE the login was used (the first request was server/info)");
         await w.ShotAsync("7-restarted");
 
         // Step 8: the same server at a new address keeps the login.
@@ -247,7 +250,7 @@ public sealed partial class PhoneConnectCheck : IVisualCheck
         run.Check(sameServer, "The same server at a new address: \"Same server, new address saved\"");
         await w.ShotAsync("8-same-server");
         await w.TapAsync("[data-testid=connect-continue]");
-        run.Check(await w.WaitAsync("home-user") && await w.TextAsync("home-server-address") == $"127.0.0.1:{w.PortA2}",
+        run.Check(await w.WaitSettingsAsync("home-user") && await w.TextAsync("home-server-address") == $"127.0.0.1:{w.PortA2}",
             "Back on Home it is still logged in, at the new address");
 
         // Step 9a: the saved address suddenly leads to ANOTHER server, at app start (a café Wi-Fi with the same address).
@@ -261,14 +264,14 @@ public sealed partial class PhoneConnectCheck : IVisualCheck
 
         await w.LinkAsync(w.PortA2, w.PortA);
         await w.RestartAppAsync(); // like coming home: the phone's old connections end with the old network (a kept-alive one would still reach B)
-        var backA = await w.WaitAsync("home-user");
+        var backA = await w.WaitSettingsAsync("home-user");
         run.Check(backA, "9a. With the right server back, the app starts on Home and the login still works");
         await w.ExplainAsync(backA, "9a-after-cancel");
 
         // Step 9b: the server was off, then a stranger answers at its address.
         await w.UnlinkAsync(w.PortA2);
         await w.RestartAppAsync();
-        run.Check(await w.WaitAsync("home-offline"), "9b. With the server off, Home says it cannot reach the server and the person stays logged in");
+        run.Check(await w.WaitSettingsAsync("home-offline"), "9b. With the server off, Home says it cannot reach the server and the person stays logged in");
         await w.ShotAsync("9b-offline");
         await w.LinkAsync(w.PortA2, w.PortB);
         bBefore = w.ServerB!.RequestLines().Count;
@@ -280,7 +283,7 @@ public sealed partial class PhoneConnectCheck : IVisualCheck
 
         await w.LinkAsync(w.PortA2, w.PortA);
         await w.RestartAppAsync(); // like coming home: the phone's old connections end with the old network (a kept-alive one would still reach B)
-        var backB = await w.WaitAsync("home-user");
+        var backB = await w.WaitSettingsAsync("home-user");
         run.Check(backB, "9b. With the right server back, the app starts on Home and the login still works");
         await w.ExplainAsync(backB, "9b-after-cancel");
 
@@ -296,7 +299,7 @@ public sealed partial class PhoneConnectCheck : IVisualCheck
         await w.TapAsync("[data-testid=confirm-cancel]");
         run.Check(await w.WaitConditionAsync("document.querySelector('[data-testid=confirm-title]') === null"), "10. Cancel closes the question");
         await w.TapAsync("[data-testid=connect-cancel]");
-        run.Check(await w.WaitAsync("home-user") && await w.TextAsync("home-server-address") == $"127.0.0.1:{w.PortA2}", "10. Cancel changed nothing: still logged in at A");
+        run.Check(await w.WaitSettingsAsync("home-user") && await w.TextAsync("home-server-address") == $"127.0.0.1:{w.PortA2}", "10. Cancel changed nothing: still logged in at A");
 
         var logoutsBefore = w.ServerA!.RequestLines().Count(line => line == "POST /api/v1/auth/logout");
         await w.TapAsync("[data-testid=change-server]");
@@ -334,7 +337,7 @@ public sealed partial class PhoneConnectCheck : IVisualCheck
         await w.TypeAsync("#login-user-name", user);
         await w.FillPasswordAsync(w.Credentials.Password);
         await w.TapAsync("form.login-form button[type=submit]");
-        run.Check(await w.WaitAsync("home-user"), "11. Logging in to A again works");
+        run.Check(await w.WaitSettingsAsync("home-user"), "11. Logging in to A again works");
         await w.CloseOtherWindowAsync("11");
 
         logoutsBefore = w.ServerA!.RequestLines().Count(line => line == "POST /api/v1/auth/logout");
@@ -478,6 +481,33 @@ public sealed partial class PhoneConnectCheck : IVisualCheck
                 await _view.DisposeAsync();
                 _view = null;
             }
+        }
+
+        /// <summary>
+        /// After a login or a start the app opens on the Photos tab (since task 3.3b). This waits for the app's bottom bar, taps the
+        /// Settings tab with a real finger (unless Settings is already shown), and waits for <paramref name="testId"/> there
+        /// (<c>home-user</c>, or <c>home-offline</c> when the server cannot be reached).
+        /// </summary>
+        public async Task<bool> WaitSettingsAsync(string testId, int seconds = 20)
+        {
+            const string OnSettings = "document.querySelector('[data-testid=home-title]') !== null";
+            if (!await WaitConditionAsync($"{OnSettings} || document.querySelector('[data-testid=tab-settings]') !== null", TimeSpan.FromSeconds(seconds)))
+            {
+                return false;
+            }
+
+            if (await Page.Locator("[data-testid=home-title]").CountAsync() == 0)
+            {
+                await TapAsync("[data-testid=tab-settings]");
+                if (!await WaitConditionAsync(OnSettings, TimeSpan.FromSeconds(4)))
+                {
+                    // A password manager's sheet or a notification may have taken the tap: a person would close it and tap again.
+                    await CloseOtherWindowAsync("settings-tab");
+                    await TapAsync("[data-testid=tab-settings]");
+                }
+            }
+
+            return await WaitAsync(testId, seconds);
         }
 
         public Task<bool> WaitAsync(string testId, int seconds = 20) =>

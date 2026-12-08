@@ -21,7 +21,7 @@ public class BackAndDownloadTests
         var callback = MobileProjectFiles.Read("Platforms", "Android", "AppBackCallback.cs");
         var program = MobileProjectFiles.Read("MauiProgram.cs");
 
-        Assert.Contains("new AppBackCallback(OnBackPressedDispatcher, controller)", activity);
+        Assert.Contains("new AppBackCallback(OnBackPressedDispatcher, controller,", activity);
         Assert.Contains("services.AddSingleton<BackController>()", program);
         Assert.Contains("class AppBackCallback : OnBackPressedCallback", callback);
         Assert.Contains("_controller.Current != BackAction.LeaveToSystem", callback); // on only while Back is ours
@@ -29,6 +29,29 @@ public class BackAndDownloadTests
         // Nothing of MAUI's own Back handling is switched off or replaced.
         Assert.DoesNotContain("GoBack", callback + activity);
         Assert.DoesNotContain("override void OnBackPressed", activity);
+    }
+
+    [Fact]
+    public void BackOnARootScreen_MovesTheTaskToTheBackground_InsteadOfClosingTheApp()
+    {
+        var activity = MobileProjectFiles.Read("Platforms", "Android", "MainActivity.cs");
+        var callback = MobileProjectFiles.Read("Platforms", "Android", "AppBackCallback.cs");
+
+        // The activity gives the callback the way to move the task; the callback uses it only when the tested rules say so.
+        Assert.Contains("() => MoveTaskToBack(true)", activity);
+        Assert.Contains("BackAction.MoveToBackground", callback);
+        Assert.Contains("MainThread.BeginInvokeOnMainThread(_moveToBackground)", callback);
+        Assert.DoesNotContain("Finish()", callback + activity); // never closes the activity itself
+    }
+
+    [Fact]
+    public void ThePhotoGrid_TakesTheViewersHistoryEntryAwayBeforeThePageChanges()
+    {
+        // The guard is tested in PhotoLibrary.UI.Tests (ViewerHistoryGuardTests); here only that the grid uses it, and lets it go.
+        var grid = RepoFile("src", "PhotoLibrary.UI", "Components", "Timeline", "TimelineGrid.razor");
+
+        Assert.Contains("new ViewerHistoryGuard(Nav, () => _historyEntry, GoBackAsync,", grid);
+        Assert.Contains("_historyGuard?.Dispose()", grid);
     }
 
     [Fact]

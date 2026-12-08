@@ -10,11 +10,13 @@
     {
         Navigation.LocationChanged += OnLocationChanged;
         Back.Navigate = GoToAsync;
-        Back.PageChanged(Navigation.ToBaseRelativePath(Navigation.Uri));
+        Back.PageChanged(BackButtonRules.RelativeAddress(Navigation.BaseUri, Navigation.Uri));
     }
 
-    private void OnLocationChanged(object? sender, LocationChangedEventArgs e) =>
-        Back.PageChanged(Navigation.ToBaseRelativePath(e.Location));
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        Back.PageChanged(BackButtonRules.RelativeAddress(Navigation.BaseUri, e.Location));
+    }
 
     // The tabs replace their history entry (the same as a tap on the bottom bar), so the history does not pile up.
     private Task GoToAsync(string page) =>
