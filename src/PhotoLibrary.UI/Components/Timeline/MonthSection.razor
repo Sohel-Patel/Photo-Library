@@ -13,7 +13,7 @@
 
     @if (Month.Items.Count == 0)
     {
-        <div class="month-placeholder" data-testid="month-placeholder" style="height:@Px(Layout.HeightFor(Month.Count))">
+        <div class="month-placeholder" data-testid="month-placeholder" style="@HeightStyle(Layout.HeightFor(Month.Count))">
             @if (Month.Error is not null)
             {
                 <div class="@ErrorClass" role="@ErrorRole">
@@ -57,7 +57,7 @@
         {
             @* A NEW block after every page (the key changes), so the browser reports whether the new one is near. *@
             <div class="month-rest" data-testid="month-rest" @key="@("rest-" + Month.Items.Count)" data-rest="@Month.Key"
-                 style="height:@Px(Layout.RestHeight(Month.Count, Month.Items.Count))">
+                 style="@HeightStyle(Layout.RestHeight(Month.Count, Month.Items.Count))">
                 @if (Month.Error is not null)
                 {
                     <div class="@ErrorClass" role="@ErrorRole">
@@ -120,5 +120,10 @@
     private Task RetryAsync() => OnRetry.InvokeAsync(Month.Key);
 
     // "123.5px": always with a dot, whatever the language of the computer.
+    // The height the block is expected to have, so the page does not jump while photos load. When the block shows an error
+    // message, that is a MINIMUM: a month of one item is only one row high, and the message with its "Try again" button can be
+    // taller than that; it must never be cut off (a fixed height with overflow hidden would clip the button).
+    private string HeightStyle(double pixels) => (Month.Error is null ? "height:" : "min-height:") + Px(pixels);
+
     private static string Px(double pixels) => pixels.ToString("0.##", CultureInfo.InvariantCulture) + "px";
 }

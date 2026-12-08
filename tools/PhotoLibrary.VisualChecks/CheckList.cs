@@ -19,5 +19,6 @@ public static class CheckList
         new PhoneAppCheck(),
         new PhoneConnectCheck(),
         new PhonePhotosCheck(),
+        new PhoneOnlineStatusCheck(),
     ];
 }

@@ -37,11 +37,14 @@ public sealed class StorageCopy
     /// <summary>The prefix of check 3.3's folder (a small new library for the trash part; the phone connects to its server).</summary>
     public const string PrefixOfCheck33 = "3.3-";
 
+    /// <summary>The prefix of check 3.4's folder (a small new library whose server is stopped and started again while the phone watches).</summary>
+    public const string PrefixOfCheck34 = "3.4-";
+
     /// <summary>
     /// Every folder this class makes starts with one of these, so a leftover one is easy to find and safe to delete.
     /// The folders of other checks (2.3-...) are never touched.
     /// </summary>
-    public static readonly IReadOnlyList<string> KnownPrefixes = [PrefixOfCheck24, PrefixOfCheck26, PrefixOfCheck27, PrefixOfCheck32, PrefixOfCheck33];
+    public static readonly IReadOnlyList<string> KnownPrefixes = [PrefixOfCheck24, PrefixOfCheck26, PrefixOfCheck27, PrefixOfCheck32, PrefixOfCheck33, PrefixOfCheck34];
 
     // The database inside a storage root (StorageLayout in Core builds the same path; this tool does not reference Core).
     private static readonly string DatabaseRelativePath = Path.Combine("data", "library.db");

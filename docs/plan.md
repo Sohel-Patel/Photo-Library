@@ -146,7 +146,8 @@ public class Asset
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| GET | `/api/v1/server/info` | No login. Name, version, `SetupDone`, `StorageReady` (false in setup mode), `ServerName` (null before setup), `ServerId` (random id made once at the first start with a storage folder, kept in the database; null in setup mode; the phone app saves it to know "same server, new address" from "another server"). Online check (free space: Phase 3) |
+| GET | `/api/v1/server/info` | No login. Name, version, `SetupDone`, `StorageReady` (false in setup mode), `ServerName` (null before setup), `ServerId` (random id made once at the first start with a storage folder, kept in the database; null in setup mode; the phone app saves it to know "same server, new address" from "another server"). The online check: the phone app asks this (no token) to see whether the server is on; free space is in `server/status` |
+| GET | `/api/v1/server/status` | Login needed (any user), normal mode only (task 3.4). What THIS user may upload now: `RoomBytes` (the smallest of: disk free minus `MinFreeSpaceGb`, server limit minus server used, user quota minus user used; trashed photos still count as used), `LimitedBy` (`Disk`, `ServerLimit` or `YourQuota`), `UploadsAccepted` + `Reason` (the words the upload check uses when it refuses), `UserUsedBytes`, `UserQuotaBytes`, `MaxUploadSizeBytes`, `MaxHashesPerCheck`, `AcceptedMimeTypes`. No paths, no other user's numbers, no server-wide total. The app shows the free space in Settings and (3.8) the Backup page uses it; the app's online / offline status itself comes from `server/info` (no login) |
 | GET | `/api/v1/setup/state` | No login, before setup only (409 after). Storage folder + its free space and messages (null in setup mode), a limit fixed in the config file, minimum password length, suggested server name |
 | GET | `/api/v1/setup/drives` | Setup mode only. Drives with free space and a suggested folder (409 once the folder is chosen) |
 | POST | `/api/v1/setup/check-folder` | Setup mode only. Checks a folder (errors, warnings, existing library), writes nothing |
@@ -228,7 +229,7 @@ Rule: `Core` knows nothing about HTTP or the database provider.
 | 0 Foundations | Git repo, solution, config, storage root, logging | `dotnet build` and `dotnet test` pass on my PC |
 | 1 Server MVP | Setup, login, upload + duplicate check, EXIF, thumbnails, timeline API, startup check (last task) | 1,000 test photos uploaded, no duplicates, all thumbnails ready |
 | 2 Web app | Wizard, login, timeline grid, viewer, download, trash, video posters and swipe on videos (task 2.7) | Whole library scrolls smoothly in a browser. **Passed 2026-12-06** (see "Phase 2 gate result"). **Phase 2 done 2026-12-07:** task 2.7 (video posters, swipe on videos) passed its phone test |
-| 3 Android app | QR pairing, Backup now, status ("Backup complete" only after assets/check), browse, download | Full phone backs up; shutdown mid-upload resumes. **In progress: tasks 3.1 and 3.2 done 2026-12-07, task 3.3 (with the viewer polish 3.3e and 3.3f) done 2026-12-08** (see "Phase 3 plan") |
+| 3 Android app | QR pairing, Backup now, status ("Backup complete" only after assets/check), browse, download | Full phone backs up; shutdown mid-upload resumes. **In progress: tasks 3.1 and 3.2 done 2026-12-07, task 3.3 (with the viewer polish 3.3e and 3.3f) and task 3.4 (server on / off) done 2026-12-08** (see "Phase 3 plan") |
 | 4 Packaging + v0.1 | Windows installer, Docker, Linux script, README, release | Fresh install on another PC in under 10 minutes |
 | 5 Extras | Albums, favourites, Wi-Fi auto-backup, export, selection mode (select several items in the timeline and the trash, then act on all of them), tone-map HDR video posters (iPhone HLG videos look flat), real video fullscreen in the app (the WebView has no fullscreen for video: the button is hidden in the app; found in task 3.3b), swipe on to the next photo from the edge of a zoomed photo (left out of task 3.3f), choose which folders of the phone to back up (Phase 3 backs up all photos and videos), remote access via Tailscale with https (Tailscale certificates; then the Tailscale range 100.64.0.0/10 can be looked at again for the app's "home network" rule, see `docs/tasks/3.2-connect-and-login.md`) | - |
 | 6 Smart (optional) | Search, face grouping (ONNX) | - |
@@ -429,8 +430,15 @@ Progress:
   home network only, the server id check before any token is sent (`ServerTrust`), phone check `3.2` passes. Details and
   results: `docs/tasks/3.2-connect-and-login.md`.
 - **3.3 done (2026-12-08):** photo grid, viewer, video, Download, Trash and the Back button in the app; Back on a root screen moves the app to the background. Phone checks 3.1, 3.2 and 3.3 pass, web checks 2.4, 2.5 and 2.6 pass, `dotnet test` passes (1,415 tests). Web check 2.4 was re-run alone on 2026-12-08 and passes (Release: steady scroll 58.5 and 57.8 frames/s, fast jumps 59.1 and 58.7, slowest frame 50 to 84 ms; limits unchanged). The earlier fail was the busy computer, not the code. Later the same day, task 3.3e (arrow buttons hidden on touch screens, smooth swipe) and task 3.3f (a tap on the picture hides and shows the bar; zoom with double tap, pinch, pan and the sharper original; the "Loading..." text stays when the bar is hidden) were added; the owner's Release phone test of 3.3f passed on 2026-12-08, `dotnet test` passes (1,556 tests) and checks 2.4, 2.5 and 3.3 pass. Details: `docs/tasks/3.3-photos-in-the-app.md` ("3.3d result", "3.3e result", "3.3f result").
-- Next: 3.4 (server online / offline, and `GET /server/status`). Plan with the owner's answers (2026-12-08):
-  `docs/tasks/3.4-online-status.md`.
+- **3.4 done (2026-12-08; all checks pass, the owner's own phone test is still to do):** the app shows "Server is on" /
+  "Server is off · last seen 18:42" in a chip on Photos, Trash and Settings (grey, calm, no error words), checks every 30 s
+  while it is on the screen (not in the background), goes on by itself when the server is back (the grid loads what
+  failed, empty thumbnails load again), keeps "last seen" through an app restart, and Settings shows the free space from the
+  new `GET /api/v1/server/status` (login needed; see the API table). Phone check `3.4` (its own small library, 73 steps)
+  passes; phone checks 3.1 (16), 3.2 (78) and 3.3 (200) pass; web checks 2.4, 2.5 and 2.6 passed after the last web change
+  (3.4c) and were not run again (3.4d changed only the check tool, its tests and docs); `dotnet test` passes (1,686 tests).
+  Details, timings and what changed from the plan: `docs/tasks/3.4-online-status.md` ("3.4c result", "3.4d result").
+- Next: 3.5 (pairing with a QR code), `docs/tasks/3.0-phase-3-overview.md`.
 
 ## Risks and open decisions
 

@@ -65,6 +65,20 @@ public sealed partial class ServerStatusScreensTests
         Assert.Contains("_drawnCalm == Calm && _drawnOff == ServerOff", month);
     }
 
+    [Fact]
+    public void AMonthWithAMessage_IsNeverTooLowForTheTryAgainButton()
+    {
+        // A month with one item is only one row high, but its message and "Try again" button can be taller. The grey blocks cut
+        // off what is outside them (overflow hidden), so a fixed height would clip the button. With a message the height is only
+        // a minimum; without one it stays a fixed height (so the page height does not change while photos load).
+        var month = Ui("Components", "Timeline", "MonthSection.razor");
+
+        Assert.Contains("(Month.Error is null ? \"height:\" : \"min-height:\") + Px(pixels)", month);
+        Assert.Contains("style=\"@HeightStyle(Layout.HeightFor(Month.Count))\"", month);
+        Assert.Contains("style=\"@HeightStyle(Layout.RestHeight(Month.Count, Month.Items.Count))\"", month);
+        Assert.DoesNotContain("style=\"height:", month); // no block may keep a fixed height when it shows a message
+    }
+
 
     [Theory]
     [InlineData("TimelineGrid", ".timeline-grid")]
