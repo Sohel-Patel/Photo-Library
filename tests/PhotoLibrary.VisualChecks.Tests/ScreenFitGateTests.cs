@@ -289,6 +289,59 @@ public sealed class ScreenFitGateTests : IDisposable
     }
 
     [Fact]
+    public void FaintNavigationIcons_AreAPhoneControlledWarning_NotAFailure()
+    {
+        // ColorOS: black strip (the app's colour is right), its three buttons in a fixed mid-grey, luma 92 of 255 = 0.34 apart: under 0.35.
+        var picture = PixelGrid.Filled(1080, 2400, 4, 4, 4);
+        var strip = new ScreenRect(0, 2250, 1080, 2400);
+        picture.Paint(200, 2300, 360, 2340, 92, 92, 92);
+        picture.Paint(500, 2300, 560, 2340, 92, 92, 92);
+        var reading = EdgeColors.Read(picture, strip);
+        var judged = EdgeColors.Judge(reading, (0, 0, 0), "black", "the navigation bar", minIconPixels: 20);
+        Assert.Contains(judged, p => p.Title.StartsWith("The icons on", StringComparison.Ordinal)); // the 0.35 limit itself is unchanged
+
+        var (failures, warnings) = EdgeColors.SplitPhoneControlled(judged, reading, 20);
+
+        Assert.Empty(failures);
+        var warning = Assert.Single(warnings);
+        Assert.Contains("phone-controlled", warning.Title);
+    }
+
+    [Fact]
+    public void NavigationIconsThatAreNotDrawnAtAll_OrAStripOfTheWrongColour_StayFailures()
+    {
+        var strip = new ScreenRect(0, 2250, 1080, 2400);
+
+        var empty = PixelGrid.Filled(1080, 2400, 4, 4, 4);
+        var emptyReading = EdgeColors.Read(empty, strip);
+        var (failuresNoIcons, warningsNoIcons) = EdgeColors.SplitPhoneControlled(
+            EdgeColors.Judge(emptyReading, (0, 0, 0), "black", "the navigation bar", 20), emptyReading, 20);
+        Assert.Single(failuresNoIcons);
+        Assert.Empty(warningsNoIcons);
+
+        var white = PixelGrid.Filled(1080, 2400, 252, 252, 252);
+        white.Paint(200, 2300, 360, 2340, 120, 120, 120);
+        var whiteReading = EdgeColors.Read(white, strip);
+        var (failuresWrongColour, warningsWrongColour) = EdgeColors.SplitPhoneControlled(
+            EdgeColors.Judge(whiteReading, (0, 0, 0), "black", "the navigation bar", 20), whiteReading, 20);
+        Assert.NotEmpty(failuresWrongColour);
+        Assert.Empty(warningsWrongColour);
+    }
+
+    [Fact]
+    public void StatusBarIcons_KeepTheStrictLimit()
+    {
+        // The status bar is the app's to colour: strong icons pass, none fail; only the navigation bar is split (EdgeColors.SplitPhoneControlled is not used for it).
+        var picture = PixelGrid.Filled(1080, 2400, 4, 4, 4);
+        picture.Paint(200, 40, 360, 80, 255, 255, 255);
+        var good = EdgeColors.Judge(EdgeColors.Read(picture, new ScreenRect(0, 0, 1080, 130)), (0, 0, 0), "black", "the status bar", 20);
+        Assert.Empty(good);
+
+        var none = EdgeColors.Judge(EdgeColors.Read(PixelGrid.Filled(1080, 2400, 4, 4, 4), new ScreenRect(0, 0, 1080, 130)), (0, 0, 0), "black", "the status bar", 20);
+        Assert.Single(none);
+    }
+
+    [Fact]
     public void TheFocusedFieldUnderTheKeyboard_IsReported()
     {
         // Android 16: the WebView keeps its size (0,142 to 2361 px) and the keyboard lies over the page from 1541 px.

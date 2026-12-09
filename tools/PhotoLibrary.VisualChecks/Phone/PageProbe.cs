@@ -208,7 +208,7 @@ public static class PageProbeScript
           return JSON.stringify({
             viewportWidth: vw, viewportHeight: vh, scrollWidth: doc.scrollWidth, clientWidth: doc.clientWidth,
             scrollY: window.scrollY, maxScrollY: Math.max(0, doc.scrollHeight - vh),
-            pixelRatio: window.devicePixelRatio, htmlFontPx: parseFloat(getComputedStyle(doc).fontSize) || 16, layer,
+            pixelRatio: window.devicePixelRatio, htmlFontPx: parseFloat(getComputedStyle(doc).fontSize) || 16, layer, viewerOpen: !!viewer,
             boxes: items, bottomBarTop: barTop, contentBottom,
             envTop: env[0], envBottom: env[1], envLeft: env[2], envRight: env[3],
             safeBandHeight: band ? band.getBoundingClientRect().height : 0, appTop: app ? app.getBoundingClientRect().top + window.scrollY : 0,
@@ -256,7 +256,8 @@ public static class PageProbeScript
             D("safeBandHeight"), D("appTop"), root.GetProperty("bodyBackground").GetString() ?? "", (int)D("videoControls"),
             root.TryGetProperty("refTextHeight", out var refText) ? refText.GetDouble() : 0,
             dialog,
-            root.TryGetProperty("hasFocusedField", out var hasFocused) && hasFocused.GetBoolean());
+            root.TryGetProperty("hasFocusedField", out var hasFocused) && hasFocused.GetBoolean(),
+            root.TryGetProperty("viewerOpen", out var viewerOpen) && viewerOpen.GetBoolean());
     }
 
     /// <summary>Runs the script in a page and reads the answer.</summary>

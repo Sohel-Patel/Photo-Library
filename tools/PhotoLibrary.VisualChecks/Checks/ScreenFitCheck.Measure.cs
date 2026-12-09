@@ -182,8 +182,9 @@ public sealed partial class ScreenFitCheck
 
         // ---- R5: the colours behind the bars, from the picture ----
         var grid = PixelGrid.FromPng(png);
-        var expected = probe.Layer == "viewer" ? ((byte)0, (byte)0, (byte)0) : CssColor.Parse(probe.BodyBackground) ?? ((byte)255, (byte)255, (byte)255);
-        var expectedName = probe.Layer == "viewer" ? "black" : $"the page colour rgb({expected.Item1}, {expected.Item2}, {expected.Item3})";
+        // A question over the viewer (Move to trash?) is on a black screen too: the viewer is open behind it.
+        var expected = probe.ViewerOpen ? ((byte)0, (byte)0, (byte)0) : CssColor.Parse(probe.BodyBackground) ?? ((byte)255, (byte)255, (byte)255);
+        var expectedName = probe.ViewerOpen ? "black" : $"the page colour rgb({expected.Item1}, {expected.Item2}, {expected.Item3})";
         if (status is not null)
         {
             problems.AddRange(EdgeColors.Judge(EdgeColors.Read(grid, status), expected, expectedName, "the status bar", MinIconPixels(status)));
@@ -195,12 +196,19 @@ public sealed partial class ScreenFitCheck
             var reading = EdgeColors.Read(grid, navigation);
             var judged = EdgeColors.Judge(reading, expected, expectedName, "the navigation bar", Math.Min(20, MinIconPixels(navigation)));
             // The app's own bottom bar is white; a white strip under it is fine on the pages.
-            if (probe.Layer != "viewer" && reading.R > 235 && reading.G > 235 && reading.B > 235)
+            if (!probe.ViewerOpen && reading.R > 235 && reading.G > 235 && reading.B > 235)
             {
                 judged = judged.Where(p => !p.Title.Contains("is not", StringComparison.Ordinal)).ToList();
             }
 
-            problems.AddRange(judged);
+            // The icons of the navigation bar belong to the phone: faint ones are a warning, not a failure (see EdgeColors.SplitPhoneControlled).
+            var (failures, phoneControlled) = EdgeColors.SplitPhoneControlled(judged, reading, Math.Min(20, MinIconPixels(navigation)));
+            problems.AddRange(failures);
+            if (phoneControlled.Count > 0)
+            {
+                _run.Note(F($"{_profileName} / {screen}: the navigation bar icons have faint contrast (phone-controlled, a warning, not a failure)"));
+                _report.Add(_deviceName, _profileName, screen, phoneControlled, relative, warning: true);
+            }
         }
 
         // The bands BESIDE the page (on its side the frame keeps room for the camera): the page colour too (task 3.Rc-1). Only the colour:

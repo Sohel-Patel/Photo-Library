@@ -15,6 +15,7 @@ namespace PhotoLibrary.Mobile;
 public class MainActivity : MauiAppCompatActivity
 {
     private AppBackCallback? _backCallback;
+    private Action? _stopEdges;
 
     protected override void OnCreate(Bundle? savedInstanceState)
     {
@@ -26,11 +27,26 @@ public class MainActivity : MauiAppCompatActivity
         {
             // MoveTaskToBack(true): Back on a root screen puts the app in the background instead of closing it (like Google Photos).
             _backCallback = new AppBackCallback(OnBackPressedDispatcher, controller, () => MoveTaskToBack(true));
+
+            // The colour of the screen edges: the page colour, black while the viewer is open (see ScreenEdges).
+            _stopEdges = ScreenEdges.Follow(this, controller);
+        }
+    }
+
+    protected override void OnResume()
+    {
+        base.OnResume();
+        var controller = IPlatformApplication.Current?.Services.GetService<BackController>();
+        if (controller is not null)
+        {
+            ScreenEdges.Reapply(this, controller);
         }
     }
 
     protected override void OnDestroy()
     {
+        _stopEdges?.Invoke();
+        _stopEdges = null;
         _backCallback?.Detach();
         _backCallback = null;
         base.OnDestroy();

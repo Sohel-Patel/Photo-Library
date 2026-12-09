@@ -2,6 +2,12 @@
    and the Trash page are in PhotoLibrary.UI/wwwroot/css/photolibrary.css (linked before this file in index.html). */
 
 :root {
+    /* MAUI keeps the page inside the status bar, the camera and the navigation bar (SafeAreaEdges="Container"), so the page adds no room of
+       its own: the shared sheet's four names are 0 here, and no rule in this app asks Android for the safe-area numbers. */
+    --safe-top: 0px;
+    --safe-right: 0px;
+    --safe-bottom: 0px;
+    --safe-left: 0px;
     --note-bg: #eaf2fb;
     --note-border: #b7d3f0;
 }
@@ -17,7 +23,6 @@ html, body {
     font-family: system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
     font-size: 16px;
     line-height: 1.5;
-    --maui-status-bar-safe-area-background: #2b0b98;
 }
 
 h1 {
@@ -43,9 +48,6 @@ code {
     max-width: 480px;
     margin: 0 auto;
     padding: 1rem;
-    padding-left: max(1rem, env(safe-area-inset-left, 0px));
-    padding-right: max(1rem, env(safe-area-inset-right, 0px));
-    padding-bottom: max(1rem, env(safe-area-inset-bottom, 0px));
 }
 
 .brand {
@@ -160,22 +162,12 @@ button:disabled {
         top: 0.5rem;
     }
 
-/* Keeps the page below the status bar. */
-.status-bar-safe-area {
-    display: flex;
-    position: sticky;
-    top: 0;
-    height: env(safe-area-inset-top, 0px);
-    background-color: var(--maui-status-bar-safe-area-background, transparent);
-    width: 100%;
-    z-index: 1;
-}
 
 /* ---- The three tab pages: Photos, Trash, Settings ---- */
 
-/* Room under the content for the bottom bar (and Android's gesture area under it), so the last row is not hidden. */
+/* Room under the content for the bottom bar so the last row is not hidden. */
 .tabs-page {
-    padding-bottom: calc(var(--bottom-bar-height) + env(safe-area-inset-bottom, 0px));
+    padding-bottom: var(--bottom-bar-height);
 }
 
 :root {
@@ -213,12 +205,12 @@ button:disabled {
 
 /* The Photos page has no side padding (its grid needs the full width), so its calm box gets its own inset. */
 .tabs-page > .calm-box {
-    margin-left: max(12px, env(safe-area-inset-left, 0px));
-    margin-right: max(12px, env(safe-area-inset-right, 0px));
+    margin-left: 12px;
+    margin-right: 12px;
 }
 
 .tab-title-row {
-    padding-right: max(12px, env(safe-area-inset-right, 0px));
+    padding-right: 12px;
 }
 
 .tab-title-row .tab-title {
@@ -227,8 +219,6 @@ button:disabled {
 
 .tab-content {
     padding: 12px;
-    padding-left: max(12px, env(safe-area-inset-left, 0px));
-    padding-right: max(12px, env(safe-area-inset-right, 0px));
 }
 
 .bottom-bar {
@@ -238,7 +228,6 @@ button:disabled {
     bottom: 0;
     z-index: 10; /* under the viewer (1000) and the question dialog: they cover the bar */
     display: flex;
-    padding-bottom: env(safe-area-inset-bottom, 0px); /* above Android's gesture area */
     background: #fff;
     border-top: 1px solid var(--border);
 }

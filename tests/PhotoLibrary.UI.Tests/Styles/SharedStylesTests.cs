@@ -76,6 +76,24 @@ public sealed partial class SharedStylesTests
 
     // ----- Reading the style sheet as text -----
 
+    [Fact]
+    public void StatusChip_HasAButtonOf44By44AndASmallerPillInside()
+    {
+        // Task 3.Rc-2 (rule R7): the tap area is at least 44 x 44 dp, but the chip must not LOOK bigger than before (36 px pill).
+        Assert.Equal(44, Pixels(Property(Shared, ".status-chip", "min-height")));
+        Assert.Equal(44, Pixels(Property(Shared, ".status-chip", "min-width")));
+        Assert.Equal("none", Property(Shared, ".status-chip", "background"));
+        Assert.Equal("0", Property(Shared, ".status-chip", "border"));
+        Assert.Equal(36, Pixels(Property(Shared, ".status-chip-pill", "min-height")));
+    }
+
+    [Fact]
+    public void SharedViewerRules_AskForTheRoomOfTheBarsOnlyThroughTheSafeVariable()
+    {
+        Assert.DoesNotContain("env(safe-area-inset-top", Shared.Replace("--safe-top: env(safe-area-inset-top", ""));
+        Assert.Contains("var(--safe-top)", Shared);
+    }
+
     // A rule that starts with this selector: ".cell {" or ".cell," (but not ".cell-video {").
     private static bool DefinesRule(string css, string selector) =>
         Regex.IsMatch(css, @"(^|\n)\s*" + Regex.Escape(selector) + @"\s*[{,]");

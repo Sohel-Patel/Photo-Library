@@ -51,7 +51,8 @@ public sealed record PageProbe(
     double PixelRatio, double HtmlFontPx, string Layer, IReadOnlyList<PageBox> Boxes,
     double BottomBarTop, double ContentBottom, double EnvTop, double EnvBottom, double EnvLeft, double EnvRight,
     double SafeBandHeight, double AppTop, string BodyBackground, int VideoControls, double RefTextHeight = 0, DialogBox? Dialog = null,
-    bool HasFocusedField = false)
+    bool HasFocusedField = false,
+    bool ViewerOpen = false)
 {
     /// <summary>True when the page can scroll down (more content than the window).</summary>
     public bool CanScroll => MaxScrollY > 1;

@@ -58,7 +58,7 @@ public sealed class PixelGrid(int width, int height, byte[] rgb)
 public static class EdgeColors
 {
     /// <summary>The most common colour in the rectangle and how many pixels differ clearly from it (the icons, the clock).</summary>
-    public sealed record StripReading(byte R, byte G, byte B, int Pixels, int IconPixels)
+    public sealed record StripReading(byte R, byte G, byte B, int Pixels, int IconPixels, int FaintIconPixels = 0)
     {
         public string Rgb => string.Create(CultureInfo.InvariantCulture, $"rgb({R}, {G}, {B})");
     }
@@ -92,23 +92,66 @@ public static class EdgeColors
         var (dominantR, dominantG, dominantB) = ((byte)(((winner >> 16) & 31) << 3 | 4), (byte)(((winner >> 8) & 31) << 3 | 4), (byte)((winner & 31) << 3 | 4));
 
         var icons = 0;
+        var faint = 0;
         for (var y = top; y < bottom; y++)
         {
             for (var x = left; x < right; x++)
             {
                 var (r, g, b) = grid.At(x, y);
-                if (Math.Abs(Luma(r, g, b) - Luma(dominantR, dominantG, dominantB)) >= 0.35)
+                var difference = Math.Abs(Luma(r, g, b) - Luma(dominantR, dominantG, dominantB));
+                if (difference >= FaintLimit)
+                {
+                    faint++;
+                }
+
+                if (difference >= 0.35)
                 {
                     icons++;
                 }
             }
         }
 
-        return new StripReading(dominantR, dominantG, dominantB, pixels, icons);
+        return new StripReading(dominantR, dominantG, dominantB, pixels, icons, faint);
     }
+
+    /// <summary>A pixel this different from the strip is a faint icon: drawn, but with less contrast than the 0.35 the app demands of its own icons.</summary>
+    private const double FaintLimit = 0.15;
 
     private static double Luma(byte r, byte g, byte b) => ((0.2126 * r) + (0.7152 * g) + (0.0722 * b)) / 255.0;
 
+
+    /// <summary>
+    /// The navigation bar's icons are drawn by the PHONE, not the app: the app only asks for light or dark icons, and a phone may ignore
+    /// that (ColorOS draws its three buttons in a fixed mid-grey). The 0.35 limit stays for everything the app controls (the status bar,
+    /// the colours). Here, "the icons cannot be seen" is only a WARNING when the strip has the right colour and the icons are drawn
+    /// with a faint contrast (<paramref name="faintIconPixels"/> of them, at least <paramref name="minIconPixels"/>): the phone chose
+    /// them. Icons that are not drawn at all, or a strip of the wrong colour, stay failures.
+    /// </summary>
+    public static (IReadOnlyList<LayoutProblem> Failures, IReadOnlyList<LayoutProblem> Warnings) SplitPhoneControlled(
+        IReadOnlyList<LayoutProblem> problems, StripReading reading, int minIconPixels)
+    {
+        var colourIsRight = !problems.Any(p => p.Title.Contains("is not", StringComparison.Ordinal) || p.Title.Contains("purple", StringComparison.Ordinal));
+        var phoneDrewFaintIcons = colourIsRight && reading.FaintIconPixels >= minIconPixels;
+        var failures = new List<LayoutProblem>();
+        var warnings = new List<LayoutProblem>();
+        foreach (var problem in problems)
+        {
+            if (phoneDrewFaintIcons && problem.Title.StartsWith("The icons on", StringComparison.Ordinal))
+            {
+                warnings.Add(problem with
+                {
+                    Title = problem.Title + " well (phone-controlled)",
+                    Detail = $"{reading.FaintIconPixels} pixels are drawn with a faint contrast, under the 0.35 the app demands of its own icons; the phone draws these icons itself and ignored the app's light / dark request",
+                });
+            }
+            else
+            {
+                failures.Add(problem);
+            }
+        }
+
+        return (failures, warnings);
+    }
     /// <summary>The colour the strip should have (<paramref name="expectedColour"/>, called <paramref name="expected"/> in the report: the page colour, or black in the viewer) against what it is. Returns the problems, empty when it is fine.</summary>
     public static IReadOnlyList<LayoutProblem> Judge(StripReading reading, (byte R, byte G, byte B) expectedColour, string expected, string stripName, int minIconPixels)
     {

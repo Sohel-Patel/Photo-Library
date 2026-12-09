@@ -34,6 +34,22 @@ public class BackButtonTests
     }
 
     [Fact]
+    public void ViewerIsOpen_FollowsTheViewerAndTellsTheAppEachTime()
+    {
+        var controller = new BackController();
+        var changes = 0;
+        controller.Changed += () => changes++;
+        Assert.False(controller.ViewerIsOpen);
+
+        var registration = controller.ViewerOpened();
+        Assert.True(controller.ViewerIsOpen);
+
+        registration.Dispose();
+        Assert.False(controller.ViewerIsOpen);
+        Assert.Equal(2, changes); // the phone app paints the screen edges black and back from these two calls
+    }
+
+    [Fact]
     public void ViewerRegistration_SwitchesBackToMauiWhileTheViewerIsOpen()
     {
         var controller = new BackController();

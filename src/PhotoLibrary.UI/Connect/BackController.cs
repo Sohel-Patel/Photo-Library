@@ -26,6 +26,18 @@ public sealed class BackController
     /// <summary>Goes to a page (<c>""</c> = Photos, <c>settings</c>) and replaces the history entry. Set by the app's <c>BackWatch</c>.</summary>
     public Func<string, Task>? Navigate { get; set; }
 
+    /// <summary>The photo viewer says it is open. The phone app paints the edges of the screen black while it is (see ScreenEdges).</summary>
+    public bool ViewerIsOpen
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _viewers > 0;
+            }
+        }
+    }
+
     /// <summary>What Back does right now.</summary>
     public BackAction Current
     {

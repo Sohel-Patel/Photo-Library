@@ -9,8 +9,10 @@
 {
     <button type="button" class="status-chip" data-testid="server-chip" data-status="@_watch.Status.ToString().ToLowerInvariant()"
             aria-busy="@(_busy ? "true" : null)" aria-live="polite" @onclick="CheckNowAsync">
-        <span class="status-dot" aria-hidden="true"></span>
-        <span data-testid="server-chip-text">@_watch.Text</span>
+        <span class="status-chip-pill">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span data-testid="server-chip-text">@_watch.Text</span>
+        </span>
     </button>
 }
 
