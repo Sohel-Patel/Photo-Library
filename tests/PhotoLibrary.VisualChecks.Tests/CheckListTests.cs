@@ -10,7 +10,7 @@ public sealed class CheckListTests
     {
         var withoutLogin = CheckList.All.Where(check => !check.NeedsLogin).Select(check => check.Name);
 
-        Assert.Equal(["2.3", "3.1", "3.2", "3.4", "emulator-start", "emulator-stop"], withoutLogin);
+        Assert.Equal(["2.3", "3.1", "3.2", "3.4", "emulator-start", "emulator-stop", "3.R", "3.R-restore", "3.R-web"], withoutLogin);
     }
 
     [Fact]
@@ -48,7 +48,7 @@ public sealed class CheckListTests
     [Fact]
     public void ChecksThatLogIn_AreTheDefault()
     {
-        Assert.All(CheckList.All.Where(check => check.Name is not ("2.3" or "3.1" or "3.2" or "3.4" or "emulator-start" or "emulator-stop")), check => Assert.True(check.NeedsLogin));
+        Assert.All(CheckList.All.Where(check => check.Name is not ("2.3" or "3.1" or "3.2" or "3.4" or "emulator-start" or "emulator-stop" or "3.R" or "3.R-restore" or "3.R-web")), check => Assert.True(check.NeedsLogin));
     }
 
     [Fact]

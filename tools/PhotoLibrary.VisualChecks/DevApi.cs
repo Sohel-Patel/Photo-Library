@@ -102,6 +102,16 @@ public sealed class DevApi
         }
     }
 
+    /// <summary>Brings one item back from the trash (the same call as the Trash page's Restore).</summary>
+    public async Task RestoreAsync(Guid assetId, CancellationToken cancellationToken)
+    {
+        using var response = await _http.PostAsync($"api/v1/assets/{assetId:D}/restore", content: null, cancellationToken);
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new VisualCheckException($"Restoring {assetId:D} failed ({(int)response.StatusCode}).");
+        }
+    }
+
     /// <summary>The library report (counts, thumbnail status, failed items with their reason). The dev user must be an admin.</summary>
     public async Task<LibraryReportResponse> GetLibraryReportAsync(CancellationToken cancellationToken) =>
         await _http.GetFromJsonAsync<LibraryReportResponse>("api/v1/admin/library-report", cancellationToken)

@@ -1,0 +1,239 @@
+using System.Text.Json;
+using Microsoft.Playwright;
+
+namespace PhotoLibrary.VisualChecks.Phone;
+
+/// <summary>
+/// Measures a page for the layout rules (check 3.R and 3.R-web): one script runs in the page and gives back every box that a person reads
+/// or taps, the window size, the scroll place and a few numbers about the top space. The script only READS (it changes nothing on the
+/// page). Reading the answer is plain C# (<see cref="Parse"/>, tested).
+/// </summary>
+public static class PageProbeScript
+{
+    /// <summary>The script. Its answer is a JSON text (one string), so that Playwright hands over exactly what the page said.</summary>
+    public const string Script = """
+        () => {
+          const vw = window.innerWidth, vh = window.innerHeight;
+          const doc = document.documentElement;
+          const dialog = [...document.querySelectorAll('dialog[open]')].pop() || null;
+          const viewer = document.querySelector('[data-testid=viewer]');
+          const layerEl = dialog || viewer || document.body;
+          const layer = dialog ? 'dialog' : (viewer ? 'viewer' : 'page');
+
+          const interactive = 'button, a[href], input:not([type=hidden]), select, textarea, [role=tab], video[controls]';
+          const items = [];
+          const idOf = new Map();
+          const hidden = (el) => {
+            let opacity = 1;
+            for (let e = el; e && e !== document.documentElement; e = e.parentElement) {
+              const cs = getComputedStyle(e);
+              if (cs.display === 'none' || cs.visibility === 'hidden') return true;
+              opacity *= parseFloat(cs.opacity);
+              if (e.hasAttribute('hidden') || e.getAttribute('aria-hidden') === 'true') return true;
+            }
+            return opacity < 0.05;
+          };
+          const nameOf = (el) => el.getAttribute('data-testid') || el.id || (el.tagName.toLowerCase() + (el.classList.length ? '.' + el.classList[0] : ''));
+          const describe = (el) => el ? (el.getAttribute('data-testid') || (el.tagName.toLowerCase() + (el.classList.length ? '.' + el.classList[0] : ''))) : '';
+          const clipOf = (el) => {
+            // The area that parents which HIDE what lies outside let through (overflow hidden / clip). Scroll boxes do not count.
+            let l = -1e9, t = -1e9, r = 1e9, b = 1e9, who = '';
+            for (let e = el.parentElement; e && e !== document.body && e !== document.documentElement; e = e.parentElement) {
+              const cs = getComputedStyle(e);
+              const hx = cs.overflowX === 'hidden' || cs.overflowX === 'clip';
+              const hy = cs.overflowY === 'hidden' || cs.overflowY === 'clip';
+              if (hx || hy) {
+                const rr = e.getBoundingClientRect();
+                if (hx) { l = Math.max(l, rr.left); r = Math.min(r, rr.right); }
+                if (hy) { t = Math.max(t, rr.top); b = Math.min(b, rr.bottom); }
+                who = who || describe(e);
+              }
+            }
+            return { l, t, r, b, who };
+          };
+          const scrollerParent = (el) => {
+            for (let e = el.parentElement; e && e !== document.body && e !== document.documentElement; e = e.parentElement) {
+              const cs = getComputedStyle(e);
+              if ((cs.overflowY === 'auto' || cs.overflowY === 'scroll') && e.scrollHeight > e.clientHeight + 1) return e;
+            }
+            return null;
+          };
+
+          const candidates = [...layerEl.querySelectorAll('*')].concat(layerEl === document.body ? [] : [layerEl]);
+          const textOwn = (el) => [...el.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('').replace(/\s+/g, ' ').trim();
+
+          for (const el of candidates) {
+            const isInteractive = el.matches(interactive);
+            const own = textOwn(el);
+            const isCell = el.matches('[data-testid=cell], [data-testid=cell-video], [data-testid=cell-video-poster], [data-testid=cell-empty], [data-testid=trash-cell], [data-testid=trash-cell-video], [data-testid=trash-cell-video-poster], [data-testid=trash-cell-empty]');
+            if (!isInteractive && !isCell && own.length === 0) continue;
+            if (!isInteractive && !isCell && el.closest(interactive)) continue;        // a part of a button / link: the button is the box
+            if (!isInteractive && !isCell && el.closest('[data-testid=cell], [data-testid=trash-cell]')) continue;
+            if (el.tagName === 'SCRIPT' || el.tagName === 'STYLE' || el.tagName === 'TITLE' || el.closest('#blazor-error-ui')) continue;
+            if (el.closest('dialog:not([open])')) continue;
+            if (layer !== 'dialog' && el.closest('dialog[open]')) continue;
+            if (hidden(el)) continue;
+
+            let target = el;
+            if (el.matches('input[type=radio], input[type=checkbox]')) { target = el.closest('label') || (el.labels && el.labels[0]) || el; }
+            const rect = target.getBoundingClientRect();
+            if (rect.width < 1 || rect.height < 1) continue;
+
+            // Not on the screen at all (a neighbour slide, a box scrolled out of a scroll area): not measured.
+            const scroller = scrollerParent(el);
+            if (scroller) {
+              const sr = scroller.getBoundingClientRect();
+              if (rect.bottom <= sr.top || rect.top >= sr.bottom) continue;
+            }
+            const clip = clipOf(el);
+            if (rect.right <= clip.l || rect.left >= clip.r || rect.bottom <= clip.t || rect.top >= clip.b) continue;
+
+            let kind = 'Text';
+            if (isCell) kind = 'Cell';
+            else if (el.matches('video')) kind = 'Video';
+            else if (el.matches('[role=tab], .bottom-tab')) kind = 'Tab';
+            else if (el.matches('button')) kind = 'Button';
+            else if (el.matches('a[href]')) kind = el.closest('nav, .bottom-bar') ? 'Tab' : 'Link';
+            else if (el.matches('input, select, textarea')) kind = 'Field';
+
+            // Cut? 1) the text lies outside what its hiding parents let through, 2) the element hides its own overflow,
+            // 3) the text is taller than its own box.
+            let cut = false, how = '', ellipsis = false;
+            const cs = getComputedStyle(el);
+            if (kind !== 'Cell' && kind !== 'Video' && kind !== 'Field') {
+              const range = document.createRange();
+              range.selectNodeContents(el);
+              const tr = range.getBoundingClientRect();
+              const hasText = (el.innerText || '').trim().length > 0 && tr.width > 0 && tr.height > 0;
+              if (hasText) {
+                if (tr.right > clip.r + 1 || tr.left < clip.l - 1 || tr.bottom > clip.b + 1 || tr.top < clip.t - 1) {
+                  cut = true; how = 'the text reaches ' + Math.round(tr.left) + '-' + Math.round(tr.right) + ' x ' + Math.round(tr.top) + '-' + Math.round(tr.bottom) + ' but ' + (clip.who || 'a parent') + ' only shows ' + Math.round(clip.l) + '-' + Math.round(clip.r) + ' x ' + Math.round(clip.t) + '-' + Math.round(clip.b);
+                }
+                const hideX = cs.overflowX === 'hidden' || cs.overflowX === 'clip';
+                const hideY = cs.overflowY === 'hidden' || cs.overflowY === 'clip';
+                if (cs.textOverflow === 'ellipsis' && el.scrollWidth > el.clientWidth + 1) { ellipsis = true; }
+                else if (hideX && el.scrollWidth > el.clientWidth + 1) { cut = true; how = 'the text is ' + el.scrollWidth + ' wide but the box is ' + el.clientWidth; }
+                if (hideY && el.scrollHeight > el.clientHeight + 1) { cut = true; how = 'the text is ' + el.scrollHeight + ' high but the box is ' + el.clientHeight; }
+                if (!cut && !ellipsis && tr.height > rect.height + 2) { cut = true; how = 'the text is ' + Math.round(tr.height) + ' high but its box is ' + Math.round(rect.height); }
+              }
+            }
+
+            // Fixed: this box, or a parent of it, stays in place while the page scrolls (a bar). Scrolled content that passes
+            // behind a fixed bar is normal; what matters is the end of the page (the last-item rule).
+            const fixedAncestor = (e) => { for (; e && e !== document.body; e = e.parentElement) { const p = getComputedStyle(e).position; if (p === 'fixed' || p === 'sticky') return true; } return false; };
+            const isFixed = fixedAncestor(el);
+
+            // Covered: the thing a tap on the middle would hit (only for what can be tapped, and only when the middle is on the screen).
+            let coveredBy = '';
+            if (kind === 'Button' || kind === 'Tab' || kind === 'Link' || kind === 'Field' || kind === 'Cell') {
+              const cx = Math.min(Math.max(rect.left + rect.width / 2, 0), vw - 1), cy = rect.top + rect.height / 2;
+              if (cy > 0 && cy < vh && cx > 0 && cx < vw && rect.left + rect.width / 2 > 0 && rect.left + rect.width / 2 < vw) {
+                const hit = document.elementFromPoint(cx, cy);
+                if (hit && hit !== target && !target.contains(hit) && !hit.contains(target) && (isFixed || !fixedAncestor(hit))) coveredBy = describe(hit);
+              }
+            }
+
+            const id = items.length;
+            idOf.set(el, id);
+            let ancestors = [];
+            for (let e = el.parentElement; e; e = e.parentElement) { if (idOf.has(e)) ancestors.push(idOf.get(e)); }
+            const rawText = (el.innerText || el.value || el.getAttribute('aria-label') || '').trim().replace(/\s+/g, ' ');
+            items.push({ id, kind, name: nameOf(el), text: rawText.slice(0, 80),
+              left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, ancestors,
+              own: !(el.matches('video')), cut, how, ellipsis, coveredBy, fixed: isFixed });
+          }
+
+          // The bottom bar, and where the content of the page ends above it.
+          const bar = document.querySelector('[data-testid=bottom-bar]');
+          const barTop = bar && getComputedStyle(bar).display !== 'none' ? bar.getBoundingClientRect().top : 0;
+          let contentBottom = 0;
+          for (const it of items) {
+            const el = [...idOf.entries()].find(([, v]) => v === it.id)[0];
+            if (bar && bar.contains(el)) continue;
+            let fixed = false;
+            for (let e = el; e && e !== document.body; e = e.parentElement) { const p = getComputedStyle(e).position; if (p === 'fixed' || p === 'sticky') { fixed = true; break; } }
+            if (!fixed) contentBottom = Math.max(contentBottom, it.bottom);
+          }
+
+          // The top space: what env(safe-area-inset-*) says now, the old status-bar-safe-area element, and where #app starts.
+          const probe = document.createElement('div');
+          probe.style.cssText = 'position:absolute;visibility:hidden;left:0;top:0;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)';
+          document.body.appendChild(probe);
+          const pcs = getComputedStyle(probe);
+          const env = [parseFloat(pcs.paddingTop) || 0, parseFloat(pcs.paddingBottom) || 0, parseFloat(pcs.paddingLeft) || 0, parseFloat(pcs.paddingRight) || 0];
+          probe.remove();
+          const band = document.querySelector('.status-bar-safe-area');
+          const app = document.getElementById('app');
+          const videos = document.querySelectorAll('video[controls]').length;
+          const ref = document.createElement('span');
+          ref.style.cssText = 'position:absolute;visibility:hidden;left:0;top:0;font:16px sans-serif;line-height:normal;white-space:nowrap';
+          ref.textContent = 'Mg';
+          document.body.appendChild(ref);
+          const refHeight = ref.getBoundingClientRect().height;
+          ref.remove();
+
+          return JSON.stringify({
+            viewportWidth: vw, viewportHeight: vh, scrollWidth: doc.scrollWidth, clientWidth: doc.clientWidth,
+            scrollY: window.scrollY, maxScrollY: Math.max(0, doc.scrollHeight - vh),
+            pixelRatio: window.devicePixelRatio, htmlFontPx: parseFloat(getComputedStyle(doc).fontSize) || 16, layer,
+            boxes: items, bottomBarTop: barTop, contentBottom,
+            envTop: env[0], envBottom: env[1], envLeft: env[2], envRight: env[3],
+            safeBandHeight: band ? band.getBoundingClientRect().height : 0, appTop: app ? app.getBoundingClientRect().top + window.scrollY : 0,
+            bodyBackground: getComputedStyle(document.body).backgroundColor, videoControls: videos, refTextHeight: refHeight
+          });
+        }
+        """;
+
+    /// <summary>Reads the JSON text the script gave back.</summary>
+    public static PageProbe Parse(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        var root = document.RootElement;
+        double D(string name) => root.GetProperty(name).GetDouble();
+
+        var boxes = new List<PageBox>();
+        foreach (var item in root.GetProperty("boxes").EnumerateArray())
+        {
+            var kind = Enum.Parse<BoxKind>(item.GetProperty("kind").GetString()!);
+            var ancestors = item.GetProperty("ancestors").EnumerateArray().Select(a => a.GetInt32()).ToList();
+            boxes.Add(new PageBox(
+                item.GetProperty("id").GetInt32(), kind, item.GetProperty("name").GetString() ?? "", item.GetProperty("text").GetString() ?? "",
+                item.GetProperty("left").GetDouble(), item.GetProperty("top").GetDouble(), item.GetProperty("right").GetDouble(), item.GetProperty("bottom").GetDouble(),
+                ancestors, item.GetProperty("own").GetBoolean(), item.GetProperty("cut").GetBoolean(), item.GetProperty("how").GetString() ?? "",
+                item.GetProperty("ellipsis").GetBoolean(), item.GetProperty("coveredBy").GetString() ?? "",
+                item.TryGetProperty("fixed", out var fixedBox) && fixedBox.GetBoolean()));
+        }
+
+        return new PageProbe(
+            D("viewportWidth"), D("viewportHeight"), D("scrollWidth"), D("clientWidth"), D("scrollY"), D("maxScrollY"),
+            D("pixelRatio"), D("htmlFontPx"), root.GetProperty("layer").GetString() ?? "page", boxes,
+            D("bottomBarTop"), D("contentBottom"), D("envTop"), D("envBottom"), D("envLeft"), D("envRight"),
+            D("safeBandHeight"), D("appTop"), root.GetProperty("bodyBackground").GetString() ?? "", (int)D("videoControls"),
+            root.TryGetProperty("refTextHeight", out var refText) ? refText.GetDouble() : 0);
+    }
+
+    /// <summary>Runs the script in a page and reads the answer.</summary>
+    public static async Task<PageProbe> MeasureAsync(IPage page) =>
+        Parse(await page.EvaluateAsync<string>(Script));
+
+    /// <summary>Scrolls to the end of the page (until it stops growing: a grid loads more as you go). Gives back whether it stood still at the end.</summary>
+    public static async Task<bool> ScrollToEndAsync(IPage page, int settleMs = 350)
+    {
+        var last = -1.0;
+        for (var i = 0; i < 40; i++)
+        {
+            var height = await page.EvaluateAsync<double>("() => { window.scrollTo(0, document.documentElement.scrollHeight); return document.documentElement.scrollHeight; }");
+            await Task.Delay(settleMs);
+            if (Math.Abs(height - last) < 1)
+            {
+                return true;
+            }
+
+            last = height;
+        }
+
+        return false;
+    }
+
+    public static Task ScrollToTopAsync(IPage page) => page.EvaluateAsync("() => window.scrollTo(0, 0)");
+}

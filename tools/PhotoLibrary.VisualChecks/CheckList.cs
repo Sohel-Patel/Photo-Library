@@ -22,5 +22,8 @@ public static class CheckList
         new PhoneOnlineStatusCheck(),
         new EmulatorStartCheck(),
         new EmulatorStopCheck(),
+        new ScreenFitCheck(),
+        new ScreenFitRestoreCheck(),
+        new ScreenFitWebCheck(),
     ];
 }

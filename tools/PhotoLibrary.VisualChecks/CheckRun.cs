@@ -21,6 +21,9 @@ public sealed class CheckRun(IBrowser browser, Uri server, string outputFolder, 
 
     public Uri Server => server;
 
+    /// <summary>The folder the screenshots and the report go to.</summary>
+    public string OutputFolder => outputFolder;
+
     /// <summary>The serial named with --device (or PL_DEVICE) for the phone checks; null when the person named none (then exactly one device must be connected).</summary>
     public string? Device => device;
 
@@ -51,13 +54,14 @@ public sealed class CheckRun(IBrowser browser, Uri server, string outputFolder, 
     /// A new page in a new, empty browser (no cookies, no storage, no login).
     /// For a phone size pass <paramref name="isMobile"/> true, for example 390 x 844.
     /// </summary>
-    public async Task<IPage> NewPageAsync(int width = 1280, int height = 800, bool isMobile = false)
+    public async Task<IPage> NewPageAsync(int width = 1280, int height = 800, bool isMobile = false, float deviceScaleFactor = 1)
     {
         var context = await browser.NewContextAsync(new BrowserNewContextOptions
         {
             ViewportSize = new ViewportSize { Width = width, Height = height },
             IsMobile = isMobile,
             HasTouch = isMobile,
+            DeviceScaleFactor = deviceScaleFactor,
         });
         _contexts.Add(context);
 
