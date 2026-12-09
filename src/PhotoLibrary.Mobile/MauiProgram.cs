@@ -25,6 +25,13 @@ public static class MauiProgram
         builder.Logging.AddDebug();
 #endif
 
+#if ANDROID
+        // The web view has no colour of its own before the first page is drawn: it shows white or black for a moment. That flash made
+        // Android's gesture-bar handle pick the wrong shade (white on the light page, found by check 3.R on tablets). Give it the page colour.
+        Microsoft.AspNetCore.Components.WebView.Maui.BlazorWebViewHandler.BlazorWebViewMapper.AppendToMapping("PageColor",
+            (handler, _) => handler.PlatformView.SetBackgroundColor(Android.Graphics.Color.ParseColor(ScreenEdges.PageColor)));
+#endif
+
         return builder.Build();
     }
 

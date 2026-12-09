@@ -159,15 +159,76 @@ public sealed class ScreenFitProfilesTests
     }
 
     [Fact]
-    public void Restore_WhenThePersonHadTheirOwnSize_PutsThatSizeBack()
+    public void Baseline_UsesThePhysicalSizeAndDensity_EvenWhenAnOverrideIsAlreadySet()
     {
-        var mine = Original() with { SizeOverride = "1000x2000", FontScale = null };
-        var changed = mine with { SizeOverride = "720x1280", FontScale = "2.0" };
+        var baseline = Original().WithPhysicalDisplay(
+            "Physical size: 1080x2424\nOverride size: 1200x1920\n",
+            "Physical density: 420\nOverride density: 320\n");
+
+        Assert.Null(baseline.SizeOverride);
+        Assert.Null(baseline.DensityOverride);
+        Assert.Equal("1080x2424", baseline.PhysicalSize);
+        Assert.Equal("420", baseline.PhysicalDensity);
+        Assert.Equal("1200x1920", baseline.SizeOverrideAtStart);
+        Assert.Equal("320", baseline.DensityOverrideAtStart);
+    }
+
+    [Fact]
+    public void Baseline_WithAnOverrideAtStart_WarnsAndSaysWhatItWillRestoreTo()
+    {
+        var baseline = Original().WithPhysicalDisplay(
+            "Physical size: 1080x2424\nOverride size: 1200x1920\n",
+            "Physical density: 420\nOverride density: 320\n");
+
+        var warnings = baseline.StartWarnings();
+
+        Assert.Equal(2, warnings.Count);
+        Assert.Contains("1200x1920", warnings[0]);
+        Assert.Contains("physical size (1080x2424)", warnings[0]);
+        Assert.Contains("physical density (420)", warnings[1]);
+    }
+
+    [Fact]
+    public void Baseline_OfADeviceWithoutOverrides_HasNoWarning()
+    {
+        var baseline = Original().WithPhysicalDisplay("Physical size: 1080x2400\n", "Physical density: 480\n");
+
+        Assert.Empty(baseline.StartWarnings());
+        Assert.Null(baseline.SizeOverrideAtStart);
+    }
+
+    [Fact]
+    public void Restore_AfterABaselineThatFoundAnOverride_ResetsToPhysical_NotToTheOverride()
+    {
+        var baseline = Original().WithPhysicalDisplay("Physical size: 1080x2424\nOverride size: 1200x1920\n", "Physical density: 420\nOverride density: 320\n");
+        var working = baseline with { SizeOverride = "720x1280", DensityOverride = "360" };
+
+        var commands = baseline.RestoreCommands(working).Select(command => string.Join(' ', command)).ToList();
+
+        Assert.Contains("wm size reset", commands);
+        Assert.Contains("wm density reset", commands);
+        Assert.DoesNotContain(commands, command => command.Contains("1200x1920", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Restore_OfAnOverrideThatWasLeftBehindOnAPhysicalBaseline_IsReset_AndTheComparisonSeesIt()
+    {
+        var baseline = Original().WithPhysicalDisplay("Physical size: 1080x2424\n", "Physical density: 420\n");
+        var stillOverridden = baseline with { SizeOverride = "1200x1920" };
+
+        Assert.Contains("wm size reset", baseline.RestoreCommands(stillOverridden).Select(command => string.Join(' ', command)));
+        Assert.Single(baseline.DifferencesTo(stillOverridden));
+    }
+
+    [Fact]
+    public void Restore_AFontScaleThatDidNotExist_IsDeleted_NotSetTo1()
+    {
+        var mine = Original() with { FontScale = null };
+        var changed = mine with { FontScale = "2.0" };
 
         var commands = mine.RestoreCommands(changed).Select(command => string.Join(' ', command)).ToList();
 
-        Assert.Contains("wm size 1000x2000", commands);
-        Assert.Contains("settings delete system font_scale", commands); // it was not set at all: it is deleted, not set to 1.0
+        Assert.Contains("settings delete system font_scale", commands);
     }
 
     [Fact]

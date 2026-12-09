@@ -5,7 +5,7 @@ namespace PhotoLibrary.VisualChecks.Phone;
 
 /// <summary>
 /// The Android emulator as a second test device (task 3.Ra): the virtual phone <see cref="AvdName"/> (Android 16, a Pixel 9
-/// screen). Starts it cold (no saved snapshot) and waits until Android has fully started, or stops it again.
+/// screen). Starts it (Quick Boot from a saved snapshot, a cold boot when there is none or it fails) and waits until Android has fully started, or stops it again.
 /// The pure parts (reading adb's text, the command line) are tested without an emulator.
 /// </summary>
 public static class Emulator
@@ -27,6 +27,13 @@ public static class Emulator
     /// True for a real phone. False for an emulator: it is much slower, so its time is only printed.
     /// </summary>
     public static bool IsTimeLimitJudged(string serial) => !IsEmulator(serial);
+
+    /// <summary>
+    /// Whether the NUMBER of animation frames (a slide or a spring-back drawn in at least 3 steps) counts as pass or fail. Like the time
+    /// limits: true for a real phone, false for an emulator, whose frame times depend on the computer: there the number is only printed.
+    /// What the animation DOES (it ends on the same item, at its rest place) is judged on every device.
+    /// </summary>
+    public static bool IsFrameCountJudged(string serial) => !IsEmulator(serial);
 
     /// <summary>The serials of the emulators in the answer of "adb devices" (they look like "emulator-5554"), with their state.</summary>
     public static IReadOnlyList<(string Serial, string State)> EmulatorsIn(string adbDevicesOutput)
@@ -56,13 +63,25 @@ public static class Emulator
     /// </summary>
     public static bool BootCompleted(string bootCompletedProperty) => bootCompletedProperty.Trim() == "1";
 
+    /// <summary>The name of the Quick Boot snapshot (the emulator's own default).</summary>
+    public const string SnapshotName = "default_boot";
+
     /// <summary>
-    /// The emulator's command line. Cold start every time (<c>-no-snapshot</c>: no 3 GB snapshot is kept on the disk),
-    /// 3 GB of RAM comes from the virtual phone's own settings. Without a window it is faster to start and runs unattended.
+    /// The emulator's command line (task 3.Re). <b>Quick Boot:</b> without <paramref name="coldBoot"/> the emulator loads the snapshot
+    /// <see cref="SnapshotName"/> when there is one (it starts in seconds); <c>-no-snapshot-save</c> means it NEVER writes a snapshot by itself at
+    /// exit, so a snapshot of a hung or half-changed emulator can not become the next start: the check saves one itself, from a clean boot
+    /// (<see cref="SaveSnapshotAsync"/>). With <paramref name="coldBoot"/> (<c>-no-snapshot-load</c>) it starts from nothing, which is the way out
+    /// when a snapshot does not load. RAM (6 GB) and CPU cores (4) are in the virtual phone's own <c>config.ini</c>. The host GPU stays.
+    /// Without a window it is faster to start and runs unattended.
     /// </summary>
-    public static IReadOnlyList<string> Arguments(bool showWindow)
+    public static IReadOnlyList<string> Arguments(bool showWindow, bool coldBoot = false)
     {
-        List<string> arguments = ["-avd", AvdName, "-no-snapshot", "-no-boot-anim", "-no-audio", "-gpu", Environment.GetEnvironmentVariable("PL_EMULATOR_GPU") is { Length: > 0 } gpu ? gpu : "host"];
+        List<string> arguments = ["-avd", AvdName, "-no-snapshot-save", "-no-boot-anim", "-no-audio", "-gpu", Environment.GetEnvironmentVariable("PL_EMULATOR_GPU") is { Length: > 0 } gpu ? gpu : "host"];
+        if (coldBoot)
+        {
+            arguments.Add("-no-snapshot-load");
+        }
+
         if (!showWindow)
         {
             arguments.Add("-no-window");
@@ -75,8 +94,25 @@ public static class Emulator
     /// The text after "cmd.exe": runs the emulator and writes everything it prints into the log file.
     /// The whole command is inside one more pair of quotes, which is what "cmd /c" needs when the program path has quotes too.
     /// </summary>
-    public static string CmdArguments(string emulatorFile, string logFile, bool showWindow) =>
-        $"/c \"\"{emulatorFile}\" {string.Join(' ', Arguments(showWindow))} > \"{logFile}\" 2>&1\"";
+    public static string CmdArguments(string emulatorFile, string logFile, bool showWindow, bool coldBoot = false) =>
+        $"/c \"\"{emulatorFile}\" {string.Join(' ', Arguments(showWindow, coldBoot))} > \"{logFile}\" 2>&1\"";
+
+    /// <summary>True when the virtual phone has a saved Quick Boot snapshot (the folder <c>snapshots\default_boot</c> holds its files).</summary>
+    public static bool SnapshotExists(string avdFolder) =>
+        File.Exists(Path.Combine(avdFolder, AvdName + ".avd", "snapshots", SnapshotName, "snapshot.pb"));
+
+    /// <summary>
+    /// Whether to try the Quick Boot snapshot at all: only when one exists and nobody asked for a cold start (<c>PL_EMULATOR_COLD=1</c>).
+    /// </summary>
+    public static bool ShouldQuickBoot(bool snapshotExists, string? coldBootVariable) =>
+        snapshotExists && coldBootVariable != "1";
+
+    /// <summary>
+    /// A snapshot is saved only from a healthy emulator: Android has started, and no "isn't responding" box has the focus
+    /// (<paramref name="dumpsysWindow"/> is the answer of <c>dumpsys window</c>).
+    /// </summary>
+    public static bool HealthyEnoughForSnapshot(string bootCompletedProperty, string dumpsysWindow) =>
+        BootCompleted(bootCompletedProperty) && SystemDialogs.NotRespondingPackage(dumpsysWindow) is null;
 
     /// <summary>The emulator program inside the Android SDK folder (<paramref name="androidHome"/> is the ANDROID_HOME variable).</summary>
     public static string FindEmulatorFile(string? androidHome)
@@ -126,6 +162,101 @@ public static class Emulator
                 $"The virtual phone {AvdName} was not found in ANDROID_AVD_HOME ('{avdFolder}'). Create it first (see task 3.Ra in docs/tasks/3.R-every-screen.md).");
         }
 
+        var quick = ShouldQuickBoot(SnapshotExists(avdFolder), Environment.GetEnvironmentVariable("PL_EMULATOR_COLD"));
+        var total = Stopwatch.StartNew();
+        string serial;
+        if (quick)
+        {
+            // Quick Boot: the saved snapshot loads in seconds. If it does not (a snapshot that no longer fits, a hung start), the way out is a cold boot.
+            try
+            {
+                serial = await LaunchAsync(androidHome, emulatorFile, logFile, showWindow, coldBoot: false, QuickBootTimeout, note, cancellationToken);
+                note($"Quick Boot: the snapshot {SnapshotName} loaded, {serial} is ready {total.Elapsed.TotalSeconds:0} s after the start.");
+                return serial;
+            }
+            catch (VisualCheckException ex)
+            {
+                note($"Quick Boot failed ({ex.Message.Split('\n')[0]}): starting cold instead.");
+                await KillEverythingAsync(androidHome, cancellationToken);
+            }
+        }
+
+        serial = await LaunchAsync(androidHome, emulatorFile, logFile, showWindow, coldBoot: true, timeout, note, cancellationToken);
+        note($"{serial} is ready {total.Elapsed.TotalSeconds:0} s after the cold start.");
+        await SaveSnapshotAsync(androidHome, serial, note, cancellationToken);
+        return serial;
+    }
+
+    /// <summary>How long a Quick Boot may take before it counts as failed. A snapshot loads in seconds; a cold boot takes minutes.</summary>
+    public static readonly TimeSpan QuickBootTimeout = TimeSpan.FromSeconds(120);
+
+    /// <summary>
+    /// Saves the Quick Boot snapshot of a healthy emulator (just booted, nobody has changed anything): waits a little so that Android has settled,
+    /// refuses to save while a "not responding" box is in front, and tells how long the save took. A failed save is only a note: the next
+    /// start is then cold again.
+    /// </summary>
+    public static async Task SaveSnapshotAsync(string? androidHome, string serial, Action<string> note, CancellationToken cancellationToken)
+    {
+        await Task.Delay(TimeSpan.FromSeconds(15), cancellationToken);
+        var healthy = HealthyEnoughForSnapshot(
+            await Adb.RunUnboundAsync(androidHome, ["-s", serial, "shell", "getprop", "sys.boot_completed"], cancellationToken),
+            await Adb.RunUnboundAsync(androidHome, ["-s", serial, "shell", "dumpsys", "window"], cancellationToken));
+        if (!healthy)
+        {
+            note("The snapshot was NOT saved: Android is not healthy yet (a box says an app is not responding). The next start will be cold.");
+            return;
+        }
+
+        var clock = Stopwatch.StartNew();
+        try
+        {
+            var said = await Adb.RunUnboundAsync(androidHome, ["-s", serial, "emu", "avd", "snapshot", "save", SnapshotName], cancellationToken);
+            note(said.Contains("KO", StringComparison.Ordinal)
+                ? $"The snapshot was NOT saved: {said.Trim().Split('\n')[0]}"
+                : $"Quick Boot snapshot {SnapshotName} saved in {clock.Elapsed.TotalSeconds:0} s: the next start loads it.");
+        }
+        catch (VisualCheckException ex)
+        {
+            note($"The snapshot was NOT saved: {ex.Message.Split('\n')[0]}");
+        }
+    }
+
+    /// <summary>Stops the emulator whatever state it is in: first the polite way, then by closing its programs.</summary>
+    private static async Task KillEverythingAsync(string? androidHome, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await StopAsync(androidHome, cancellationToken);
+        }
+        catch (VisualCheckException)
+        {
+            // It did not answer (hung): close the programs.
+        }
+
+        foreach (var name in new[] { "emulator", "qemu-system-x86_64", "qemu-system-x86_64-headless" })
+        {
+            foreach (var process in Process.GetProcessesByName(name))
+            {
+                try
+                {
+                    process.Kill(entireProcessTree: true);
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+                {
+                    // Already gone.
+                }
+            }
+        }
+
+        for (var waited = 0; EmulatorProgramsRunning() && waited < 30; waited++)
+        {
+            await Task.Delay(1000, cancellationToken);
+        }
+    }
+
+    /// <summary>Starts the emulator program once (quick or cold) and waits until Android has finished starting. Gives the serial.</summary>
+    private static async Task<string> LaunchAsync(string? androidHome, string emulatorFile, string logFile, bool showWindow, bool coldBoot, TimeSpan timeout, Action<string> note, CancellationToken cancellationToken)
+    {
         // Started through cmd, with its text going to a log file: the emulator must live on after this program ends, and a pipe
         // that nobody reads any more could stop it.
         Directory.CreateDirectory(Path.GetDirectoryName(logFile)!);
@@ -139,12 +270,12 @@ public static class Emulator
             RedirectStandardError = true,
         };
         // One raw string (not ArgumentList): .NET would escape the quotes with backslashes, which cmd does not understand.
-        info.Arguments = CmdArguments(emulatorFile, logFile, showWindow);
+        info.Arguments = CmdArguments(emulatorFile, logFile, showWindow, coldBoot);
         var clock = Stopwatch.StartNew();
         using var launcher = Process.Start(info) ?? throw new VisualCheckException("Could not start the emulator.");
         launcher.StandardInput.Close(); // the emulator writes only to the log file, never to these pipes
 
-        note($"Started {AvdName} (cold start, {(showWindow ? "with" : "no")} window). Log: {logFile}");
+        note($"Started {AvdName} ({(coldBoot ? "cold start" : "Quick Boot")}, {(showWindow ? "with" : "no")} window). Log: {logFile}");
 
         string? serial = null;
         while (clock.Elapsed < timeout)
@@ -171,7 +302,6 @@ public static class Emulator
         }
 
         await WaitUntilBootedAsync(androidHome, serial, timeout - clock.Elapsed, cancellationToken);
-        note($"{serial} is ready {clock.Elapsed.TotalSeconds:0} s after the start.");
         return serial;
     }
 

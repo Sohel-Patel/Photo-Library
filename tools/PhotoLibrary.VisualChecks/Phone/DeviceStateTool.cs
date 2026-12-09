@@ -19,6 +19,19 @@ public sealed class DeviceStateTool(Adb adb, string stateFolder)
 {
     public string StateFile => Path.Combine(stateFolder, DeviceState.FileNameFor(adb.Serial));
 
+    /// <summary>
+    /// The state to go back to, read at the START of a check: the device's PHYSICAL size and density (an override that is already set is
+    /// remembered only for the warning, see <see cref="DeviceState.WithPhysicalDisplay"/>).
+    /// </summary>
+    public async Task<DeviceState> CaptureBaselineAsync(CancellationToken cancellationToken)
+    {
+        var state = await CaptureAsync(cancellationToken);
+        var size = await adb.RunAsync(["shell", "wm", "size"], cancellationToken);
+        var density = await adb.RunAsync(["shell", "wm", "density"], cancellationToken);
+        return state.WithPhysicalDisplay(size, density);
+    }
+
+    /// <summary>The state as it is NOW (an override that is set shows as an override): used to compare with the baseline after the restore.</summary>
     public async Task<DeviceState> CaptureAsync(CancellationToken cancellationToken)
     {
         async Task<string> Shell(params string[] arguments) => await adb.RunAsync(["shell", .. arguments], cancellationToken);

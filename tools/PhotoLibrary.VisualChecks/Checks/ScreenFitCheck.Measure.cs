@@ -69,6 +69,42 @@ public sealed partial class ScreenFitCheck
     }
 
     /// <summary>
+    /// True when our app is the window in front and fills the whole display. Otherwise it waits (the launcher may still be settling after a
+    /// switch) and looks again, up to 6 times. When it stays wrong, the screen is NOT measured: one finding "The app is not in front" with what
+    /// Android says, and the picture, replaces every colour finding. See <see cref="AppInFront"/>.
+    /// </summary>
+    private async Task<bool> AppIsInFrontAsync(string screen, string relative)
+    {
+        AppFront front;
+        for (var attempt = 1; ; attempt++)
+        {
+            front = AppInFront.Read(await _adb.RunAsync(["shell", "dumpsys", "window"], _token), await _adb.RunAsync(["shell", "dumpsys", "window", "windows"], _token), PhoneApp.PackageId);
+            if (front.Ok)
+            {
+                return true;
+            }
+
+            if (attempt >= 6)
+            {
+                break;
+            }
+
+            _run.Note(F($"{_profileName} / {screen}: the app is not in front yet ({front.Detail}); waiting ({attempt} of 5)"));
+            await Task.Delay(1500, _token);
+            await PressWaitOnNotRespondingAsync();
+        }
+
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(_run.OutputFolder, relative))!);
+        await File.WriteAllBytesAsync(Path.Combine(_run.OutputFolder, relative), await _adb.ScreenshotAsync(_token), _token);
+        _report.Measured(_deviceName, _profileName, screen);
+        _report.Add(_deviceName, _profileName, screen,
+            [new LayoutProblem("R0", "The app is not in front", $"{(front.InFront ? "the app has the focus but does not fill the display" : "another window has the focus")}: {front.Detail}. The screen was not measured (the colours on it are not the app's)")],
+            relative);
+        _run.Note(F($"{_profileName} / {screen}: the app is not in front: {front.Detail}"));
+        return false;
+    }
+
+    /// <summary>
     /// When ANOTHER app's "isn't responding" box is in front (the emulator's home screen after a navigation switch), presses its "Wait" button
     /// (never "Close app") and waits until our app is in front again. True when it did that. See <see cref="SystemDialogs"/>.
     /// </summary>
@@ -124,6 +160,13 @@ public sealed partial class ScreenFitCheck
         var shotName = NextShotName(screen);
         var relative = Path.Combine(_deviceName, _profileName, shotName);
 
+        // Our app must be the window in front and fill the display. If the launcher (its bar, its dock) shows instead, wait and look again; if it stays,
+        // say so: the colours of that screen are the launcher's, not the app's, and must not be reported as colour problems (task 3.Re).
+        if (!await AppIsInFrontAsync(screen, relative))
+        {
+            return;
+        }
+
         // With the keyboard open the page is measured AS ANDROID LEFT IT (task 3.Rc-1): the focused field must be in sight without any help.
         // The button of the form is judged later, after a scroll to the end (what a person would do). Before 3.Rc-1 the check scrolled first,
         // which could move the focused field out of sight and hide the problem.
@@ -145,9 +188,25 @@ public sealed partial class ScreenFitCheck
         var keyboardFrame = keyboard ? ScreenInsets.Keyboard(dump) : null;
         var webView = PhoneScreen.WebViewPlace(await _adb.RunAsync(["exec-out", "uiautomator", "dump", "/dev/tty"], _token));
         var png = await _adb.ScreenshotAsync(_token);
+        // A screen that is black from edge to edge although our window is in front: the app has not drawn (or the emulator's drawing failed). Look again a few
+        // times; if it stays black this is ONE finding, not thirty colour findings. The photo viewer is black on purpose and is not asked.
+        for (var again = 0; probe is not { ViewerOpen: true } && AppInFront.IsBlank(PixelGrid.FromPng(png)) && again < 5; again++)
+        {
+            _run.Note(F($"{_profileName} / {screen}: the screen is all black although the app is in front; looking again ({again + 1} of 5)"));
+            await Task.Delay(2000, _token);
+            png = await _adb.ScreenshotAsync(_token);
+        }
+
         Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(_run.OutputFolder, relative))!);
         await File.WriteAllBytesAsync(Path.Combine(_run.OutputFolder, relative), png, _token);
         _report.Measured(_deviceName, _profileName, screen);
+        if (probe is not { ViewerOpen: true } && AppInFront.IsBlank(PixelGrid.FromPng(png)))
+        {
+            _report.Add(_deviceName, _profileName, screen,
+                [new LayoutProblem("R0", "The app is not in front", "the app's window has the focus, but the whole screen is black: nothing is drawn (the app has not drawn its page, or the emulator's drawing failed). The screen was not measured")],
+                relative);
+            return;
+        }
 
         if (probe is null)
         {

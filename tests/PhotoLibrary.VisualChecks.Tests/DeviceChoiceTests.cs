@@ -160,13 +160,63 @@ public sealed class DeviceChoiceTests
     }
 
     [Fact]
-    public void EmulatorCommandLine_StartsColdAndHasNoWindowByDefault()
+    public void EmulatorCommandLine_UsesQuickBoot_NeverSavesBySelf_AndHasNoWindowByDefault()
     {
         var arguments = Emulator.Arguments(showWindow: false);
 
-        Assert.Contains("-no-snapshot", arguments);
+        Assert.DoesNotContain("-no-snapshot", arguments);        // the Quick Boot snapshot may load
+        Assert.DoesNotContain("-no-snapshot-load", arguments);
+        Assert.Contains("-no-snapshot-save", arguments);         // but a snapshot is only saved by the check, from a clean boot
         Assert.Contains("-no-window", arguments);
+        Assert.Equal("host", arguments[arguments.ToList().IndexOf("-gpu") + 1]); // the host graphics card stays
         Assert.Equal("PL_Pixel9_API36", arguments[arguments.ToList().IndexOf("-avd") + 1]);
+    }
+
+    [Fact]
+    public void EmulatorCommandLine_ForAColdBoot_DoesNotLoadTheSnapshot()
+    {
+        Assert.Contains("-no-snapshot-load", Emulator.Arguments(showWindow: false, coldBoot: true));
+        Assert.Contains("-no-snapshot-load", Emulator.CmdArguments(@"D:\e.exe", @"C:\e.log", showWindow: false, coldBoot: true));
+    }
+
+    [Theory]
+    [InlineData(true, null, true)]
+    [InlineData(true, "0", true)]
+    [InlineData(true, "1", false)]   // PL_EMULATOR_COLD=1 asks for a cold start
+    [InlineData(false, null, false)] // no snapshot yet: cold, then one is saved
+    public void QuickBoot_IsTriedOnlyWhenASnapshotExistsAndNobodyAskedForAColdStart(bool snapshotExists, string? coldVariable, bool expected)
+    {
+        Assert.Equal(expected, Emulator.ShouldQuickBoot(snapshotExists, coldVariable));
+    }
+
+    [Fact]
+    public void ASnapshot_IsOnlySavedFromAHealthyEmulator()
+    {
+        const string fine = "mCurrentFocus=Window{abc u0 com.google.android.apps.nexuslauncher/com.google.android.apps.nexuslauncher.NexusLauncherActivity}";
+        const string hung = "mCurrentFocus=Window{abc u0 Application Not Responding: com.android.systemui}";
+
+        Assert.True(Emulator.HealthyEnoughForSnapshot("1\n", fine));
+        Assert.False(Emulator.HealthyEnoughForSnapshot("1\n", hung));
+        Assert.False(Emulator.HealthyEnoughForSnapshot("", fine));
+    }
+
+    [Fact]
+    public void TheSnapshotIsLookedForInTheVirtualPhonesFolder()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "pl-avd-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Assert.False(Emulator.SnapshotExists(root));
+            var folder = Path.Combine(root, "PL_Pixel9_API36.avd", "snapshots", "default_boot");
+            Directory.CreateDirectory(folder);
+            Assert.False(Emulator.SnapshotExists(root)); // an empty folder is not a snapshot
+            File.WriteAllText(Path.Combine(folder, "snapshot.pb"), "x");
+            Assert.True(Emulator.SnapshotExists(root));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
     }
 
     [Fact]

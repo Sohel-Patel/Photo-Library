@@ -14,10 +14,24 @@ public sealed record DeviceState
 {
     public string Serial { get; init; } = "";
 
-    /// <summary>"720x1280" when the person (or an earlier run) had set a size; null = the device's real size.</summary>
+    /// <summary>
+    /// The size the device goes back to. Always null when the state is read from a device (<see cref="WithPhysicalDisplay"/>): "back to normal"
+    /// means the PHYSICAL size, never a size that an earlier run or a person left behind (task 3.Re). The check keeps the override it found
+    /// in <see cref="SizeOverrideAtStart"/> only to warn about it.
+    /// </summary>
     public string? SizeOverride { get; init; }
 
     public string? DensityOverride { get; init; }
+
+    /// <summary>The device's real size ("1080x2424"), for the report; empty when not read.</summary>
+    public string PhysicalSize { get; init; } = "";
+
+    public string PhysicalDensity { get; init; } = "";
+
+    /// <summary>An override that was already set when the check started (a leftover of a run that died, or a person's own). Only for the warning.</summary>
+    public string? SizeOverrideAtStart { get; init; }
+
+    public string? DensityOverrideAtStart { get; init; }
 
     /// <summary>The text of <c>settings get system font_scale</c>; null when the setting does not exist ("null").</summary>
     public string? FontScale { get; init; }
@@ -55,6 +69,38 @@ public sealed record DeviceState
     {
         var match = Regex.Match(text, $@"{label}:\s*(\S+)");
         return match.Success ? match.Groups[1].Value : null;
+    }
+
+    /// <summary>
+    /// This state with the display part read from <c>wm size</c> and <c>wm density</c>: the device's PHYSICAL size and density are what the
+    /// check restores to, so <see cref="SizeOverride"/> and <see cref="DensityOverride"/> stay null; an override that is already set is only
+    /// remembered (<see cref="SizeOverrideAtStart"/>) so the check can warn about it.
+    /// </summary>
+    public DeviceState WithPhysicalDisplay(string wmSizeOutput, string wmDensityOutput) => this with
+    {
+        SizeOverride = null,
+        DensityOverride = null,
+        SizeOverrideAtStart = ParseSizeOverride(wmSizeOutput),
+        DensityOverrideAtStart = ParseDensityOverride(wmDensityOutput),
+        PhysicalSize = Regex.Match(wmSizeOutput, @"Physical size:\s*(\S+)") is { Success: true } size ? size.Groups[1].Value : "",
+        PhysicalDensity = Regex.Match(wmDensityOutput, @"Physical density:\s*(\S+)") is { Success: true } density ? density.Groups[1].Value : "",
+    };
+
+    /// <summary>The warnings for the start of a check: an override was already there, and the end will put the PHYSICAL size back, not that one.</summary>
+    public IReadOnlyList<string> StartWarnings()
+    {
+        var warnings = new List<string>();
+        if (SizeOverrideAtStart is not null)
+        {
+            warnings.Add($"The device already had a screen size override ({SizeOverrideAtStart}) when the check started. At the end it is set back to the physical size ({PhysicalSize}), not to that override.");
+        }
+
+        if (DensityOverrideAtStart is not null)
+        {
+            warnings.Add($"The device already had a density override ({DensityOverrideAtStart}) when the check started. At the end it is set back to the physical density ({PhysicalDensity}), not to that override.");
+        }
+
+        return warnings;
     }
 
     /// <summary>The real (physical) size in pixels from "Physical size: 1080x2400".</summary>

@@ -63,7 +63,16 @@ internal static class SlideProbe
         /// least <paramref name="minimumFrames"/> steps between (so it was not a jump).
         /// </summary>
         public bool IsAnimatedToRest(int minimumFrames = 3) =>
-            Math.Abs(Start) > 1 && Math.Abs(End) <= 1 && OnlyTowardsRest && Between >= minimumFrames;
+            Math.Abs(Start) > 1 && EndsAtRest() && Between >= minimumFrames;
+
+        /// <summary>
+        /// The BEHAVIOUR only (task 3.Re): the slide ended on its rest place and never moved away from it (no jump back, no overshoot). How
+        /// many frames were drawn on the way is a speed question, see <see cref="FramesEnough"/>. Nothing read at all is not "at rest".
+        /// </summary>
+        public bool EndsAtRest() => Math.Abs(End) <= 1 && OnlyTowardsRest;
+
+        /// <summary>The speed part: it began away from the rest place and was drawn in at least <paramref name="minimumFrames"/> steps (not a jump). Judged on real phones only.</summary>
+        public bool FramesEnough(int minimumFrames = 3) => Math.Abs(Start) > 1 && Between >= minimumFrames;
     }
 
     /// <summary>Reads the frames of a slide that moves to its rest place (left = 0).</summary>

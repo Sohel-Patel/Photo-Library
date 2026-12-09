@@ -104,6 +104,15 @@ public class ScreenEdgesTests
     }
 
     [Fact]
+    public void TheWebView_HasThePageColourFromTheFirstFrame()
+    {
+        var program = MobileProjectFiles.Read("MauiProgram.cs");
+
+        Assert.Contains("BlazorWebViewMapper.AppendToMapping", program);
+        Assert.Contains("SetBackgroundColor(Android.Graphics.Color.ParseColor(ScreenEdges.PageColor))", program);
+    }
+
+    [Fact]
     public void MainActivity_ColoursTheEdgesAtStartAndWhenTheViewerChanges()
     {
         var activity = MobileProjectFiles.Read("Platforms", "Android", "MainActivity.cs");

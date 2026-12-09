@@ -951,8 +951,10 @@ public sealed partial class PhonePhotosCheck : IVisualCheck
         await d.TapAsync("[data-testid=confirm-ok]");
         var moved = await w.WaitForServerAsync(async api => (await api.GetTrashAsync(w.Token)).TotalCount == 1);
         run.Check(moved, "B2. \"Move to trash\" puts the item in the trash on the server");
+        // The server knows about the trash a moment BEFORE the viewer has drawn the next item (the shown slide is replaced): wait for it, do not read once.
+        var movedOn = await d.WaitConditionAsync($"(() => {{ const id = document.querySelector('[data-testid=viewer-stage]')?.dataset.asset; return !!id && id !== '{first.Id:D}'; }})()", TimeSpan.FromSeconds(8));
         var shownNow = await d.Page.EvaluateAsync<string?>("() => document.querySelector('[data-testid=viewer-stage]')?.dataset.asset ?? null");
-        run.Check(shownNow is not null && shownNow != first.Id.ToString("D"), "B2. The viewer moved on to another item");
+        run.Check(movedOn && shownNow is not null && shownNow != first.Id.ToString("D"), $"B2. The viewer moved on to another item (shows {shownNow ?? "nothing"})");
         await d.BackAsync();
         run.Check(await d.WaitConditionAsync("document.querySelector('[data-testid=viewer]') === null", TimeSpan.FromSeconds(8)), "B2. Back closes the viewer");
         var cellsAfter = await d.Page.EvaluateAsync<int>("() => document.querySelectorAll('[data-testid=timeline] [data-asset]').length");

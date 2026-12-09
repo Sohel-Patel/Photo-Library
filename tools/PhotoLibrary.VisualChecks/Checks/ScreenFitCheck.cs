@@ -89,9 +89,13 @@ public sealed partial class ScreenFitCheck : IVisualCheck
         _tool = new DeviceStateTool(_adb, Path.Combine(StorageCopy.DefaultParent, "device-state"));
         await RestoreLeftoverAsync(_tool, run, cancellationToken);
 
-        _baseline = await _tool.CaptureAsync(cancellationToken);
+        _baseline = await _tool.CaptureBaselineAsync(cancellationToken);
         _tool.Save(_baseline); // BEFORE the first change
-        run.Note($"device state saved to {_tool.StateFile} (screen size override: {_baseline.SizeOverride ?? "none"}, density override: {_baseline.DensityOverride ?? "none"}, text size: {_baseline.FontScale ?? "not set"})");
+        run.Note($"device state saved to {_tool.StateFile} (physical size {_baseline.PhysicalSize}, physical density {_baseline.PhysicalDensity}, text size: {_baseline.FontScale ?? "not set"})");
+        foreach (var warning in _baseline.StartWarnings())
+        {
+            run.Note($"WARNING: {warning}");
+        }
 
         _d = new PhoneDriver(run, _adb, _app, _credentials, cancellationToken);
         try

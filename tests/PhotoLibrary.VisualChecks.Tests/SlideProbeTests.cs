@@ -1,4 +1,5 @@
 using PhotoLibrary.VisualChecks;
+using PhotoLibrary.VisualChecks.Phone;
 
 namespace PhotoLibrary.VisualChecks.Tests;
 
@@ -17,6 +18,44 @@ public sealed class SlideProbeTests
         Assert.Equal(273, motion.Start);
         Assert.Equal(0, motion.End);
         Assert.Equal(7, motion.Between);
+    }
+
+    [Fact]
+    public void ASpringBackWithTooFewFrames_StillEndsAtRest_ButHasNotEnoughFrames()
+    {
+        // An emulator that was slow: held at 60 px, one frame at 20 px, at rest. The behaviour is right, only the frame count is low.
+        var motion = SlideProbe.Analyse([-60, -60, -20, 0, 0]);
+
+        Assert.True(motion.EndsAtRest());
+        Assert.False(motion.FramesEnough());
+        Assert.False(motion.IsAnimatedToRest());
+    }
+
+    [Fact]
+    public void ASlideThatMovesAwayFromTheRestPlace_DoesNotEndAtRest_WhateverTheFrameCount()
+    {
+        var motion = SlideProbe.Analyse([-60, -40, -20, -50, -10, 0]);
+
+        Assert.False(motion.EndsAtRest());
+    }
+
+    [Fact]
+    public void ASlideThatEndsAwayFromTheRestPlace_DoesNotEndAtRest()
+    {
+        Assert.False(SlideProbe.Analyse([-60, -45, -30, -20, -12]).EndsAtRest());
+    }
+
+    [Fact]
+    public void NothingRead_IsNotAtRest()
+    {
+        Assert.False(SlideProbe.Analyse([]).EndsAtRest());
+    }
+
+    [Fact]
+    public void TheFrameCount_IsJudgedOnARealPhone_AndOnlyPrintedOnAnEmulator()
+    {
+        Assert.True(Emulator.IsFrameCountJudged("DM9PU8JRDEEIBQOF"));
+        Assert.False(Emulator.IsFrameCountJudged("emulator-5554"));
     }
 
     [Fact]

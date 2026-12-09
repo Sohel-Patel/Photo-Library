@@ -442,6 +442,7 @@ Progress:
   3.5a (server) is done. Before 3.5b comes **task 3.R** (the app works on every screen: an Android 16 emulator as a
   second test device, screen edges, sizes from 320 px to tablets, landscape, text up to 200 %, check `3.R` on the Oppo and
   the emulator, `3.R-web`). Plan approved 2026-12-08 with the owner's answers: `docs/tasks/3.R-every-screen.md`.
+  **Task 3.R is done (2026-12-10):** 3.Ra to 3.Re built, the final gate passes on the Oppo and on the emulator (all phone checks, `3.R`, `3.R-web`, 2.4, 2.5, 2.6). Result and measured times: "Final result of 3.Re" in that file. Next: 3.5b (the QR web page).
 
 ## Risks and open decisions
 

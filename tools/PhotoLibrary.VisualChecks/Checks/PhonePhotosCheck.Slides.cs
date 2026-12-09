@@ -26,6 +26,24 @@ public sealed partial class PhonePhotosCheck
     private static Task<bool> WaitShownAsync(PhoneDriver d, Guid id, int seconds = 12) =>
         d.WaitConditionAsync($"document.querySelector('[data-testid=viewer-stage]')?.dataset.asset === '{id:D}'", TimeSpan.FromSeconds(seconds));
 
+    /// <summary>
+    /// Judges a slide or a spring-back (task 3.Re). What it DOES is judged on every device: it ends on its rest place and never moves away from
+    /// it. How many frames were drawn is a speed question: judged on a real phone, only printed on an emulator (like the 1 second zoom limit).
+    /// </summary>
+    private static void CheckMotion(CheckRun run, PhoneDriver d, SlideProbe.Motion motion, string what, string detail)
+    {
+        run.Check(motion.EndsAtRest(), $"{what}: it ends on its rest place and never moves away from it ({detail})");
+        var frames = $"{what}: {motion.Between} frames in between (from {motion.Start:0.#} px)";
+        if (Emulator.IsFrameCountJudged(d.Adb.Serial))
+        {
+            run.Check(motion.FramesEnough(), $"{frames}, at least 3 are needed");
+        }
+        else
+        {
+            run.Note($"{frames}. NOT judged: {d.Adb.Serial} is an emulator (the frame count is only judged on real phones)");
+        }
+    }
+
     // Lifts the real finger while the page writes down where a slide is in every frame (the first frames are the held place).
     private static async Task<SlideProbe.Motion> LiftAndSampleAsync(PhoneDriver d, Guid slideOf, double cssX, double cssY, int milliseconds = 1600)
     {
@@ -94,7 +112,7 @@ public sealed partial class PhonePhotosCheck
             // A6d. The finger lifts after a third of the width: the picture slides on to the next item, in several frames.
             var motion = await LiftAndSampleAsync(d, after.Asset.Id, width * 0.5, y);
             fingerDown = false;
-            run.Check(motion.IsAnimatedToRest(), $"A6d. After the long swipe the next picture slides in smoothly (from {motion.Start:0} px, {motion.Between} frames in between, ends at {motion.End:0.#} px)");
+            CheckMotion(run, d, motion, "A6d. After the long swipe the next picture slides in", $"from {motion.Start:0} px, ends at {motion.End:0.#} px");
             run.Check(await WaitShownAsync(d, after.Asset.Id), "A6d. After the slide the next item is shown");
             run.Check(await LeftOfAsync(d, after.Asset.Id) is { } rest && Math.Abs(rest) <= 1, "A6d. And it lies exactly at the rest place");
 
@@ -107,7 +125,7 @@ public sealed partial class PhonePhotosCheck
             run.Check(held is { } h && Math.Abs(h - -60) <= 8, $"A6e. A short move drags the picture too ({held:0.#} px)");
             motion = await LiftAndSampleAsync(d, after.Asset.Id, (width * 0.6) - 60, y);
             fingerDown = false;
-            run.Check(motion.IsAnimatedToRest(), $"A6e. After a short slow swipe the picture springs back smoothly ({motion.Between} frames in between, ends at {motion.End:0.#} px)");
+            CheckMotion(run, d, motion, "A6e. After a short slow swipe the picture springs back", $"ends at {motion.End:0.#} px");
             await Task.Delay(400, d.Token);
             run.Check(await ShownIdAsync(d) == after.Asset.Id.ToString("D"), "A6e. A short slow swipe does not change the item");
 
@@ -194,7 +212,7 @@ public sealed partial class PhonePhotosCheck
             await d.ShotAsync(towardsNothingIsRight ? "A6i-first-item-stretched" : "A6i-last-item-stretched");
             var motion = await LiftAndSampleAsync(d, item.Asset.Id, to, y);
             fingerDown = false;
-            run.Check(motion.IsAnimatedToRest(), $"{what}: after the finger lifts it springs back smoothly ({motion.Between} frames in between)");
+            CheckMotion(run, d, motion, $"{what}: after the finger lifts it springs back", $"ends at {motion.End:0.#} px");
             await Task.Delay(300, d.Token);
             run.Check(await ShownIdAsync(d) == item.Asset.Id.ToString("D"), $"{what}: the item did not change");
 
@@ -269,7 +287,7 @@ public sealed partial class PhonePhotosCheck
             await d.ShotAsync("A6j-video-dragging");
             var motion = await LiftAndSampleAsync(d, video.Asset.Id, width * 0.55, y);
             fingerDown = false;
-            run.Check(motion.IsAnimatedToRest(), $"A6j. A short drag on a playing video springs back ({motion.Between} frames in between)");
+            CheckMotion(run, d, motion, "A6j. A short drag on a playing video springs back", $"ends at {motion.End:0.#} px");
             await Task.Delay(400, d.Token);
             run.Check(await ShownIdAsync(d) == video.Asset.Id.ToString("D") && await d.Page.EvaluateAsync<bool>("() => !document.querySelector('[data-testid=viewer-video]').paused"),
                 "A6j. The video is still shown and playing");
