@@ -117,6 +117,8 @@ public sealed class StorageCopyTests : IDisposable
     {
         var own24 = await StorageCopy.CreateAsync(Source, Parent, StorageCopy.PrefixOfCheck24, CancellationToken.None);
         var own26 = await StorageCopy.CreateAsync(Source, Parent, StorageCopy.PrefixOfCheck26, CancellationToken.None);
+        own24.LetGoAsIfTheRunEnded(); // leftovers of runs that crashed
+        own26.LetGoAsIfTheRunEnded();
         var wizardFolder = Path.Combine(Parent, "2.3-" + Guid.NewGuid().ToString("N"));      // another check's folder
         var strangeName = Path.Combine(Parent, "2.4-not-ours");                                // a name we never make
         var otherPlace = Path.Combine(_testFolder, "elsewhere", "2.6-" + Guid.NewGuid().ToString("N")); // right name, wrong parent

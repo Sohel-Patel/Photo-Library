@@ -64,12 +64,17 @@ public sealed class PhoneDriver(CheckRun run, Adb adb, PhoneApp app, DevCredenti
         await app.ClearSavedSettingsAsync(token);
     }
 
-    public async Task StartAppAsync()
+    /// <summary>
+    /// Starts the app like a launcher tap and connects to its page. <paramref name="limit"/> is the time for each of the two waits (the process,
+    /// then the page); the default is 20 s. Check 3.R gives more right after a camera or navigation change (task 3.Rc-1).
+    /// </summary>
+    public async Task StartAppAsync(TimeSpan? limit = null)
     {
         var clock = Stopwatch.StartNew();
         await app.StartAsync(token);
-        var pid = await PhoneAppCheck.WaitForProcessAsync(app, token) ?? throw new VisualCheckException("The app did not start.");
-        await ConnectViewAsync(pid);
+        var pid = await PhoneAppCheck.WaitForProcessAsync(app, token, limit)
+            ?? throw new VisualCheckException($"The app did not start (no process after {clock.Elapsed.TotalSeconds:0} s).");
+        await ConnectViewAsync(pid, limit);
         run.Note($"app started ({clock.Elapsed.TotalSeconds:0.0} s)");
     }
 
@@ -88,9 +93,9 @@ public sealed class PhoneDriver(CheckRun run, Adb adb, PhoneApp app, DevCredenti
         await ConnectViewAsync(pid);
     }
 
-    private async Task ConnectViewAsync(int pid)
+    private async Task ConnectViewAsync(int pid, TimeSpan? limit = null)
     {
-        _view = await PhoneAppCheck.ConnectAsync(run, adb, pid, token) ?? throw new VisualCheckException("The check cannot look into the app's page.");
+        _view = await PhoneAppCheck.ConnectAsync(run, adb, pid, token, limit) ?? throw new VisualCheckException("The check cannot look into the app's page.");
         Page.Console += (_, message) =>
         {
             if (message.Text.Contains("Mixed Content", StringComparison.OrdinalIgnoreCase))

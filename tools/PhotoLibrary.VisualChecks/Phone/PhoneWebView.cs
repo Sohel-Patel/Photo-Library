@@ -86,6 +86,12 @@ public sealed class PhoneWebView : IAsyncDisposable
                         relay = CdpRelay.Start(port, FreePort());
                     }
                 }
+                catch (TimeoutException ex)
+                {
+                    // One try took longer than its 10 s (a busy emulator right after a camera or navigation change, task 3.Rc-1): try again until
+                    // the whole time limit is used up, instead of giving up the whole check.
+                    lastProblem = ex.Message.Split('\n')[0];
+                }
 
                 await Task.Delay(500, cancellationToken);
             }

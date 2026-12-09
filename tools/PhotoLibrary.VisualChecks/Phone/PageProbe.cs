@@ -59,6 +59,13 @@ public static class PageProbeScript
             return null;
           };
 
+          // The field the keyboard types into, and the button that sends its form (rule R6, task 3.Rc-1).
+          const active = document.activeElement;
+          const focusedField = active && active.matches('input, textarea, select') ? active : null;
+          const submitOfFocused = focusedField && focusedField.form
+            ? (focusedField.form.querySelector('button[type=submit], input[type=submit]') || focusedField.form.querySelector('button:not([type=button])'))
+            : null;
+
           const candidates = [...layerEl.querySelectorAll('*')].concat(layerEl === document.body ? [] : [layerEl]);
           const textOwn = (el) => [...el.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('').replace(/\s+/g, ' ').trim();
 
@@ -106,11 +113,16 @@ public static class PageProbeScript
               const tr = range.getBoundingClientRect();
               const hasText = (el.innerText || '').trim().length > 0 && tr.width > 0 && tr.height > 0;
               if (hasText) {
-                if (tr.right > clip.r + 1 || tr.left < clip.l - 1 || tr.bottom > clip.b + 1 || tr.top < clip.t - 1) {
-                  cut = true; how = 'the text reaches ' + Math.round(tr.left) + '-' + Math.round(tr.right) + ' x ' + Math.round(tr.top) + '-' + Math.round(tr.bottom) + ' but ' + (clip.who || 'a parent') + ' only shows ' + Math.round(clip.l) + '-' + Math.round(clip.r) + ' x ' + Math.round(clip.t) + '-' + Math.round(clip.b);
-                }
                 const hideX = cs.overflowX === 'hidden' || cs.overflowX === 'clip';
                 const hideY = cs.overflowY === 'hidden' || cs.overflowY === 'clip';
+                // An element that hides its OWN overflow shows only the part inside its box (with "..." when text-overflow is ellipsis):
+                // the text range is then compared with the parents only as far as the element's box reaches. Before 3.Rc-1 a viewer title
+                // that ends in "..." on purpose was reported as cut by the viewer.
+                const tl = hideX ? Math.max(tr.left, rect.left) : tr.left, trr = hideX ? Math.min(tr.right, rect.right) : tr.right;
+                const tt = hideY ? Math.max(tr.top, rect.top) : tr.top, tb = hideY ? Math.min(tr.bottom, rect.bottom) : tr.bottom;
+                if (trr > clip.r + 1 || tl < clip.l - 1 || tb > clip.b + 1 || tt < clip.t - 1) {
+                  cut = true; how = 'the text reaches ' + Math.round(tl) + '-' + Math.round(trr) + ' x ' + Math.round(tt) + '-' + Math.round(tb) + ' but ' + (clip.who || 'a parent') + ' only shows ' + Math.round(clip.l) + '-' + Math.round(clip.r) + ' x ' + Math.round(clip.t) + '-' + Math.round(clip.b);
+                }
                 if (cs.textOverflow === 'ellipsis' && el.scrollWidth > el.clientWidth + 1) { ellipsis = true; }
                 else if (hideX && el.scrollWidth > el.clientWidth + 1) { cut = true; how = 'the text is ' + el.scrollWidth + ' wide but the box is ' + el.clientWidth; }
                 if (hideY && el.scrollHeight > el.clientHeight + 1) { cut = true; how = 'the text is ' + el.scrollHeight + ' high but the box is ' + el.clientHeight; }
@@ -140,7 +152,28 @@ public static class PageProbeScript
             const rawText = (el.innerText || el.value || el.getAttribute('aria-label') || '').trim().replace(/\s+/g, ' ');
             items.push({ id, kind, name: nameOf(el), text: rawText.slice(0, 80),
               left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, ancestors,
-              own: !(el.matches('video')), cut, how, ellipsis, coveredBy, fixed: isFixed });
+              own: !(el.matches('video')), cut, how, ellipsis, coveredBy, fixed: isFixed,
+              focused: el === focusedField, submitOfFocused: el === submitOfFocused });
+          }
+
+          // The open question dialog (rule R9, task 3.Rc-1): its box, its content against its room, and what of it is out of sight
+          // (cut by the window, or scrolled out of the dialog: such boxes are left out of the list above, so they are named here).
+          let dialogInfo = null;
+          if (dialog) {
+            const dr = dialog.getBoundingClientRect();
+            const outOfSight = [];
+            for (const part of dialog.querySelectorAll('h1, h2, h3, p, button, label, input')) {
+              if (hidden(part)) continue;
+              const r = part.getBoundingClientRect();
+              if (r.width < 1 || r.height < 1) continue;
+              const inWindow = r.top >= -1 && r.bottom <= vh + 1 && r.left >= -1 && r.right <= vw + 1;
+              const inDialog = r.top >= dr.top + dialog.clientTop - 1 && r.bottom <= dr.top + dialog.clientTop + dialog.clientHeight + 1;
+              if (!inWindow || !inDialog) {
+                const words = (part.innerText || part.value || '').trim().replace(/\s+/g, ' ').slice(0, 40);
+                outOfSight.push(describe(part) + (words ? ' "' + words + '"' : ''));
+              }
+            }
+            dialogInfo = { top: dr.top, bottom: dr.bottom, scrollHeight: dialog.scrollHeight, clientHeight: dialog.clientHeight, outOfSight };
           }
 
           // The bottom bar, and where the content of the page ends above it.
@@ -179,7 +212,8 @@ public static class PageProbeScript
             boxes: items, bottomBarTop: barTop, contentBottom,
             envTop: env[0], envBottom: env[1], envLeft: env[2], envRight: env[3],
             safeBandHeight: band ? band.getBoundingClientRect().height : 0, appTop: app ? app.getBoundingClientRect().top + window.scrollY : 0,
-            bodyBackground: getComputedStyle(document.body).backgroundColor, videoControls: videos, refTextHeight: refHeight
+            bodyBackground: getComputedStyle(document.body).backgroundColor, videoControls: videos, refTextHeight: refHeight,
+            dialog: dialogInfo, hasFocusedField: focusedField !== null
           });
         }
         """;
@@ -201,7 +235,18 @@ public static class PageProbeScript
                 item.GetProperty("left").GetDouble(), item.GetProperty("top").GetDouble(), item.GetProperty("right").GetDouble(), item.GetProperty("bottom").GetDouble(),
                 ancestors, item.GetProperty("own").GetBoolean(), item.GetProperty("cut").GetBoolean(), item.GetProperty("how").GetString() ?? "",
                 item.GetProperty("ellipsis").GetBoolean(), item.GetProperty("coveredBy").GetString() ?? "",
-                item.TryGetProperty("fixed", out var fixedBox) && fixedBox.GetBoolean()));
+                item.TryGetProperty("fixed", out var fixedBox) && fixedBox.GetBoolean(),
+                item.TryGetProperty("focused", out var focused) && focused.GetBoolean(),
+                item.TryGetProperty("submitOfFocused", out var submit) && submit.GetBoolean()));
+        }
+
+        DialogBox? dialog = null;
+        if (root.TryGetProperty("dialog", out var dialogElement) && dialogElement.ValueKind == JsonValueKind.Object)
+        {
+            dialog = new DialogBox(
+                dialogElement.GetProperty("top").GetDouble(), dialogElement.GetProperty("bottom").GetDouble(),
+                dialogElement.GetProperty("scrollHeight").GetDouble(), dialogElement.GetProperty("clientHeight").GetDouble(),
+                dialogElement.GetProperty("outOfSight").EnumerateArray().Select(part => part.GetString() ?? "").ToList());
         }
 
         return new PageProbe(
@@ -209,7 +254,9 @@ public static class PageProbeScript
             D("pixelRatio"), D("htmlFontPx"), root.GetProperty("layer").GetString() ?? "page", boxes,
             D("bottomBarTop"), D("contentBottom"), D("envTop"), D("envBottom"), D("envLeft"), D("envRight"),
             D("safeBandHeight"), D("appTop"), root.GetProperty("bodyBackground").GetString() ?? "", (int)D("videoControls"),
-            root.TryGetProperty("refTextHeight", out var refText) ? refText.GetDouble() : 0);
+            root.TryGetProperty("refTextHeight", out var refText) ? refText.GetDouble() : 0,
+            dialog,
+            root.TryGetProperty("hasFocusedField", out var hasFocused) && hasFocused.GetBoolean());
     }
 
     /// <summary>Runs the script in a page and reads the answer.</summary>

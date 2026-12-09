@@ -17,9 +17,12 @@ public enum BoxKind { Text, Button, Link, Field, Tab, Cell, Video }
 /// <param name="Ellipsis">The text is shortened with "..." (text-overflow). Meant for a few places only.</param>
 /// <param name="Fixed">The box (or a parent) stays in place when the page scrolls: a bar. Scrolled content may pass behind it.</param>
 /// <param name="CoveredBy">What is on top of the middle of this box (an overlap that a tap meets), or empty.</param>
+/// <param name="Focused">The field that has the focus (the one the keyboard types into).</param>
+/// <param name="SubmitOfFocused">The button that sends the form of the focused field (Connect, Log in).</param>
 public sealed record PageBox(
     int Id, BoxKind Kind, string Name, string Text, double Left, double Top, double Right, double Bottom,
-    IReadOnlyList<int> Ancestors, bool Own = true, bool Cut = false, string CutHow = "", bool Ellipsis = false, string CoveredBy = "", bool Fixed = false)
+    IReadOnlyList<int> Ancestors, bool Own = true, bool Cut = false, string CutHow = "", bool Ellipsis = false, string CoveredBy = "", bool Fixed = false,
+    bool Focused = false, bool SubmitOfFocused = false)
 {
     public double Width => Right - Left;
 
@@ -32,12 +35,23 @@ public sealed record PageBox(
     private static string Short(string text) => text.Length <= 36 ? text : text[..33] + "...";
 }
 
+/// <summary>
+/// The open question dialog (task 3.Rc-1, rule R9), in CSS pixels: its box, how tall its content is against what it shows
+/// (<paramref name="ScrollHeight"/> &gt; <paramref name="ClientHeight"/> = it must scroll inside), and the texts and buttons of it that are NOT
+/// fully in sight (cut by the window or scrolled out of the dialog), for example its title.
+/// </summary>
+public sealed record DialogBox(double Top, double Bottom, double ScrollHeight, double ClientHeight, IReadOnlyList<string> OutOfSight)
+{
+    public double Height => Bottom - Top;
+}
+
 /// <summary>A number the page gave back, with the page's numbers that the rules need.</summary>
 public sealed record PageProbe(
     double ViewportWidth, double ViewportHeight, double ScrollWidth, double ClientWidth, double ScrollY, double MaxScrollY,
     double PixelRatio, double HtmlFontPx, string Layer, IReadOnlyList<PageBox> Boxes,
     double BottomBarTop, double ContentBottom, double EnvTop, double EnvBottom, double EnvLeft, double EnvRight,
-    double SafeBandHeight, double AppTop, string BodyBackground, int VideoControls, double RefTextHeight = 0)
+    double SafeBandHeight, double AppTop, string BodyBackground, int VideoControls, double RefTextHeight = 0, DialogBox? Dialog = null,
+    bool HasFocusedField = false)
 {
     /// <summary>True when the page can scroll down (more content than the window).</summary>
     public bool CanScroll => MaxScrollY > 1;
@@ -216,6 +230,10 @@ public static class LayoutRules
 
         zones.AddRange(cutouts.Select(cutout => ("the camera", cutout)));
 
+        // A box may reach up to ONE dp into a bar without it being a problem: the page's size in CSS pixels is not a whole number on many
+        // phones (at pixel ratio 3.5 the page is 891.43 dp high), and the rounding alone gives 1 dp (task 3.Rc-1: false alarms on P6).
+        var allowed = Math.Max(2, ratio + 0.5);
+
         foreach (var box in page.Boxes)
         {
             // Only the part of the box that is inside the page window counts: the WebView clips the rest (a photo half scrolled out
@@ -234,8 +252,8 @@ public static class LayoutRules
             {
                 var across = Math.Min(right, zone.Right) - Math.Max(left, zone.Left);
                 var down = Math.Min(bottom, zone.Bottom) - Math.Max(top, zone.Top);
-                // A bit of a box under a bar is a real problem only when you can hardly read or tap it: more than 2 px of it.
-                if (across > 2 && down > 2)
+                // A bit of a box under a bar is a real problem only when you can hardly read or tap it: more than 1 dp of it (and more than 2 px).
+                if (across > allowed && down > allowed)
                 {
                     problems.Add(new LayoutProblem("R4", $"{box.Describe()} is under {name}",
                         F($"{down / ratio:0} dp of it lie under {name}")));
@@ -286,7 +304,7 @@ public static class LayoutRules
     // R6: keyboard
     // ---------------------------------------------------------------------------------------------------------------------
 
-    /// <summary>A field and its button must be above the keyboard (screen pixels), after the page scrolled them into view.</summary>
+    /// <summary>Boxes that lie (partly) under the keyboard, in screen pixels.</summary>
     public static IReadOnlyList<LayoutProblem> AboveKeyboard(IReadOnlyList<PageBox> boxes, ScreenRect webView, double ratio, ScreenRect keyboard, string screen)
     {
         var problems = new List<LayoutProblem>();
@@ -303,6 +321,100 @@ public static class LayoutRules
 
         return problems;
     }
+
+    /// <summary>
+    /// R6, the field you type in (task 3.Rc-1): with the keyboard open and the page as Android and the WebView left it (the check does not
+    /// scroll), the FOCUSED field must be fully on the page and above the keyboard. Before 3.Rc-1 the check scrolled to the end first, which can
+    /// scroll the focused field away and hid the problem.
+    /// </summary>
+    public static IReadOnlyList<LayoutProblem> FocusedFieldVisible(PageProbe page, ScreenRect webView, ScreenRect keyboard, string screen)
+    {
+        var field = page.Boxes.FirstOrDefault(box => box.Focused);
+        if (field is null)
+        {
+            return [new LayoutProblem("R6", $"No field has the focus on {screen}",
+                page.HasFocusedField
+                    ? "the focused field is not on the page at all (scrolled out of sight or hidden)"
+                    : "the keyboard is open but no field of the page has the focus")];
+        }
+
+        if (field.Top < -Tolerance || field.Bottom > page.ViewportHeight + Tolerance)
+        {
+            return [new LayoutProblem("R6", $"The field you type in is not on the screen on {screen}",
+                F($"{field.Describe()} lies from {field.Top:0} to {field.Bottom:0} dp, the page shows 0 to {page.ViewportHeight:0}"))];
+        }
+
+        return AboveKeyboard([field], webView, page.PixelRatio, keyboard, screen)
+            .Select(problem => problem with { Title = $"The field you type in ({field.Describe()}) is under the keyboard on {screen}" })
+            .ToList();
+    }
+
+    /// <summary>
+    /// R6, the button of the form (task 3.Rc-1): with the keyboard open, a person can scroll to the form's button (Connect, Log in). The check
+    /// scrolls the page to its END and then the button must be above the keyboard. If the page cannot scroll far enough (on Android 15 and 16
+    /// the WebView keeps its size and the keyboard lies OVER the page), the button stays hidden: that is the problem this finds.
+    /// </summary>
+    public static IReadOnlyList<LayoutProblem> SubmitReachable(PageProbe pageAtEnd, ScreenRect webView, ScreenRect keyboard, string screen)
+    {
+        var button = pageAtEnd.Boxes.FirstOrDefault(box => box.SubmitOfFocused);
+        if (button is null)
+        {
+            return [];
+        }
+
+        return AboveKeyboard([button], webView, pageAtEnd.PixelRatio, keyboard, screen)
+            .Select(problem => problem with
+            {
+                Title = $"The button {button.Describe()} stays under the keyboard on {screen}",
+                Detail = problem.Detail + " (even with the page scrolled to its end)",
+            })
+            .ToList();
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------------
+    // R9: a question dialog fits on the screen (task 3.Rc-1)
+    // ---------------------------------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// The open question dialog must fit on the screen: its whole box inside the window, its content not taller than what it shows, and every
+    /// text and button of it in sight. A dialog taller than the screen (the title out of sight in landscape with big text) was missed in 3.Rb.
+    /// </summary>
+    public static IReadOnlyList<LayoutProblem> DialogFits(PageProbe page)
+    {
+        if (page.Dialog is not { } dialog)
+        {
+            return [];
+        }
+
+        var tooTall = dialog.Top < -Tolerance || dialog.Bottom > page.ViewportHeight + Tolerance || dialog.ScrollHeight > dialog.ClientHeight + Tolerance;
+        if (!tooTall && dialog.OutOfSight.Count == 0)
+        {
+            return [];
+        }
+
+        var parts = new List<string>
+        {
+            F($"the dialog lies from {dialog.Top:0} to {dialog.Bottom:0} dp in a window of {page.ViewportHeight:0} dp, its content is {dialog.ScrollHeight:0} dp for {dialog.ClientHeight:0} dp of room"),
+        };
+        if (dialog.OutOfSight.Count > 0)
+        {
+            parts.Add("out of sight: " + string.Join(", ", dialog.OutOfSight));
+        }
+
+        return [new LayoutProblem("R9", "The question dialog does not fit on the screen", string.Join("; ", parts))];
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------------
+    // the pretend phone itself
+    // ---------------------------------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// How wide the page of a pretend phone should be, in dp: the screen's width in pixels minus the room Android's frame keeps on the sides
+    /// (camera, a navigation bar on a side; <see cref="ScreenInsets.SideRoom"/>), divided by the pixel ratio. On its side the frame leaves room for
+    /// the camera, so P7 on the Pixel 9 emulator is 753 dp wide, not 800 (task 3.Rc-1).
+    /// </summary>
+    public static double ExpectedPageWidth(int screenWidthPx, int density, (int Left, int Right) sideRoom) =>
+        (screenWidthPx - sideRoom.Left - sideRoom.Right) * 160.0 / density;
 
     // ---------------------------------------------------------------------------------------------------------------------
     // R7: big enough to tap

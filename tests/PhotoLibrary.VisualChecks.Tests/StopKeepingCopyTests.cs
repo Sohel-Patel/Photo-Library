@@ -78,6 +78,7 @@ public sealed class StopKeepingCopyTests : IDisposable
         var copy = await StorageCopy.CreateAsync(Source, Parent, StorageCopy.PrefixOfCheck27, CancellationToken.None);
 
         Assert.StartsWith("2.7-", Path.GetFileName(copy.Folder));
+        copy.LetGoAsIfTheRunEnded(); // a leftover of a run that crashed
         Assert.Equal([copy.Folder], StorageCopy.FindLeftovers(Parent));
         Assert.Equal(1, StorageCopy.DeleteLeftovers(Parent));
         Assert.False(Directory.Exists(copy.Folder));

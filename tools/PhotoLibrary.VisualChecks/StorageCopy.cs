@@ -52,12 +52,54 @@ public sealed class StorageCopy
     // The database inside a storage root (StorageLayout in Core builds the same path; this tool does not reference Core).
     private static readonly string DatabaseRelativePath = Path.Combine("data", "library.db");
 
-    private StorageCopy(string folder, string prefix, int files, long bytes)
+    /// <summary>
+    /// The "in use" mark of a temp folder (task 3.Rc-1): a file the check that made the folder keeps OPEN with no sharing until it deletes the
+    /// folder. Another check (a second run, a run of an older build, another worktree) cannot open it, so it knows the folder is in use and
+    /// leaves it alone. Windows closes the file when the process ends in any way, so the folder of a crashed run is a normal leftover again.
+    /// </summary>
+    public const string InUseFileName = "in-use.lock";
+
+    private FileStream? _inUse;
+
+    private StorageCopy(string folder, string prefix, int files, long bytes, FileStream inUse)
     {
         Folder = folder;
         Prefix = prefix;
         Files = files;
         Bytes = bytes;
+        _inUse = inUse;
+    }
+
+    // Made FIRST, before anything is copied: from the first moment, no other check may delete this folder. Nobody else may open it for
+    // reading or writing (that is how IsInUse knows); FileShare.Delete only lets this same process delete its own folder while it is open.
+    private static FileStream MarkInUse(string folder) =>
+        new(Path.Combine(folder, InUseFileName), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.Delete);
+
+    /// <summary>
+    /// True while a running process holds the folder's <see cref="InUseFileName"/> open. A folder without the file (made by an older build)
+    /// counts as not in use.
+    /// </summary>
+    public static bool IsInUse(string folder)
+    {
+        var mark = Path.Combine(folder, InUseFileName);
+        if (!File.Exists(mark))
+        {
+            return false;
+        }
+
+        try
+        {
+            using var probe = new FileStream(mark, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            return false;
+        }
+        catch (IOException)
+        {
+            return true;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return true;
+        }
     }
 
     /// <summary>The temp folder <c>&lt;prefix&gt;&lt;id&gt;</c> (copy, publish output, config file, log).</summary>
@@ -160,6 +202,7 @@ public sealed class StorageCopy
         var folder = Path.Combine(parent, prefix + Guid.NewGuid().ToString("N"));
         var target = Path.Combine(folder, "storage");
         Directory.CreateDirectory(target);
+        var inUse = MarkInUse(folder);
         try
         {
             var files = 0;
@@ -198,10 +241,11 @@ public sealed class StorageCopy
                 Directory.CreateDirectory(Path.Combine(target, Path.GetRelativePath(source, directory)));
             }
 
-            return new StorageCopy(folder, prefix, files, bytes);
+            return new StorageCopy(folder, prefix, files, bytes, inUse);
         }
         catch
         {
+            inUse.Dispose();
             DeleteFolder(folder);
             throw;
         }
@@ -220,7 +264,7 @@ public sealed class StorageCopy
 
         var folder = Path.Combine(parent, prefix + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Path.Combine(folder, "storage"));
-        return new StorageCopy(folder, prefix, 0, 0);
+        return new StorageCopy(folder, prefix, 0, 0, MarkInUse(folder));
     }
 
     // library.db-wal, library.db-shm (and a rollback journal): a copy of them would not match the copied database.
@@ -240,17 +284,35 @@ public sealed class StorageCopy
         from.BackupDatabase(to);
     }
 
-    /// <summary>Deletes the whole temp folder (copy, publish output, log). True when it is gone.</summary>
-    public bool Delete() => DeleteFolder(Folder);
+    /// <summary>
+    /// Lets go of the "in use" mark without deleting anything: what happens when the check's process ends (crash, Ctrl+C, killed). Only the
+    /// tests use it, to make a "leftover of a run that crashed".
+    /// </summary>
+    internal void LetGoAsIfTheRunEnded()
+    {
+        _inUse?.Dispose();
+        _inUse = null;
+    }
 
-    /// <summary>The <c>2.4-&lt;id&gt;</c>, <c>2.6-&lt;id&gt;</c> and <c>2.7-&lt;id&gt;</c> folders in <paramref name="parent"/>: left behind by a run that crashed.</summary>
+    /// <summary>Deletes the whole temp folder (copy, publish output, log). True when it is gone. The "in use" mark is let go first.</summary>
+    public bool Delete()
+    {
+        _inUse?.Dispose();
+        _inUse = null;
+        return DeleteFolder(Folder);
+    }
+
+    /// <summary>
+    /// The <c>&lt;prefix&gt;&lt;id&gt;</c> folders in <paramref name="parent"/> that were left behind by a run that ENDED (crashed or killed).
+    /// A folder that a running check still uses (its <see cref="InUseFileName"/> is held open) is never listed.
+    /// </summary>
     public static IReadOnlyList<string> FindLeftovers(string parent) =>
         Directory.Exists(parent)
-            ? Directory.EnumerateDirectories(parent).Where(IsOurFolder).ToList()
+            ? Directory.EnumerateDirectories(parent).Where(folder => IsOurFolder(folder) && !IsInUse(folder)).ToList()
             : [];
 
-    /// <summary>Deletes the leftovers of crashed runs. Returns how many were deleted.</summary>
-    public static int DeleteLeftovers(string parent) => FindLeftovers(parent).Count(DeleteFolder);
+    /// <summary>Deletes the leftovers of crashed runs, never a folder in use. Returns how many were deleted.</summary>
+    public static int DeleteLeftovers(string parent) => FindLeftovers(parent).Count(folder => !IsInUse(folder) && DeleteFolder(folder));
 
     // Only ever a folder this class made: named <prefix><32 hex characters>, inside a folder named PhotoLibrary.VisualChecks.
     private static bool IsOurFolder(string folder)

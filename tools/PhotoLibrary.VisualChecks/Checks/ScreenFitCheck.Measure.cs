@@ -37,7 +37,23 @@ public sealed partial class ScreenFitCheck
     {
         try
         {
-            if (await action())
+            bool reached;
+            try
+            {
+                reached = await action();
+            }
+            catch (WebViewNotOnScreenException)
+            {
+                // Another app's "isn't responding" box may hide the app: when it was there it is closed now, and the step is tried once more.
+                if (!await PressWaitOnNotRespondingAsync())
+                {
+                    throw;
+                }
+
+                reached = await action();
+            }
+
+            if (reached)
             {
                 return true;
             }
@@ -50,6 +66,36 @@ public sealed partial class ScreenFitCheck
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// When ANOTHER app's "isn't responding" box is in front (the emulator's home screen after a navigation switch), presses its "Wait" button
+    /// (never "Close app") and waits until our app is in front again. True when it did that. See <see cref="SystemDialogs"/>.
+    /// </summary>
+    private async Task<bool> PressWaitOnNotRespondingAsync()
+    {
+        var pressed = false;
+        for (var i = 0; i < 3; i++)
+        {
+            var package = SystemDialogs.NotRespondingPackage(await _adb.RunAsync(["shell", "dumpsys", "window"], _token));
+            if (package is null || package == PhoneApp.PackageId)
+            {
+                return pressed;
+            }
+
+            var wait = SystemDialogs.WaitButton(await _adb.RunAsync(["exec-out", "uiautomator", "dump", "/dev/tty"], _token));
+            if (wait is not { } point)
+            {
+                return pressed;
+            }
+
+            _run.Note($"{_profileName}: \"{package} isn't responding\" was in front of the app: pressed Wait");
+            await _adb.RunAsync(["shell", "input", "tap", point.X.ToString(System.Globalization.CultureInfo.InvariantCulture), point.Y.ToString(System.Globalization.CultureInfo.InvariantCulture)], _token);
+            await Task.Delay(2000, _token);
+            pressed = true;
+        }
+
+        return pressed;
     }
 
     /// <summary>
@@ -74,15 +120,13 @@ public sealed partial class ScreenFitCheck
     private async Task MeasureAsync(string screen, bool keyboard = false)
     {
         await Task.Delay(700, _token);
+        await PressWaitOnNotRespondingAsync(); // another app's "isn't responding" box must not be measured as our screen
         var shotName = NextShotName(screen);
         var relative = Path.Combine(_deviceName, _profileName, shotName);
 
-        if (keyboard)
-        {
-            // The page may need to scroll to show the button: do what a person would do.
-            await PageProbeScript.ScrollToEndAsync(_d.Page, 250);
-        }
-
+        // With the keyboard open the page is measured AS ANDROID LEFT IT (task 3.Rc-1): the focused field must be in sight without any help.
+        // The button of the form is judged later, after a scroll to the end (what a person would do). Before 3.Rc-1 the check scrolled first,
+        // which could move the focused field out of sight and hide the problem.
         PageProbe? probe = null;
         try
         {
@@ -115,6 +159,7 @@ public sealed partial class ScreenFitCheck
         problems.AddRange(LayoutRules.CutOff(probe, EllipsisAllowed));
         problems.AddRange(LayoutRules.Overlaps(probe));
         problems.AddRange(LayoutRules.LastItemAboveBar(probe));
+        problems.AddRange(LayoutRules.DialogFits(probe));
         var (tooSmall, warnings) = LayoutRules.TooSmall(probe);
         problems.AddRange(tooSmall);
         _report.Add(_deviceName, _profileName, screen, warnings, relative, warning: true);
@@ -158,6 +203,17 @@ public sealed partial class ScreenFitCheck
             problems.AddRange(judged);
         }
 
+        // The bands BESIDE the page (on its side the frame keeps room for the camera): the page colour too (task 3.Rc-1). Only the colour:
+        // there are no icons in them.
+        if (webView is not null && !keyboard)
+        {
+            foreach (var (name, band) in EdgeColors.SideBands(webView, grid.Width, navigation))
+            {
+                problems.AddRange(EdgeColors.Judge(EdgeColors.Read(grid, band), expected, expectedName, name, minIconPixels: 0)
+                    .Select(problem => problem with { Title = problem.Title.Replace($"The strip behind {name}", $"The colour of {name}", StringComparison.Ordinal) }));
+            }
+        }
+
         // ---- R6: the keyboard ----
         if (keyboard)
         {
@@ -171,8 +227,17 @@ public sealed partial class ScreenFitCheck
             }
             else
             {
-                var targets = probe.Boxes.Where(box => box.Kind == BoxKind.Field || (box.Kind == BoxKind.Button && IsSubmitText(box.Text))).ToList();
-                problems.AddRange(LayoutRules.AboveKeyboard(targets, webView, probe.PixelRatio, keyboardFrame, screen));
+                _run.Note(F($"{_profileName} / {screen}: keyboard at {keyboardFrame.Top}-{keyboardFrame.Bottom} px, the page at {webView.Top}-{webView.Bottom} px"));
+                // 1. The field you type in, as the page is now.
+                problems.AddRange(LayoutRules.FocusedFieldVisible(probe, webView, keyboardFrame, screen));
+
+                // 2. Its button, after a scroll to the end (a second picture shows that state).
+                await PageProbeScript.ScrollToEndAsync(_d.Page, 250);
+                var atEnd = await PageProbeScript.MeasureAsync(_d.Page);
+                var endProblems = LayoutRules.SubmitReachable(atEnd, webView, keyboardFrame, screen);
+                var endShot = Path.Combine(_deviceName, _profileName, NextShotName(screen + "-end"));
+                await File.WriteAllBytesAsync(Path.Combine(_run.OutputFolder, endShot), await _adb.ScreenshotAsync(_token), _token);
+                _report.Add(_deviceName, _profileName, screen + "-end", endProblems, endShot);
             }
         }
 
@@ -183,24 +248,49 @@ public sealed partial class ScreenFitCheck
         }
     }
 
-    private static bool IsSubmitText(string text) =>
-        text.StartsWith("Connect", StringComparison.Ordinal) || text.StartsWith("Log in", StringComparison.Ordinal) || text.StartsWith("Logging", StringComparison.Ordinal);
-
     private static int MinIconPixels(ScreenRect strip) =>
         Math.Max(20, (strip.Right - strip.Left) * (strip.Bottom - strip.Top) / 1500);
 
-    /// <summary>The pretend phone is what it says: the page's width in CSS pixels is the dp of the profile (within 2).</summary>
-    private async Task CheckPretendPhoneAsync(PretendPhone profile)
+    /// <summary>
+    /// The pretend phone is what it says, before anything is measured (task 3.Rc-1): the page stands the right way (on its side = wider than
+    /// high), and its width in CSS pixels is the screen's width minus the room Android's frame keeps on the sides for the camera or a
+    /// navigation bar (within 2.5 dp). False = the screen is not the pretend phone: nothing more is measured on it (it is a finding).
+    /// </summary>
+    private async Task<bool> CheckPretendPhoneAsync(PretendPhone profile)
     {
         var probe = await PageProbeScript.MeasureAsync(_d.Page);
         var width = probe.ViewportWidth;
         var height = probe.ViewportHeight;
-        _run.Note($"{profile.Name}: the page is {width:0} x {height:0} CSS px at pixel ratio {probe.PixelRatio:0.00}, text size {probe.HtmlFontPx:0.#} px");
-        _report.Note($"{_deviceName} {profile.Name}: page {width:0} x {height:0} CSS px, pixel ratio {probe.PixelRatio:0.00}, html font {probe.HtmlFontPx:0.#} px");
-        if (profile.Dp is { } dp)
+        _run.Note($"{_profileName}: the page is {width:0} x {height:0} CSS px at pixel ratio {probe.PixelRatio:0.00}, text size {probe.HtmlFontPx:0.#} px");
+        _report.Note($"{_deviceName} {_profileName}: page {width:0} x {height:0} CSS px, pixel ratio {probe.PixelRatio:0.00}, html font {probe.HtmlFontPx:0.#} px");
+
+        var sideways = width > height;
+        var wayUpOk = sideways == profile.Landscape;
+        _run.Check(wayUpOk, $"{_profileName} stands the right way: the page is {(sideways ? "wider than high (on its side)" : "higher than wide (upright)")}, {(profile.Landscape ? "on its side" : "upright")} expected");
+        if (!wayUpOk)
         {
-            var ok = Math.Abs(width - dp.Width) <= 2.5;
-            _run.Check(ok, $"{profile.Name} is the pretend phone it should be: the page is {width:0} dp wide ({dp.Width} expected)");
+            CouldNotReach("the right way up", $"the page is {width:0} x {height:0} dp: the screen did not stay {(profile.Landscape ? "on its side" : "upright")}; this pretend phone is not measured");
+            return false;
         }
+
+        if (profile is { Width: { } pixelsAcross, Height: { } pixelsDown, Density: { } density })
+        {
+            var screenWidth = profile.Landscape ? pixelsDown : pixelsAcross;
+            var dump = await _adb.RunAsync(["shell", "dumpsys", "window"], _token);
+            var room = ScreenInsets.SideRoom(dump, screenWidth);
+            var expected = LayoutRules.ExpectedPageWidth(screenWidth, density, room);
+            var ok = Math.Abs(width - expected) <= 2.5;
+            var why = room.Left + room.Right > 0
+                ? F($" = {screenWidth} px minus {room.Left} px on the left and {room.Right} px on the right that the frame keeps for the camera or the navigation bar, at {density / 160.0:0.##} px per dp")
+                : "";
+            _run.Check(ok, F($"{_profileName} is the pretend phone it should be: the page is {width:0.#} dp wide ({expected:0.#} expected{why})"));
+            if (!ok)
+            {
+                CouldNotReach("the pretend phone's size", F($"the page is {width:0.#} dp wide, {expected:0.#} expected: this pretend phone is not measured"));
+                return false;
+            }
+        }
+
+        return true;
     }
 }

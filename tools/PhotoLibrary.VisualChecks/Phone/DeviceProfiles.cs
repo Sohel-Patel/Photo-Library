@@ -90,6 +90,21 @@ public static class DeviceProfiles
         string.IsNullOrWhiteSpace(names)
         || names.Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Contains("variants", StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// The camera / navigation variants to run: all of them with no list or with the word "variants" in it; otherwise only the ones named
+    /// (for example "camera-double,nav-gestures": task 3.Rc-1 runs only the four that did not run in 3.Rb).
+    /// </summary>
+    public static IReadOnlyList<(string Name, string Overlay, bool Navigation)> VariantsWanted(string? names)
+    {
+        if (WantsVariants(names))
+        {
+            return EmulatorVariants;
+        }
+
+        var wanted = names!.Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return EmulatorVariants.Where(variant => wanted.Contains(variant.Name, StringComparer.OrdinalIgnoreCase)).ToList();
+    }
+
     /// <summary>The way up for <c>cmd window user-rotation lock N</c>: 0 = upright, 1 = turned 90 degrees (on its side).</summary>
     public static int RotationOf(PretendPhone phone) => phone.Landscape ? 1 : 0;
 

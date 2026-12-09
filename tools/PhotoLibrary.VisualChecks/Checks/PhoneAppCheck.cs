@@ -118,9 +118,9 @@ public sealed class PhoneAppCheck : IVisualCheck
         }
     }
 
-    internal static async Task<int?> WaitForProcessAsync(PhoneApp app, CancellationToken cancellationToken)
+    internal static async Task<int?> WaitForProcessAsync(PhoneApp app, CancellationToken cancellationToken, TimeSpan? limit = null)
     {
-        var stopAt = DateTime.UtcNow + PageTimeout;
+        var stopAt = DateTime.UtcNow + (limit ?? PageTimeout);
         while (DateTime.UtcNow < stopAt)
         {
             if (await app.ProcessIdAsync(cancellationToken) is { } pid)
@@ -134,11 +134,11 @@ public sealed class PhoneAppCheck : IVisualCheck
         return null;
     }
 
-    internal static async Task<PhoneWebView?> ConnectAsync(CheckRun run, Adb adb, int pid, CancellationToken cancellationToken)
+    internal static async Task<PhoneWebView?> ConnectAsync(CheckRun run, Adb adb, int pid, CancellationToken cancellationToken, TimeSpan? limit = null)
     {
         try
         {
-            var webView = await PhoneWebView.ConnectAsync(adb, run.BrowserType, pid, PageTimeout, page => run.Watch(page), cancellationToken);
+            var webView = await PhoneWebView.ConnectAsync(adb, run.BrowserType, pid, limit ?? PageTimeout, page => run.Watch(page), cancellationToken);
             run.Check(true, "The check can look into the app's page (WebView debug socket, process " + pid + ")");
             return webView;
         }

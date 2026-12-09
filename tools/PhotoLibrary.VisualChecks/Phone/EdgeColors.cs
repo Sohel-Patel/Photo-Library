@@ -138,6 +138,31 @@ public static class EdgeColors
         return problems;
     }
 
+    /// <summary>
+    /// The bands BESIDE the page (task 3.Rc-1): on its side, Android's frame keeps room for the camera (and a 3-button bar) on the left or
+    /// the right, and that band shows whatever is behind the app. It must have the page colour (black in the viewer), like the strips behind
+    /// the bars. Only from the top to the bottom of the page; a side where the navigation bar stands is left out (it is judged as the
+    /// navigation bar, with its icons). Bands narrower than 4 px are not judged.
+    /// </summary>
+    public static IReadOnlyList<(string Name, ScreenRect Band)> SideBands(ScreenRect webView, int screenWidth, ScreenRect? navigationBar)
+    {
+        var bands = new List<(string, ScreenRect)>();
+        bool NavigationOn(int left, int right) =>
+            navigationBar is { } bar && bar.Bottom - bar.Top > bar.Right - bar.Left && bar.Left < right && bar.Right > left;
+
+        if (webView.Left >= 4 && !NavigationOn(0, webView.Left))
+        {
+            bands.Add(("the band on the left of the page", new ScreenRect(0, webView.Top, webView.Left, webView.Bottom)));
+        }
+
+        if (screenWidth - webView.Right >= 4 && !NavigationOn(webView.Right, screenWidth))
+        {
+            bands.Add(("the band on the right of the page", new ScreenRect(webView.Right, webView.Top, screenWidth, webView.Bottom)));
+        }
+
+        return bands;
+    }
+
     /// <summary>Blue-violet like #2b0b98 (the colour the app once used for the safe-area band).</summary>
     public static bool IsPurple(StripReading reading) => reading.B > reading.R + 50 && reading.B > reading.G + 50;
 }

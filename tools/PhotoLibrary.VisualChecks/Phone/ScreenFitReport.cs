@@ -53,7 +53,7 @@ public sealed class ScreenFitReport(string title)
         text.AppendLine();
         text.AppendLine(intro);
         text.AppendLine();
-        text.AppendLine(CultureInfo.InvariantCulture, $"**{ProblemCount} problems** (rules R1 to R7) on **{_measured.Count} screens**, {WarningCount} warnings, {_skipped.Count} things skipped.");
+        text.AppendLine(CultureInfo.InvariantCulture, $"**{ProblemCount} problems** (rules R1 to R9) on **{_measured.Count} screens**, {WarningCount} warnings, {_skipped.Count} things skipped.");
         text.AppendLine();
 
         foreach (var note in _notes)
@@ -162,6 +162,7 @@ public sealed class ScreenFitReport(string title)
         ("R6", "Keyboard does not hide the field"),
         ("R7", "Buttons at least 44 x 44 dp"),
         ("R8", "Text follows the person's text size setting"),
+        ("R9", "A question dialog fits on the screen"),
         ("R0", "The check could not reach the screen (a tap did nothing, a page did not load)"),
     ];
 }

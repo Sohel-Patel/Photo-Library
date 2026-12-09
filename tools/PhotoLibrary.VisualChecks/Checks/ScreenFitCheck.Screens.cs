@@ -32,13 +32,18 @@ public sealed partial class ScreenFitCheck
             run.Note($"warning: before {label} the device was not fully back to its working state: {string.Join("; ", leftover)}");
         }
 
+        StartProfile(label);
         try
         {
-            await _tool.ApplyAsync(profile, _token);
+            // The camera / navigation switch FIRST and then the size and the way up (task 3.Rc-1): a switch makes Android lay out the screen
+            // again (a navigation switch restarts the system bars), and in 3.Rb a turn made before it was lost.
             if (overlay is not null)
             {
                 await _tool.EnableOverlayAsync(overlay, _token);
+                await Task.Delay(4000, _token);
             }
+
+            await _tool.ApplyAsync(profile, _token);
         }
         catch (DeviceChangeRefusedException ex)
         {
@@ -48,18 +53,35 @@ public sealed partial class ScreenFitCheck
             return false;
         }
 
-        await Task.Delay(overlay is null ? 2500 : 4000, _token);
-        StartProfile(label);
+        await Task.Delay(2500, _token);
 
-        await LoggedOutScreensAsync(profile, full);
-        await LoggedInScreensAsync(profile, full, extras);
-        await _d.CloseViewAsync();
+        try
+        {
+            // The first start after ANY change of the screen (size, density, text size, camera, navigation) gets the long wait: in 3.Rc-1 the
+            // emulator also needed more than 20 s after a plain size change (P7).
+            if (!await LoggedOutScreensAsync(profile, full, afterSwitch: overlay is not null || profile.ChangesSettings))
+            {
+                return false;
+            }
+
+            await LoggedInScreensAsync(profile, full, extras);
+        }
+        catch (Exception ex) when (ex is VisualCheckException or PlaywrightException or TimeoutException)
+        {
+            // One pretend phone that goes wrong (the app does not start, the page does not answer) is a finding; the next one still runs.
+            CouldNotReach("this pretend phone", ex.Message.Split('\n')[0]);
+            return false;
+        }
+        finally
+        {
+            await _d.CloseViewAsync();
+        }
+
         return true;
     }
 
-    private async Task RunVariantAsync(string variantName, string overlay, bool navigation)
+    private async Task RunVariantAsync(string variantName, string overlay)
     {
-        _ = navigation;
         foreach (var profile in new[] { DeviceProfiles.P3, DeviceProfiles.P7 })
         {
             _token.ThrowIfCancellationRequested();
@@ -67,24 +89,74 @@ public sealed partial class ScreenFitCheck
         }
     }
 
+    /// <summary>
+    /// Starts the app for the first screen of a pretend phone. Right after a change of the screen (size, density, camera, navigation) the
+    /// emulator is busy for a while (in 3.Rb the 10 s connect limit ended the whole run), so then it may take up to 2 minutes, and a progress line is printed every 15 s
+    /// so a person can see it is waiting, not stuck (task 3.Rc-1).
+    /// </summary>
+    private async Task StartForProfileAsync(bool afterSwitch)
+    {
+        if (!afterSwitch)
+        {
+            await _d.StartAppAsync();
+            return;
+        }
+
+        var limit = TimeSpan.FromMinutes(2);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        using var stopProgress = new CancellationTokenSource();
+        var progress = Task.Run(async () =>
+        {
+            try
+            {
+                while (true)
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(15), stopProgress.Token);
+                    Console.WriteLine($"PROGRESS {_profileName}: waiting for the app to start after the screen change, {clock.Elapsed.TotalSeconds:0} s of at most {limit.TotalSeconds * 2:0} s");
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // the app is there (or the wait is over)
+            }
+        });
+
+        try
+        {
+            await _d.StartAppAsync(limit);
+        }
+        finally
+        {
+            await stopProgress.CancelAsync();
+            await progress;
+        }
+
+        _run.Note($"{_profileName}: the app started {clock.Elapsed.TotalSeconds:0} s after the screen change");
+    }
+
     // =====================================================================================================================
     // logged out: Connect and Login
     // =====================================================================================================================
 
-    private async Task LoggedOutScreensAsync(PretendPhone profile, bool full)
+    /// <summary>Connect and Login. False when this pretend phone must not be measured further (the page is not the size or the way up it should be).</summary>
+    private async Task<bool> LoggedOutScreensAsync(PretendPhone profile, bool full, bool afterSwitch)
     {
         await _d.StopAndClearAsync();
-        await _d.StartAppAsync();
-        if (!await ReachAsync("connect-first-start", () => _d.WaitAsync("connect-title")))
+        await StartForProfileAsync(afterSwitch);
+        if (!await ReachAsync("connect-first-start", () => _d.WaitAsync("connect-title", afterSwitch ? 60 : 20)))
         {
-            return;
+            return true;
         }
 
-        await CheckPretendPhoneAsync(profile);
+        if (!await StandsTheRightWayAsync(profile, "turn") || !await CheckPretendPhoneAsync(profile))
+        {
+            return false;
+        }
+
         await MeasureAsync("connect-first-start");
         if (!full)
         {
-            return;
+            return true;
         }
 
         // Connect with an error message.
@@ -114,7 +186,7 @@ public sealed partial class ScreenFitCheck
         });
         if (!onLogin)
         {
-            return;
+            return true;
         }
 
         await PageProbeScript.ScrollToTopAsync(_d.Page);
@@ -134,6 +206,7 @@ public sealed partial class ScreenFitCheck
         });
         await MeasureAsync("login-keyboard", keyboard: true);
         await CloseKeyboardAsync();
+        return true;
     }
 
     private async Task<bool> WaitKeyboardAsync()
@@ -168,7 +241,8 @@ public sealed partial class ScreenFitCheck
     private async Task StartLoggedInAsync()
     {
         await PutLoginBackAsync();
-        await _d.StartAppAsync();
+        // 60 s, not 20: a busy emulator after a camera switch needed more for this second start too (3.Rc-1, P3 + camera-tall).
+        await _d.StartAppAsync(TimeSpan.FromSeconds(60));
     }
 
     private Task<bool> WaitPicturesAsync() =>
@@ -178,10 +252,15 @@ public sealed partial class ScreenFitCheck
 
     private async Task LoggedInScreensAsync(PretendPhone profile, bool full, bool extras)
     {
-        _ = profile;
         await StartLoggedInAsync();
         if (!await ReachAsync("photos-top", async () => await _d.WaitAsync("tab-photos", 30)
             && await _d.WaitConditionAsync("document.querySelectorAll('[data-testid=cell]').length > 0", TimeSpan.FromSeconds(40))))
+        {
+            return;
+        }
+
+        // The app was started again (with the saved login): the screen must still stand the right way before anything is measured.
+        if (!await StandsTheRightWayAsync(profile, "turn-after-login"))
         {
             return;
         }
@@ -428,23 +507,13 @@ public sealed partial class ScreenFitCheck
             return;
         }
 
-        var turned = await ReachAsync("viewer-turned-sideways", async () =>
-        {
-            await _tool.RotateAsync(1, _token);
-            await Task.Delay(3000, _token);
-            return await _d.ExistsAsync("viewer");
-        });
+        var turned = await ReachAsync("viewer-turned-sideways", () => TurnAndWaitAsync(1));
         if (turned)
         {
             await MeasureAsync("viewer-turned-sideways");
         }
 
-        var back = await ReachAsync("viewer-turned-back", async () =>
-        {
-            await _tool.RotateAsync(0, _token);
-            await Task.Delay(3000, _token);
-            return await _d.ExistsAsync("viewer");
-        });
+        var back = await ReachAsync("viewer-turned-back", () => TurnAndWaitAsync(0));
         if (back)
         {
             await MeasureAsync("viewer-turned-back");
@@ -455,6 +524,52 @@ public sealed partial class ScreenFitCheck
             await CloseViewerAsync();
             return await _d.WaitAsync("timeline", 8);
         });
+    }
+
+    /// <summary>
+    /// Turns the screen while the app runs and waits until the screen REALLY turned and the page has the new shape (on its side = wider than
+    /// high). Throws with the reason when it did not, so the step is a finding and nothing is measured on the wrong screen.
+    /// </summary>
+    private async Task<bool> TurnAndWaitAsync(int rotation)
+    {
+        if (await TurnWithAppInFrontAsync(rotation) is { } problem)
+        {
+            throw new VisualCheckException(problem);
+        }
+
+        await Task.Delay(1500, _token);
+        return await _d.ExistsAsync("viewer");
+    }
+
+    /// <summary>
+    /// With the APP in front: locks the way up, waits for the display's real rotation (up to 3 tries) and for the page to take that shape.
+    /// Null = done; otherwise the reason in words. The lock is ignored while the home screen is in front, so this runs after the app started.
+    /// </summary>
+    private async Task<string?> TurnWithAppInFrontAsync(int rotation)
+    {
+        var turned = await _tool.RotateAsync(rotation, _token);
+        _run.Note($"{_profileName}: the screen {turned.Describe()} ({(rotation % 2 == 1 ? "on its side" : "upright")} wanted)");
+        if (!turned.Done)
+        {
+            return $"the screen {turned.Describe()}";
+        }
+
+        var shape = rotation % 2 == 1 ? "window.innerWidth > window.innerHeight" : "window.innerWidth < window.innerHeight";
+        return await _d.WaitConditionAsync(shape, TimeSpan.FromSeconds(10))
+            ? null
+            : $"the screen turned, but the page did not take the new shape within 10 s ({shape} is false)";
+    }
+
+    /// <summary>Right after the app started for a pretend phone: the screen must stand its way. False = a finding, nothing is measured.</summary>
+    private async Task<bool> StandsTheRightWayAsync(PretendPhone profile, string screen)
+    {
+        if (await TurnWithAppInFrontAsync(DeviceProfiles.RotationOf(profile)) is not { } problem)
+        {
+            return true;
+        }
+
+        CouldNotReach(screen, problem + "; this pretend phone is not measured further");
+        return false;
     }
 
     /// <summary>The server is stopped: the calm box and the "Server is off · last seen" chip on Photos, Trash and Settings. Then it comes back.</summary>

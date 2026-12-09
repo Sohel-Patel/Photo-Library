@@ -161,7 +161,7 @@ public sealed class PhoneConnectTests : IDisposable
         var copy = StorageCopy.CreateEmpty(parent, StorageCopy.PrefixOfCheck32);
 
         Assert.Empty(Directory.EnumerateFileSystemEntries(copy.StorageRoot));
-        Assert.Equal([copy.Folder], StorageCopy.FindLeftovers(parent));
+        Assert.Empty(StorageCopy.FindLeftovers(parent)); // in use by this "check": never a leftover (task 3.Rc-1)
         Assert.True(copy.Delete());
     }
 

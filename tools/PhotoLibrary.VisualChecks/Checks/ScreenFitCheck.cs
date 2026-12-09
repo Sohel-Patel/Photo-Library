@@ -128,7 +128,7 @@ public sealed partial class ScreenFitCheck : IVisualCheck
     private string Intro() =>
         $"Device: **{_deviceName}** (Android {_androidVersion}, WebView {_webViewVersion}, serial `{_adb.Serial}`). "
         + "Rules: R1 not off the screen, R2 not cut off, R3 nothing overlaps, R4 safe area and no double gap, R5 edge colours and visible icons, "
-        + "R6 keyboard, R7 buttons 44 x 44 dp. The app was NOT changed. Screenshots are in the folder of each pretend phone next to this file.";
+        + "R6 keyboard (the focused field and its button), R7 buttons 44 x 44 dp, R9 a question dialog fits on the screen. The app was NOT changed. Screenshots are in the folder of each pretend phone next to this file.";
 
     // =====================================================================================================================
     // the device
@@ -328,9 +328,12 @@ public sealed partial class ScreenFitCheck : IVisualCheck
         await FirstLoginAsync();
 
         var all = _isEmulator ? DeviceProfiles.EmulatorList : DeviceProfiles.PhoneList;
-        var profiles = DeviceProfiles.Only(all, Environment.GetEnvironmentVariable("PL_CHECK_3R_PROFILES"));
-        var withVariants = _isEmulator && Environment.GetEnvironmentVariable("PL_CHECK_3R_NO_VARIANTS") != "1" && DeviceProfiles.WantsVariants(Environment.GetEnvironmentVariable("PL_CHECK_3R_PROFILES"));
-        _stepCount = profiles.Count + (withVariants ? DeviceProfiles.EmulatorVariants.Count * 2 : 0);
+        var names = Environment.GetEnvironmentVariable("PL_CHECK_3R_PROFILES");
+        var profiles = DeviceProfiles.Only(all, names);
+        var variants = _isEmulator && Environment.GetEnvironmentVariable("PL_CHECK_3R_NO_VARIANTS") != "1"
+            ? DeviceProfiles.VariantsWanted(names)
+            : [];
+        _stepCount = profiles.Count + (variants.Count * 2);
         _stepNumber = 0;
         _runClock = System.Diagnostics.Stopwatch.StartNew();
         var serverOffDone = false;
@@ -346,12 +349,9 @@ public sealed partial class ScreenFitCheck : IVisualCheck
             }
         }
 
-        if (withVariants)
+        foreach (var (variantName, overlay, _) in variants)
         {
-            foreach (var (variantName, overlay, navigation) in DeviceProfiles.EmulatorVariants)
-            {
-                await RunVariantAsync(variantName, overlay, navigation);
-            }
+            await RunVariantAsync(variantName, overlay);
         }
 
         foreach (var line in _d.ConsoleProblems.Distinct().Take(20))

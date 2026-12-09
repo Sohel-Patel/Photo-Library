@@ -1,5 +1,12 @@
 namespace PhotoLibrary.VisualChecks.Phone;
 
+/// <summary>The end of a turn: did the screen really turn, after how many tries, and what way it stood at the end (null = not readable).</summary>
+public sealed record RotationResult(bool Done, int Tries, int? Seen)
+{
+    public string Describe() =>
+        Done ? (Tries == 1 ? "turned" : $"turned on try {Tries}") : $"did NOT turn after {Tries} tries (the screen stands at {(Seen is { } seen ? seen * 90 + " degrees" : "an unknown way")})";
+}
+
 /// <summary>The device did not allow a change (ColorOS: "Must hold permission android.permission.WRITE_SECURE_SETTINGS").</summary>
 public sealed class DeviceChangeRefusedException(string message) : VisualCheckException(message);
 
@@ -67,7 +74,12 @@ public sealed class DeviceStateTool(Adb adb, string stateFolder)
         text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault(line => line.Contains("Exception", StringComparison.Ordinal)
             || line.Contains("permission", StringComparison.OrdinalIgnoreCase)) ?? text.Trim();
 
-    /// <summary>Makes the pretend phone: size, density, text size, then the way up. Throws <see cref="DeviceChangeRefusedException"/> when the phone does not allow it.</summary>
+    /// <summary>
+    /// Makes the pretend phone: size, density, text size, then LOCKS the way up. It does not wait for the turn: while the home screen is in
+    /// front (it asks for a fixed way up, <c>SCREEN_ORIENTATION_NOSENSOR</c>), Android ignores the lock. The caller starts the app and then
+    /// calls <see cref="RotateAsync"/>, which waits for the real turn. Throws <see cref="DeviceChangeRefusedException"/> when the phone does
+    /// not allow a change.
+    /// </summary>
     public async Task ApplyAsync(PretendPhone phone, CancellationToken cancellationToken)
     {
         foreach (var command in DeviceProfiles.SettingCommands(phone))
@@ -75,12 +87,39 @@ public sealed class DeviceStateTool(Adb adb, string stateFolder)
             await ShellAsync(command, cancellationToken);
         }
 
-        await RotateAsync(DeviceProfiles.RotationOf(phone), cancellationToken);
+        await ShellAsync(["cmd", "window", "user-rotation", "lock", DeviceProfiles.RotationOf(phone).ToString(System.Globalization.CultureInfo.InvariantCulture)], cancellationToken);
     }
 
-    /// <summary>Turns the screen (0 = upright, 1 = on its side) with the window manager, as the person turning the phone would.</summary>
-    public Task RotateAsync(int rotation, CancellationToken cancellationToken) =>
-        ShellAsync(["cmd", "window", "user-rotation", "lock", rotation.ToString(System.Globalization.CultureInfo.InvariantCulture)], cancellationToken);
+    /// <summary>How the screen REALLY stands now (0 = upright, 1 = on its side), or null when it cannot be read.</summary>
+    public async Task<int?> CurrentRotationAsync(CancellationToken cancellationToken) =>
+        ScreenInsets.CurrentRotation(await adb.RunAsync(["shell", "dumpsys", "window", "displays"], cancellationToken));
+
+    /// <summary>
+    /// Turns the screen (0 = upright, 1 = on its side) with the window manager, as the person turning the phone would, and waits until the
+    /// screen really stands that way (task 3.Rc-1). The setting changes at once but the screen turns later, and in 3.Rb a turn was sometimes
+    /// lost (P9L turned only on the second try, the P3 camera variants stayed on their side). So: lock, wait up to 8 s for the display's
+    /// <c>mRotation</c>, and lock again, at most <paramref name="tries"/> times. Call it with the APP in front (see <see cref="ApplyAsync"/>).
+    /// </summary>
+    public async Task<RotationResult> RotateAsync(int rotation, CancellationToken cancellationToken, int tries = 3)
+    {
+        int? seen = null;
+        for (var attempt = 1; attempt <= tries; attempt++)
+        {
+            await ShellAsync(["cmd", "window", "user-rotation", "lock", rotation.ToString(System.Globalization.CultureInfo.InvariantCulture)], cancellationToken);
+            var stopAt = DateTime.UtcNow + TimeSpan.FromSeconds(8);
+            while (DateTime.UtcNow < stopAt)
+            {
+                await Task.Delay(400, cancellationToken);
+                seen = await CurrentRotationAsync(cancellationToken);
+                if (seen == rotation)
+                {
+                    return new RotationResult(true, attempt, seen);
+                }
+            }
+        }
+
+        return new RotationResult(false, tries, seen);
+    }
 
     /// <summary>Switches one camera or navigation overlay on and the others of its kind off.</summary>
     public Task EnableOverlayAsync(string overlay, CancellationToken cancellationToken) =>
@@ -110,6 +149,16 @@ public sealed class DeviceStateTool(Adb adb, string stateFolder)
             }
 
             await Task.Delay(1500, cancellationToken);
+        }
+
+        // The settings are back, but the screen turns a moment later: wait for it (at most 10 s), so the next step does not start on its side.
+        if (int.TryParse(wanted.UserRotation, out var wantedRotation))
+        {
+            var stopAt = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+            while (DateTime.UtcNow < stopAt && await CurrentRotationAsync(cancellationToken) is { } now && now != wantedRotation)
+            {
+                await Task.Delay(500, cancellationToken);
+            }
         }
 
         var after = await CaptureAsync(cancellationToken);

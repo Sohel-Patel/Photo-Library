@@ -25,6 +25,14 @@ if (!VisualCheckOptions.TryParse(args, checks.Select(check => check.Name).ToList
 
 var selected = checks.Single(check => check.Name == options!.CheckName);
 
+// One check at a time (task 3.Rc-1): two checks share the phone, the ports and the temp folders. The lock is let go when this process ends.
+using var checkLock = CheckLock.TryTake(CheckLock.DefaultFile, selected.Name, out var lockHolder);
+if (checkLock is null)
+{
+    Console.Error.WriteLine(CheckLock.RefusalMessage(selected.Name, lockHolder));
+    return 2;
+}
+
 // Only a check that logs in needs the dev login (a check against an empty server has no account to log in to).
 DevCredentials? credentials = null;
 if (selected.NeedsLogin && !DevCredentials.TryRead(DevCredentials.ReadFromEnvironment, out credentials, out error))
