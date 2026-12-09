@@ -25,6 +25,7 @@ public class AppSettingsTests
         // so the title was hidden. MAUI itself must keep the page inside the status bar, the camera hole and the navigation bar.
         var page = MobileProjectFiles.Read("MainPage.xaml");
 
+        // The keyboard is handled by KeyboardRoom (task 3.Rd), not by this frame.
         Assert.Contains("SafeAreaEdges=\"Container\"", page);
     }
 

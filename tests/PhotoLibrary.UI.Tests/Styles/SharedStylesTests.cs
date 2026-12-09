@@ -68,10 +68,60 @@ public sealed partial class SharedStylesTests
         // GridLayout works out the height of a month from these numbers. If the style sheet says something else,
         // months get the wrong height and the page jumps while photos load.
         var gap = Property(Shared, ".month-cells", "gap");
-        var headerHeight = Property(Shared, ".month-header", "height");
 
         Assert.Equal(GridLayout.Gap, Pixels(gap));
-        Assert.Equal(40, Pixels(headerHeight)); // the header is measured in the browser; 40 px is the number in the CSS comment
+    }
+
+    [Fact]
+    public void MonthHeader_GrowsWithBigText_AndIsNotPartOfTheGridMaths()
+    {
+        // Task 3.Rd: a fixed 40 px header cut the month title at 200 % text. The header is in the normal flow above the block that
+        // GridLayout measures, so it may grow: a minimum height, no fixed height, no clipping, and the title may wrap.
+        var body = RuleBody(Shared, ".month-header");
+
+        Assert.Equal(40, Pixels(Property(Shared, ".month-header", "min-height")));
+        Assert.DoesNotMatch(@"(^|[\s;{])height\s*:", body);
+        Assert.DoesNotContain("overflow", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("nowrap", body, StringComparison.Ordinal);
+        Assert.Contains("flex-wrap: wrap", body, StringComparison.Ordinal);
+        Assert.Contains("padding: 4px 0", body, StringComparison.Ordinal); // so the title never touches the photos
+    }
+
+    [Theory]
+    [InlineData("Web")]
+    [InlineData("Mobile")]
+    public void BothApps_FollowTheTextSizeOfThePerson(string app)
+    {
+        // Task 3.Rd: no fixed 16 px on html; 100 % is the person's own size (the browser's, or Android's font size).
+        var css = app == "Web" ? WebCss : MobileCss;
+
+        Assert.Equal("100%", Property(css, "html", "font-size"));
+        Assert.DoesNotMatch(@"html\s*,\s*body\s*\{[^}]*font-size", css);
+    }
+
+    [Fact]
+    public void QuestionDialog_NeverGetsTallerThanTheWindow_AndOnlyItsMessageScrolls()
+    {
+        Assert.Contains("max-height: calc(100dvh - 32px)", RuleBody(Shared, ".confirm-dialog"), StringComparison.Ordinal);
+        Assert.Equal("auto", Property(Shared, ".confirm-message", "overflow-y"));
+        Assert.Equal("none", Property(Shared, ".confirm-title", "flex"));
+        Assert.Equal("none", Property(Shared, ".confirm-buttons", "flex"));
+        Assert.Contains("display: flex", RuleBody(Shared, ".confirm-dialog[open]"), StringComparison.Ordinal);
+        // Not on the closed dialog: a closed <dialog> must stay hidden.
+        Assert.DoesNotContain("display", RuleBody(Shared, ".confirm-dialog"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void WebHeading_HasRoomForBigText()
+    {
+        // 3.R-web at a 24 px and 32 px browser text size: with line-height 1.25 the letters were taller than the heading's box.
+        Assert.Equal("1.35", Regex.Match(Property(WebCss, "h1", "line-height"), @"^[0-9.]+").Value);
+    }
+
+    [Fact]
+    public void WizardCheckboxRow_IsAtLeast44PixelsTall()
+    {
+        Assert.Equal(44, Pixels(Property(WebCss, ".checkbox-label", "min-height")));
     }
 
     // ----- Reading the style sheet as text -----
@@ -99,11 +149,16 @@ public sealed partial class SharedStylesTests
         Regex.IsMatch(css, @"(^|\n)\s*" + Regex.Escape(selector) + @"\s*[{,]");
 
     // The value of one property in the first plain rule of a selector, for example "gap" in ".month-cells".
-    private static string Property(string css, string selector, string name)
+    private static string RuleBody(string css, string selector)
     {
         var rule = Regex.Match(css, @"(^|\n)" + Regex.Escape(selector) + @"\s*\{(?<body>[^}]*)\}");
         Assert.True(rule.Success, $"{selector} was not found");
-        var property = Regex.Match(rule.Groups["body"].Value, @"(^|[\s;{])" + Regex.Escape(name) + @"\s*:\s*(?<value>[^;]+);");
+        return rule.Groups["body"].Value;
+    }
+
+    private static string Property(string css, string selector, string name)
+    {
+        var property = Regex.Match(RuleBody(css, selector), @"(^|[\s;{])" + Regex.Escape(name) + @"\s*:\s*(?<value>[^;]+);");
         Assert.True(property.Success, $"{selector} has no {name}");
         return property.Groups["value"].Value.Trim();
     }

@@ -11,14 +11,18 @@ html, body {
     background: var(--bg);
     color: var(--text);
     font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-    font-size: 16px;
     line-height: 1.5;
+}
+
+/* The page follows the text size of the browser: 100 % is the person's own size (normally 16 px). No fixed pixel size on html. */
+html {
+    font-size: 100%;
 }
 
 h1 {
     margin: 0 0 1rem;
     font-size: 1.5rem;
-    line-height: 1.25;
+    line-height: 1.35; /* a little room: at a big browser text size 1.25 was shorter than the letters (3.R-web said "cut off") */
 }
 
 p {
@@ -192,6 +196,7 @@ code {
     display: flex;
     align-items: center;
     gap: 10px;
+    min-height: 44px; /* the whole row is the tap target: a tap on the text ticks the box */
     margin: 16px 0 0;
 }
 

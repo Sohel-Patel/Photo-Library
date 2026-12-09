@@ -12,6 +12,15 @@ public sealed class DeviceChoiceTests
     private static readonly string Pictures = Path.Combine(Path.GetTempPath(), "Pictures");
 
     [Fact]
+    public void InstallForEmulator_AsksForTheX64Build_AndForAPhoneTheArm64Build()
+    {
+        // With a phone and an emulator connected, the build alone packs the phone's libraries (arm64) and the emulator's app aborts at start.
+        Assert.Contains("-p:RuntimeIdentifier=android-x64", PhoneApp.InstallArguments("emulator-5554"));
+        Assert.Contains("-p:RuntimeIdentifier=android-arm64", PhoneApp.InstallArguments("DM9PU8JRDEEIBQOF"));
+        Assert.Contains("-p:AdbTarget=-s emulator-5554", PhoneApp.InstallArguments("emulator-5554"));
+    }
+
+    [Fact]
     public void PhoneAndEmulator_WithoutDevice_IsStillRefused()
     {
         var found = Adb.TryPickPhone(PhoneAndEmulator, out _, out var error);

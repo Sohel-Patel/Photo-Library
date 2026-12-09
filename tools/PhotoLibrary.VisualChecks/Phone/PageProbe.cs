@@ -126,7 +126,8 @@ public static class PageProbeScript
                 if (cs.textOverflow === 'ellipsis' && el.scrollWidth > el.clientWidth + 1) { ellipsis = true; }
                 else if (hideX && el.scrollWidth > el.clientWidth + 1) { cut = true; how = 'the text is ' + el.scrollWidth + ' wide but the box is ' + el.clientWidth; }
                 if (hideY && el.scrollHeight > el.clientHeight + 1) { cut = true; how = 'the text is ' + el.scrollHeight + ' high but the box is ' + el.clientHeight; }
-                if (!cut && !ellipsis && tr.height > rect.height + 2) { cut = true; how = 'the text is ' + Math.round(tr.height) + ' high but its box is ' + Math.round(rect.height); }
+                const scrollsY = cs.overflowY === 'auto' || cs.overflowY === 'scroll'; // a box that scrolls on purpose (the question's message) is not cut
+                if (!cut && !ellipsis && !scrollsY && tr.height > rect.height + 2) { cut = true; how = 'the text is ' + Math.round(tr.height) + ' high but its box is ' + Math.round(rect.height); }
               }
             }
 

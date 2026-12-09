@@ -21,6 +21,9 @@ public class MainActivity : MauiAppCompatActivity
     {
         base.OnCreate(savedInstanceState);
 
+        // The web view ends above an open keyboard (see KeyboardRoom).
+        KeyboardRoom.Attach(this);
+
         // Our part of the Back button (see AppBackCallback). MAUI keeps its own part: the page's history and leaving the app.
         var controller = IPlatformApplication.Current?.Services.GetService<BackController>();
         if (controller is not null)

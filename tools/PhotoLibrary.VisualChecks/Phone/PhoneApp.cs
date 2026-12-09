@@ -37,6 +37,19 @@ public sealed class PhoneApp(Adb adb)
     /// Builds and installs the app with "dotnet build -t:Install". A Debug build uses fast deployment, so the .apk alone
     /// is not a working app: never install it with "adb install". It installs on <paramref name="device"/> (the one chosen with --device, or the only one connected). Gives the last lines of the build output when it fails.
     /// </summary>
+    /// <summary>
+    /// The arguments of <c>dotnet build -t:Install</c> for one device. AdbTarget makes the Install target use this device even when a phone and an
+    /// emulator are both connected. The RuntimeIdentifier is named too (task 3.Rd): without it the build packs the libraries for the ABI of the FIRST
+    /// connected device (the phone: arm64), the emulator (x86_64) then got its fast-deployment files in a folder the app never reads, and the app
+    /// aborted at start ("No assemblies found in .__override__/arm64-v8a").
+    /// </summary>
+    public static IReadOnlyList<string> InstallArguments(string serial) =>
+    [
+        "build", Path.Combine("src", "PhotoLibrary.Mobile"), "-t:Install", "-nologo",
+        $"-p:AdbTarget=-s {serial}",
+        Emulator.IsEmulator(serial) ? "-p:RuntimeIdentifier=android-x64" : "-p:RuntimeIdentifier=android-arm64",
+    ];
+
     public static async Task<(bool Ok, string Tail)> InstallAsync(string repoRoot, Adb device, CancellationToken cancellationToken)
     {
         var info = new ProcessStartInfo("dotnet")
@@ -48,7 +61,7 @@ public sealed class PhoneApp(Adb adb)
             CreateNoWindow = true,
         };
         // AdbTarget makes the Install target use this device even when a phone and an emulator are both connected.
-        foreach (var argument in new[] { "build", Path.Combine("src", "PhotoLibrary.Mobile"), "-t:Install", "-nologo", $"-p:AdbTarget=-s {device.Serial}" })
+        foreach (var argument in InstallArguments(device.Serial))
         {
             info.ArgumentList.Add(argument);
         }

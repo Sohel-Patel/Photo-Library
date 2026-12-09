@@ -462,4 +462,12 @@ public sealed class ScreenFitGateTests : IDisposable
         Assert.Contains("const tl = hideX ? Math.max(tr.left, rect.left) : tr.left", PageProbeScript.Script, StringComparison.Ordinal);
         Assert.Contains("const tt = hideY ? Math.max(tr.top, rect.top) : tr.top", PageProbeScript.Script, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void TheProbeScript_DoesNotCallABoxThatScrollsOnPurpose_CutOff()
+    {
+        // Task 3.Rd: the question's message scrolls inside the dialog when the window is low; its text is taller than its box by design.
+        Assert.Contains("const scrollsY = cs.overflowY === 'auto' || cs.overflowY === 'scroll'", PageProbeScript.Script, StringComparison.Ordinal);
+        Assert.Contains("!scrollsY && tr.height > rect.height + 2", PageProbeScript.Script, StringComparison.Ordinal);
+    }
 }

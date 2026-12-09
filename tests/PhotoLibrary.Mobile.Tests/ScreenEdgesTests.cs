@@ -86,6 +86,24 @@ public class ScreenEdgesTests
     }
 
     [Fact]
+    public void MainActivity_GivesTheKeyboardItsRoom_AtStart()
+    {
+        // Task 3.Rd (R6): on Android 15+ the window does not shrink for the keyboard, so the app does it.
+        Assert.Contains("KeyboardRoom.Attach(this)", MobileProjectFiles.Read("Platforms", "Android", "MainActivity.cs"));
+    }
+
+    [Fact]
+    public void KeyboardRoom_PadsTheContentByTheKeyboard_WithoutCountingTheNavigationBarTwice()
+    {
+        var code = MobileProjectFiles.Read("Platforms", "Android", "KeyboardRoom.cs");
+
+        Assert.Contains("WindowInsetsCompat.Type.Ime()", code);
+        Assert.Contains("Math.Max(0, keyboardBottom - barsBottom)", code); // MAUI's frame already keeps the page out of the bars
+        Assert.Contains("Android.Resource.Id.Content", code);
+        Assert.Contains("return insets;", code); // passed on unchanged: MAUI's own frame still gets them
+    }
+
+    [Fact]
     public void MainActivity_ColoursTheEdgesAtStartAndWhenTheViewerChanges()
     {
         var activity = MobileProjectFiles.Read("Platforms", "Android", "MainActivity.cs");
