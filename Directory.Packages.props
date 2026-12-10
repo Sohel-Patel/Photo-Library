@@ -26,6 +26,8 @@
     <PackageVersion Include="Microsoft.AspNetCore.Components.Web" Version="10.0.15" />
     <PackageVersion Include="Microsoft.AspNetCore.Components.WebAssembly" Version="10.0.15" />
     <PackageVersion Include="Microsoft.AspNetCore.Components.WebAssembly.DevServer" Version="10.0.15" />
+    <!-- Draws the QR code of the "Connect a phone" page in the browser (MIT licence). Only in PhotoLibrary.Web (and its test). -->
+    <PackageVersion Include="QRCoder" Version="1.7.0" />
 
     <!-- Mobile (Android app). The two MAUI packages follow the installed "maui-android" workload ($(MauiVersion) is set by the MAUI SDK), so they always match it. -->
     <PackageVersion Include="Microsoft.Maui.Controls" Version="$(MauiVersion)" />
@@ -43,6 +45,8 @@
     <PackageVersion Include="Microsoft.Extensions.TimeProvider.Testing" Version="10.11.1" />
     <!-- A JavaScript engine for .NET: runs the gesture rules of viewer-zoom.js in a test, without a browser. Only in PhotoLibrary.UI.Tests (owner's decision, 2026-12-08). -->
     <PackageVersion Include="Jint" Version="4.18.2" />
+    <!-- Reads a QR code picture back, to prove the code the page draws holds the right text. Only in tests and the check tool. -->
+    <PackageVersion Include="ZXing.Net" Version="0.16.10" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageVersion Include="xunit" Version="2.9.3" />
     <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.4" />

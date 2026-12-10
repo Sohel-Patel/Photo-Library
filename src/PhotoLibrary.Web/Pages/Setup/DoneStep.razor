@@ -45,6 +45,13 @@ else
     <p data-testid="phone-message">The server could not tell its phone address now. You can find it in the server's log.</p>
 }
 
+@if (Wizard.LoginProblem is null)
+{
+    <p data-testid="connect-phone-text">
+        Using the Android app? <a class="tap-link" href="connect-phone" data-testid="connect-phone-link">Connect a phone</a> with a QR code.
+    </p>
+}
+
 <div class="wizard-nav">
     @if (Wizard.LoginProblem is null)
     {

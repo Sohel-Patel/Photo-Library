@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Components.WebAssembly.Hosting;
 using PhotoLibrary.UI.Auth;
+using PhotoLibrary.UI.Pairing;
 using PhotoLibrary.UI.Setup;
 using PhotoLibrary.UI.Timeline;
 using PhotoLibrary.UI.Trash;
@@ -47,6 +48,10 @@ builder.Services.AddScoped(services => new TimelineClient(CreatePageHttpClient(s
 
 // The trash's API calls (move to trash from the viewer, and the Trash page).
 builder.Services.AddScoped(services => new TrashClient(CreatePageHttpClient(services)));
+
+// "Connect a phone": the API calls, and the page's state (one per tab; the page leaves no code behind when it is closed).
+builder.Services.AddScoped(services => new PairingClient(CreatePageHttpClient(services)));
+builder.Services.AddScoped(services => new PairingPageState(services.GetRequiredService<PairingClient>(), services.GetRequiredService<TimeProvider>()));
 
 builder.Services.AddAuthorizationCore();
 builder.Services.AddScoped<PhotoLibraryAuthStateProvider>();

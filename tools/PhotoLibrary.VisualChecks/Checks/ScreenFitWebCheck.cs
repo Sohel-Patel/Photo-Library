@@ -432,6 +432,39 @@ public sealed class ScreenFitWebCheck : IVisualCheck
 
             await _library.FillTrashAsync();
         }
+
+        // ---- Connect a phone (task 3.5b) ----
+        if (await TryAsync("connect-phone", async () =>
+        {
+            await page.Locator("[data-testid=nav-connect-phone]").ClickAsync();
+            await page.Locator("[data-testid=show-qr]").WaitForAsync(Opts);
+        }))
+        {
+            await MeasureAsync(page, "connect-phone");
+            if (await TryAsync("connect-phone-qr", async () =>
+            {
+                await page.Locator("[data-testid=show-qr]").ClickAsync();
+                await page.Locator("[data-testid=pairing-qr]").WaitForAsync(Opts);
+                await page.WaitForFunctionAsync("() => { const i = document.querySelector('[data-testid=pairing-qr]'); return i && i.complete && i.naturalWidth > 0; }");
+            }))
+            {
+                await MeasureAsync(page, "connect-phone-qr");
+                await PageProbeScript.ScrollToEndAsync(page);
+                await MeasureAsync(page, "connect-phone-qr-end");
+            }
+
+            // Leave the page (the code is cancelled), then the page a phone's camera app opens ("/pair": no login needed).
+            await page.Locator("[data-testid=nav-photos]").ClickAsync();
+        }
+
+        if (await TryAsync("pair-page", async () =>
+        {
+            await page.GotoAsync(_library.Server.Address.AbsoluteUri + "pair#v=1&id=00000000000000000000000000000001&code=AAAAAAAAAAAAAAAAAAAAAA");
+            await page.Locator("[data-testid=pair-instructions]").WaitForAsync(Opts);
+        }))
+        {
+            await MeasureAsync(page, "pair-page");
+        }
     }
 
     private async Task CancelAsync(IPage page, string screen) =>

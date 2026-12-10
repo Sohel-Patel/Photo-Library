@@ -465,3 +465,66 @@ input[type=checkbox] {
     .loading-progress-text:after {
         content: var(--blazor-load-percentage-text, "Loading");
     }
+
+/* ---- Connect a phone ---- */
+
+.pair-steps {
+    margin: 0 0 12px;
+    padding-left: 1.5rem;
+}
+
+.pair-steps li {
+    margin-bottom: 4px;
+}
+
+.pair-hint {
+    margin-bottom: 20px;
+}
+
+.pair-box {
+    display: grid;
+    justify-items: start;
+    gap: 12px;
+    max-width: 420px;
+}
+
+/* The QR code: big enough to scan from a screen, never wider than the page. White around it comes from the picture itself. */
+.pair-qr {
+    display: block;
+    width: min(100%, 320px);
+    height: auto;
+    aspect-ratio: 1;
+    image-rendering: pixelated;
+    background: #fff;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+}
+
+.pair-countdown, .pair-result {
+    margin: 0;
+}
+
+.pair-result {
+    font-size: 1.125rem;
+    overflow-wrap: anywhere;
+}
+
+.pair-addresses .hint {
+    margin-bottom: 6px;
+}
+
+.pair-addresses .phone-address {
+    margin: 0 0 4px;
+    font-size: 1rem;
+}
+
+.pair-box .error-box {
+    width: 100%;
+}
+
+/* A link inside a sentence that must be easy to tap (44 px high on touch screens). */
+.tap-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+}

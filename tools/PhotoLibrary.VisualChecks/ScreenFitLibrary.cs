@@ -18,7 +18,7 @@ public sealed class ScreenFitLibrary : IAsyncDisposable
     /// A login that lasts the whole run (one day). The emulator run is long: with the normal short access token the app refreshes its
     /// login and the saved copy of the login (put back before every pretend phone) goes stale, and the check's own API calls get 401.
     /// </summary>
-    private static readonly string[] LongLogin = ["--Auth:AccessTokenMinutes", "1440"];
+    private static readonly string[] LongLogin = ["--Auth:AccessTokenMinutes", "1440", "--PairingAddresses:0", "http://127.0.0.1:5999"]; // the last two: the "Connect a phone" page needs an address that is not localhost
 
     public const int TallMonthCount = 48;
     public const int TrashedCount = 3;

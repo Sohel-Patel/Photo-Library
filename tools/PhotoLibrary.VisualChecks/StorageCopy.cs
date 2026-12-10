@@ -43,11 +43,14 @@ public sealed class StorageCopy
     /// <summary>Folder prefix of check 3.R (every screen size) and 3.R-web: its own small library and its second small server.</summary>
     public const string PrefixOfCheck3R = "3.R-";
 
+    /// <summary>Check 3.5 (pairing with a QR code): its own small server.</summary>
+    public const string PrefixOfCheck35 = "3.5-";
+
     /// <summary>
     /// Every folder this class makes starts with one of these, so a leftover one is easy to find and safe to delete.
     /// The folders of other checks (2.3-...) are never touched.
     /// </summary>
-    public static readonly IReadOnlyList<string> KnownPrefixes = [PrefixOfCheck24, PrefixOfCheck26, PrefixOfCheck27, PrefixOfCheck32, PrefixOfCheck33, PrefixOfCheck34, PrefixOfCheck3R];
+    public static readonly IReadOnlyList<string> KnownPrefixes = [PrefixOfCheck24, PrefixOfCheck26, PrefixOfCheck27, PrefixOfCheck32, PrefixOfCheck33, PrefixOfCheck34, PrefixOfCheck35, PrefixOfCheck3R];
 
     // The database inside a storage root (StorageLayout in Core builds the same path; this tool does not reference Core).
     private static readonly string DatabaseRelativePath = Path.Combine("data", "library.db");

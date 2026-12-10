@@ -1,0 +1,154 @@
+@page "/connect-phone"
+@attribute [Authorize]
+@implements IAsyncDisposable
+@using PhotoLibrary.UI.Pairing
+@using PhotoLibrary.Web.Pairing
+@inject PairingPageState State
+
+<PageTitle>Connect a phone - PhotoLibrary</PageTitle>
+
+<h1>Connect a phone</h1>
+
+<ol class="pair-steps" data-testid="pairing-steps">
+    <li>Install the PhotoLibrary app on your Android phone.</li>
+    <li>Open it and tap <strong>Scan QR code</strong>.</li>
+    <li>Point the phone at the code on this page.</li>
+</ol>
+<p class="hint pair-hint">The code works once and only for a few minutes. It logs your phone in as you, so do not share a picture of it.</p>
+
+@switch (State.Stage)
+{
+    case PairingStage.NotStarted:
+        <button type="button" class="pair-button" data-testid="show-qr" @onclick="ShowAsync">Show QR code</button>
+        break;
+
+    case PairingStage.Making:
+        <p class="status-text" data-testid="pairing-making" role="status">Making a code...</p>
+        break;
+
+    case PairingStage.Waiting:
+        <div class="pair-box" data-testid="pairing-waiting">
+            @if (_qr is not null)
+            {
+                <img class="pair-qr" src="@_qr" alt="QR code for connecting your phone" data-testid="pairing-qr" />
+            }
+            <p class="pair-countdown" data-testid="pairing-countdown">This code works for <strong>@State.TimeLeftText</strong> more.</p>
+            @if (State.Message is not null)
+            {
+                <p class="hint" role="status" data-testid="pairing-notice">@State.Message</p>
+            }
+            <div class="pair-addresses" data-testid="pairing-addresses">
+                <p class="hint">If the scanner does not work, you can type one of these addresses in the app instead:</p>
+                @foreach (var address in State.Addresses)
+                {
+                    <p class="phone-address" data-testid="pairing-address">@address</p>
+                }
+            </div>
+            <button type="button" class="button-secondary" data-testid="pairing-new-code" @onclick="ShowAsync">Make a new code</button>
+        </div>
+        break;
+
+    case PairingStage.Connected:
+        <div class="pair-box" data-testid="pairing-connected" role="status">
+            @if (State.PhoneLoggedOut)
+            {
+                <p class="pair-result" data-testid="pairing-logged-out"><strong>@State.DeviceName</strong> was logged out.</p>
+            }
+            else
+            {
+                <p class="pair-result"><strong>@State.DeviceName</strong> is now connected.</p>
+                <p class="hint">Was that not your phone? Log it out now.</p>
+                <button type="button" class="button-secondary" data-testid="pairing-not-me" disabled="@State.IsLoggingOut" @onclick="NotMeAsync">That was not me</button>
+            }
+            @if (State.Message is not null)
+            {
+                <div class="error-box" role="alert" data-testid="pairing-message">@State.Message</div>
+            }
+            <button type="button" class="button-secondary" data-testid="pairing-new-code" @onclick="ShowAsync">Connect another phone</button>
+        </div>
+        break;
+
+    case PairingStage.Expired:
+        <div class="pair-box" data-testid="pairing-expired" role="status">
+            <p class="pair-result">This code has expired.</p>
+            <button type="button" class="pair-button" data-testid="pairing-new-code" @onclick="ShowAsync">Make a new code</button>
+        </div>
+        break;
+
+    case PairingStage.Replaced:
+        <div class="pair-box" data-testid="pairing-replaced" role="status">
+            <p class="pair-result">This code is no longer valid. You may have made a newer one.</p>
+            <button type="button" class="pair-button" data-testid="pairing-new-code" @onclick="ShowAsync">Make a new code</button>
+        </div>
+        break;
+
+    case PairingStage.Problem:
+        <div class="pair-box" data-testid="pairing-problem">
+            <div class="error-box" role="alert" data-testid="pairing-message">@State.Message</div>
+            <button type="button" class="pair-button" data-testid="show-qr" @onclick="ShowAsync">Try again</button>
+        </div>
+        break;
+}
+
+@code {
+    private string? _qr;
+    private string? _qrFor;
+    private CancellationTokenSource? _ticker;
+
+    protected override void OnInitialized() => State.Changed += OnChanged;
+
+    private void OnChanged()
+    {
+        // The picture is made again only when the code changed (not every second).
+        if (!string.Equals(_qrFor, State.Link, StringComparison.Ordinal))
+        {
+            _qrFor = State.Link;
+            _qr = State.Link is null ? null : QrImage.ToDataUri(State.Link);
+        }
+
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private async Task ShowAsync()
+    {
+        await State.ShowCodeAsync(CancellationToken.None);
+        StartTicker();
+    }
+
+    private Task NotMeAsync() => State.NotMeAsync(CancellationToken.None);
+
+    /// <summary>Once a second: the minutes left, and (every two seconds) the question to the server.</summary>
+    private void StartTicker()
+    {
+        if (_ticker is not null)
+        {
+            return;
+        }
+
+        var source = _ticker = new CancellationTokenSource();
+        _ = RunTickerAsync(source.Token);
+    }
+
+    private async Task RunTickerAsync(CancellationToken token)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(token))
+            {
+                await State.TickAsync(token);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The page was closed.
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        State.Changed -= OnChanged;
+        _ticker?.Cancel();
+        await State.LeaveAsync();
+    }
+}

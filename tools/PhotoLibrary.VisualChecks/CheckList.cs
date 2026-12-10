@@ -25,5 +25,6 @@ public static class CheckList
         new ScreenFitCheck(),
         new ScreenFitRestoreCheck(),
         new ScreenFitWebCheck(),
+        new PairingCheck(),
     ];
 }
