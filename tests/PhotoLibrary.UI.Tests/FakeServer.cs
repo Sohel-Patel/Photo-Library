@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using Microsoft.Extensions.Time.Testing;
 using PhotoLibrary.Contracts.Admin;
 using PhotoLibrary.Contracts.Auth;
+using PhotoLibrary.Contracts.Devices;
 using PhotoLibrary.Contracts.Server;
 using PhotoLibrary.Contracts.Setup;
 
@@ -22,6 +23,10 @@ internal sealed class FakeServer(FakeTimeProvider deviceClock) : HttpMessageHand
     public const string WrongPasswordMessage = "Wrong user name or password, or the account is locked for a while.";
 
     private readonly Dictionary<string, DateTimeOffset> _accessTokens = [];
+    private readonly Dictionary<string, string> _refreshOfAccess = [];
+
+    /// <summary>The access token of every logout request, in order (which device was logged out).</summary>
+    public List<string> LoggedOutAccessTokens { get; } = [];
     private string? _validRefreshToken;
     private int _issued;
 
@@ -50,6 +55,30 @@ internal sealed class FakeServer(FakeTimeProvider deviceClock) : HttpMessageHand
 
     /// <summary>Every request that reached the server, in order, for example "POST /api/v1/auth/login" or "GET /api/v1/test +token".</summary>
     public List<string> Log { get; } = [];
+
+    /// <summary>The address of every request that reached the server, in order (to see WHERE a request went).</summary>
+    public List<Uri> Uris { get; } = [];
+
+    /// <summary>Addresses (<c>host:port</c>) that nobody answers at: a request to them fails as if that computer was off.</summary>
+    public HashSet<string> UnreachableHosts { get; } = [];
+
+    /// <summary>Addresses (<c>host:port</c>) where <c>server/info</c> gives another server id (another computer behind that address).</summary>
+    public Dictionary<string, Guid> ServerIdByHost { get; } = [];
+
+    // ----- Pairing with a QR code (POST devices/pair) -----
+
+    /// <summary>The code that logs a phone in. Single use, like the real server's.</summary>
+    public string? ValidPairingCode { get; set; }
+
+    public HashSet<string> UsedPairingCodes { get; } = [];
+
+    public HashSet<string> ExpiredPairingCodes { get; } = [];
+
+    /// <summary>True: <c>devices/pair</c> answers 429, like the real server's rate limit.</summary>
+    public bool TooManyPairTries { get; set; }
+
+    /// <summary>The device name of every pairing that logged a phone in.</summary>
+    public List<string> PairedDeviceNames { get; } = [];
 
     /// <summary>How many times someone asked "who are you?" (<c>server/info</c>).</summary>
     public int InfoCalls => Log.Count(entry => entry == "GET /api/v1/server/info");
@@ -171,6 +200,12 @@ internal sealed class FakeServer(FakeTimeProvider deviceClock) : HttpMessageHand
             throw new HttpRequestException("The fake server is down.");
         }
 
+        if (UnreachableHosts.Contains(request.RequestUri!.Authority))
+        {
+            throw new HttpRequestException("Nobody answers at " + request.RequestUri.Authority);
+        }
+
+        Uris.Add(request.RequestUri);
         if (request.Headers.Authorization is not null)
         {
             RequestsWithToken++;
@@ -202,7 +237,44 @@ internal sealed class FakeServer(FakeTimeProvider deviceClock) : HttpMessageHand
 
                 return Json(new ServerInfoResponse(
                     "PhotoLibrary", "1.0.0", SetupDone, StorageReady: StorageFolder is not null, ServerName,
-                    ServerId: StorageFolder is null ? null : ServerId)); // like the real server: no id in setup mode
+                    ServerId: StorageFolder is null
+                        ? null // like the real server: no id in setup mode
+                        : ServerIdByHost.TryGetValue(request.RequestUri.Authority, out var hostId) ? hostId : ServerId));
+
+            case "/api/v1/devices/pair":
+                var pair = await request.Content!.ReadFromJsonAsync<PairRequest>(cancellationToken);
+                if (TooManyPairTries)
+                {
+                    var tooMany = new HttpResponseMessage(HttpStatusCode.TooManyRequests)
+                    {
+                        Content = new StringContent(
+                            """{"title":"Too many tries. Wait a minute and try again.","status":429}""",
+                            new MediaTypeHeaderValue("application/problem+json")),
+                    };
+                    tooMany.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(60));
+                    return tooMany;
+                }
+
+                if (UsedPairingCodes.Contains(pair!.Code))
+                {
+                    return Problem("This code was already used.");
+                }
+
+                if (ExpiredPairingCodes.Contains(pair.Code))
+                {
+                    return Problem("This code has expired.");
+                }
+
+                if (pair.Code != ValidPairingCode)
+                {
+                    return Problem("This code is not valid.");
+                }
+
+                UsedPairingCodes.Add(pair.Code);
+                PairedDeviceNames.Add(pair.DeviceName);
+                var paired = Json(new PairResponse(NewTokenPair(), UserName));
+                paired.Headers.Date = ServerNow;
+                return paired;
 
             case "/api/v1/server/status":
                 return IsAuthorized(request) ? Json(Status) : Problem("Not logged in.");
@@ -278,7 +350,14 @@ internal sealed class FakeServer(FakeTimeProvider deviceClock) : HttpMessageHand
                     return Problem("Not logged in.");
                 }
 
-                _validRefreshToken = null;
+                // Like the real server: only the device of THIS access token is logged out (a newer login of another device lives on).
+                var bearer = request.Headers.Authorization!.Parameter!;
+                LoggedOutAccessTokens.Add(bearer);
+                if (_refreshOfAccess.TryGetValue(bearer, out var refreshOfThatDevice) && refreshOfThatDevice == _validRefreshToken)
+                {
+                    _validRefreshToken = null;
+                }
+
                 return new HttpResponseMessage(HttpStatusCode.NoContent);
 
             case "/api/v1/auth/me":
@@ -346,14 +425,20 @@ internal sealed class FakeServer(FakeTimeProvider deviceClock) : HttpMessageHand
 
     private HttpResponseMessage IssueTokens()
     {
+        var response = Json(NewTokenPair());
+        response.Headers.Date = ServerNow;
+        return response;
+    }
+
+    private TokenResponse NewTokenPair()
+    {
         _issued++;
         var access = $"access-{_issued}";
         _validRefreshToken = $"refresh-{_issued}";
         _accessTokens[access] = ServerNow + AccessTokenLifetime;
+        _refreshOfAccess[access] = _validRefreshToken;
 
-        var response = Json(new TokenResponse(access, ServerNow + AccessTokenLifetime, _validRefreshToken, ServerNow.AddDays(90)));
-        response.Headers.Date = ServerNow;
-        return response;
+        return new TokenResponse(access, ServerNow + AccessTokenLifetime, _validRefreshToken, ServerNow.AddDays(90));
     }
 
     private static HttpResponseMessage Json<T>(T value) =>

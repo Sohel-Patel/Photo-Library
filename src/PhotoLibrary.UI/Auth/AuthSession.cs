@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using PhotoLibrary.Contracts.Auth;
+using PhotoLibrary.Contracts.Devices;
 
 namespace PhotoLibrary.UI.Auth;
 
@@ -12,6 +13,32 @@ public sealed record LoginResult(bool Succeeded, string? ErrorMessage)
     public static readonly LoginResult Success = new(true, null);
 
     public static LoginResult Failed(string message) => new(false, message);
+}
+
+/// <summary>Why a pairing with a QR code did not work.</summary>
+public enum PairProblem
+{
+    None,
+
+    /// <summary>The server refused the code: used, expired or not valid (the message is the server's own words).</summary>
+    CodeRefused,
+
+    /// <summary>The server said "too many tries" (429). This is NOT a bad code: the code was not looked at and may still work in a minute.</summary>
+    TooManyTries,
+
+    CannotReach,
+
+    /// <summary>Another server answered at the address. The code was not sent.</summary>
+    DifferentServer,
+
+    /// <summary>Anything else (for example a server error).</summary>
+    Other,
+}
+
+/// <summary>The result of a pairing: logged in as <see cref="UserName"/>, or a message to show to the person. Never holds the code.</summary>
+public sealed record PairResult(PairProblem Problem, string? Message, string? UserName)
+{
+    public bool Succeeded => Problem == PairProblem.None;
 }
 
 /// <summary>
@@ -103,6 +130,103 @@ public sealed class AuthSession(
 
         LoginStateChanged?.Invoke();
         return LoginResult.Success;
+    }
+
+    /// <summary>
+    /// Logs in with a pairing code from a QR code (no password). The request goes through the app's guarded chain, which asks
+    /// the server who it is BEFORE anything is sent: another server gets nothing, not even the code. On success the tokens
+    /// are saved exactly like after <see cref="LoginAsync"/>; on failure nothing is saved. The code is only ever in the body of
+    /// this one request: it is never put in a message, an exception or a log.
+    /// </summary>
+    public Task<PairResult> PairAsync(string code, string deviceName, CancellationToken cancellationToken) =>
+        PairAsync(code, deviceName, endOldLogin: false, cancellationToken);
+
+    /// <param name="endOldLogin">
+    /// This phone is logged in already and the person agreed to log in with the code instead. The old login stays untouched
+    /// until the pairing worked: a refused code, a busy server or a network problem keeps the old tokens exactly as they were.
+    /// Only after the new tokens are saved is the old device logged out on the server (with the OLD access token, best effort:
+    /// if that cannot be sent, the old refresh token simply ends by itself later).
+    /// </param>
+    public async Task<PairResult> PairAsync(string code, string deviceName, bool endOldLogin, CancellationToken cancellationToken)
+    {
+        var name = DeviceNames.FromPhone(deviceName, null);
+        var oldTokens = endOldLogin ? await store.ReadAsync(cancellationToken) : null;
+        HttpResponseMessage response;
+        try
+        {
+            response = await http.PostAsJsonAsync(
+                "api/v1/devices/pair", new PairRequest { Code = code, DeviceName = name }, cancellationToken);
+        }
+        catch (Connect.DifferentServerException different)
+        {
+            return new PairResult(PairProblem.DifferentServer, different.Message, null);
+        }
+        catch (HttpRequestException)
+        {
+            return new PairResult(PairProblem.CannotReach, CannotReachServer, null);
+        }
+
+        using (response)
+        {
+            if (response.StatusCode == HttpStatusCode.TooManyRequests)
+            {
+                // Always our own calm words: this is not a bad code, and the answer's text is not shown as it comes.
+                return new PairResult(PairProblem.TooManyTries, Connect.PairingTexts.TooManyTries, null);
+            }
+
+            if (response.StatusCode == HttpStatusCode.Unauthorized)
+            {
+                return new PairResult(
+                    PairProblem.CodeRefused,
+                    await ReadProblemTitleAsync(response, cancellationToken) ?? Connect.PairingTexts.CodeNotValid,
+                    null);
+            }
+
+            if (!response.IsSuccessStatusCode)
+            {
+                return new PairResult(
+                    PairProblem.Other, $"Pairing did not work (the server answered {(int)response.StatusCode}).", null);
+            }
+
+            PairResponse? answer;
+            try
+            {
+                answer = await response.Content.ReadFromJsonAsync<PairResponse>(cancellationToken);
+            }
+            catch (JsonException)
+            {
+                answer = null;
+            }
+
+            if (answer?.Tokens is null)
+            {
+                return new PairResult(PairProblem.Other, "The server sent an answer the app does not understand.", null);
+            }
+
+            await SaveAsync(answer.Tokens, response, cancellationToken);
+            if (oldTokens is not null)
+            {
+                await LogOutOldDeviceAsync(oldTokens, cancellationToken);
+            }
+
+            LoginStateChanged?.Invoke();
+            return new PairResult(PairProblem.None, null, answer.UserName);
+        }
+    }
+
+    /// <summary>Tells the server that the old device of this phone is gone. The new login is already saved, so a failure here changes nothing for the person.</summary>
+    private async Task LogOutOldDeviceAsync(StoredTokens old, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, "api/v1/auth/logout");
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", old.AccessToken);
+            using var _ = await http.SendAsync(request, cancellationToken);
+        }
+        catch (HttpRequestException)
+        {
+            // The old refresh token ends by itself later.
+        }
     }
 
     /// <summary>
@@ -207,6 +331,12 @@ public sealed class AuthSession(
     {
         var answer = await response.Content.ReadFromJsonAsync<TokenResponse>(cancellationToken)
             ?? throw new InvalidOperationException("The server sent an empty token answer.");
+        return await SaveAsync(answer, response, cancellationToken);
+    }
+
+    /// <param name="response">The answer that carried the tokens (its Date header tells the server's clock).</param>
+    private async Task<StoredTokens> SaveAsync(TokenResponse answer, HttpResponseMessage response, CancellationToken cancellationToken)
+    {
         var tokens = StoredTokens.From(answer, response.Headers.Date, time.GetUtcNow());
         await store.SaveAsync(tokens, cancellationToken);
         ScheduleRefresh(tokens);

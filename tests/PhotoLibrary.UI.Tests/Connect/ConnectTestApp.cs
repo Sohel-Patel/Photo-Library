@@ -85,6 +85,7 @@ internal sealed class ConnectTestApp : IDisposable
         Session = new AuthSession(NewClient(), TokenStore, new NoCrossTabLock(), Clock, () => 0);
         Switcher = new ServerSwitcher(Connection, Connector, Session);
         Start = new AppStart(Connection, Trust, Session);
+        Pairing = new PhonePairing(Connection, Connector, Home, Switcher, Session);
     }
 
     public FakeTimeProvider Clock { get; } = new(new DateTimeOffset(2026, 12, 7, 10, 0, 0, TimeSpan.Zero));
@@ -112,6 +113,18 @@ internal sealed class ConnectTestApp : IDisposable
     public ServerSwitcher Switcher { get; }
 
     public AppStart Start { get; }
+
+    public PhonePairing Pairing { get; }
+
+    public const string Code = "AbCdEfGhIjKlMnOpQrStUv"; // 22 characters, like a real code
+
+    /// <summary>The text of a QR code for the pretend server (or another id / more addresses).</summary>
+    public static string QrText(string address = "http://192.168.1.20:5080", Guid? id = null, string code = Code, params string[] also) =>
+        $"{address}/pair#v=1&id={(id ?? FakeServer.DefaultServerId):N}&code={code}"
+        + string.Concat(also.Select(other => "&also=" + Uri.EscapeDataString(other)));
+
+    /// <summary>The pretend server takes <see cref="Code"/> as the code of a pairing.</summary>
+    public void ExpectPairingCode() => Server.ValidPairingCode = Code;
 
     /// <summary>An HttpClient like the app's: short paths in; the chosen server's address, the home-network rule and the "who are you?" check on the way.</summary>
     public HttpClient NewClient(HttpMessageHandler? network = null) =>
