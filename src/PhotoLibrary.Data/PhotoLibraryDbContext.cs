@@ -17,6 +17,7 @@ public class PhotoLibraryDbContext(DbContextOptions<PhotoLibraryDbContext> optio
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<ServerSetting> ServerSettings => Set<ServerSetting>();
     public DbSet<PairingCode> PairingCodes => Set<PairingCode>();
+    public DbSet<DeletedFingerprint> DeletedFingerprints => Set<DeletedFingerprint>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -80,6 +81,15 @@ public class PhotoLibraryDbContext(DbContextOptions<PhotoLibraryDbContext> optio
             // Removing a user removes their codes. A removed device only forgets which code made it.
             code.HasOne<AppUser>().WithMany().HasForeignKey(c => c.UserId).OnDelete(DeleteBehavior.Cascade);
             code.HasOne<Device>().WithMany().HasForeignKey(c => c.DeviceId).OnDelete(DeleteBehavior.SetNull);
+        });
+
+        builder.Entity<DeletedFingerprint>(fingerprint =>
+        {
+            // One fingerprint per user. This key is also the index that "check" uses.
+            fingerprint.HasKey(f => new { f.OwnerId, f.Sha256 });
+            fingerprint.Property(f => f.Sha256).HasMaxLength(64);
+            // Removing a user removes their fingerprints too.
+            fingerprint.HasOne<AppUser>().WithMany().HasForeignKey(f => f.OwnerId).OnDelete(DeleteBehavior.Cascade);
         });
 
         builder.Entity<ServerSetting>(setting =>

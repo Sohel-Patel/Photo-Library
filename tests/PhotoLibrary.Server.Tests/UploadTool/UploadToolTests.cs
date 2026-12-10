@@ -54,6 +54,26 @@ public sealed class UploadToolTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task PhotoDeletedForeverOnTheServer_IsSkippedAndCounted()
+    {
+        AddFile("IMG_0001.jpg", TestImages.Jpeg(400, 300));
+        AddFile("IMG_0002.jpg", TestImages.Jpeg(300, 200));
+        await RunToolAsync();
+        var adminId = await _server.GetUserIdAsync(ApiTestServer.AdminName);
+        await DeleteForeverAsync(adminId, "IMG_0001.jpg");
+        var output = new StringWriter();
+
+        var second = await RunToolAsync(log: output);
+
+        Assert.Equal(1, second.DeletedOnServer);
+        Assert.Equal(1, second.AlreadyOnServer);
+        Assert.Equal(0, second.Uploaded);
+        Assert.Empty(second.NotSaved);
+        Assert.Equal(1, await CountAssetsOnServerAsync()); // the deleted one did not come back
+        Assert.Contains("1 deleted forever on the server, skipped", output.ToString());
+    }
+
+    [Fact]
     public async Task SamePhotoTwiceInFolder_IsUploadedOnce()
     {
         var photo = TestImages.Jpeg(400, 300);
@@ -174,6 +194,22 @@ public sealed class UploadToolTests : IAsyncLifetime
             CheckBatchSize: UploadToolOptions.DefaultCheckBatchSize);
 
         return new FolderUploader(_server.Client, log ?? TextWriter.Null).RunAsync(options, password, CancellationToken.None);
+    }
+
+    /// <summary>What "Delete forever" leaves behind: no row, only the fingerprint of the file.</summary>
+    private Task DeleteForeverAsync(Guid ownerId, string fileName)
+    {
+        var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
+            File.ReadAllBytes(Path.Combine(_folder.Path, fileName))));
+        return _server.WithDatabaseAsync(async (db, _) =>
+        {
+            await db.Assets.Where(a => a.Sha256 == hash).ExecuteDeleteAsync();
+            db.DeletedFingerprints.Add(new PhotoLibrary.Data.Entities.DeletedFingerprint
+            {
+                OwnerId = ownerId, Sha256 = hash, DeletedAtUtc = DateTime.UtcNow,
+            });
+            return await db.SaveChangesAsync();
+        });
     }
 
     private Task<int> CountAssetsOnServerAsync() =>

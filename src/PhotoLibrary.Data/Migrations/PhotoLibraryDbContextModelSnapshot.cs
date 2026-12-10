@@ -15,7 +15,7 @@ namespace PhotoLibrary.Data.Migrations
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
-            modelBuilder.HasAnnotation("ProductVersion", "10.0.15");
+            modelBuilder.HasAnnotation("ProductVersion", "10.0.16");
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRole<System.Guid>", b =>
                 {
@@ -328,6 +328,23 @@ namespace PhotoLibrary.Data.Migrations
                     b.ToTable("Assets");
                 });
 
+            modelBuilder.Entity("PhotoLibrary.Data.Entities.DeletedFingerprint", b =>
+                {
+                    b.Property<Guid>("OwnerId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Sha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("DeletedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("OwnerId", "Sha256");
+
+                    b.ToTable("DeletedFingerprints");
+                });
+
             modelBuilder.Entity("PhotoLibrary.Data.Entities.Device", b =>
                 {
                     b.Property<Guid>("Id")
@@ -507,6 +524,15 @@ namespace PhotoLibrary.Data.Migrations
                         .WithMany()
                         .HasForeignKey("SourceDeviceId")
                         .OnDelete(DeleteBehavior.SetNull);
+                });
+
+            modelBuilder.Entity("PhotoLibrary.Data.Entities.DeletedFingerprint", b =>
+                {
+                    b.HasOne("PhotoLibrary.Data.Entities.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("PhotoLibrary.Data.Entities.Device", b =>

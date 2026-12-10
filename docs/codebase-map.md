@@ -1,5 +1,5 @@
 # Codebase Map
-_Last updated: 2026-12-10 (Phase 3: tasks 3.1, 3.2a-c, 3.3a-f, 3.4a-d, 3.5a-e, 3.R (a to e) done)_
+_Last updated: 2026-12-10 (Phase 3: tasks 3.1, 3.2a-c, 3.3a-f, 3.4a-d, 3.5a-e, 3.R (a to e), 3.6a done)_
 
 ## Stack
 - .NET 10 (SDK pinned in `global.json`), C#, nullable on, warnings are errors (`Directory.Build.props`)
@@ -58,7 +58,7 @@ _Last updated: 2026-12-10 (Phase 3: tasks 3.1, 3.2a-c, 3.3a-f, 3.4a-d, 3.5a-e, 3
 - `Server/Storage/StorageSetup.cs` — DI registration
 
 ### Database
-- `Data/PhotoLibraryDbContext.cs`, `Data/Entities/` (AppUser, Asset, Device, RefreshToken, ServerSetting, PairingCode)
+- `Data/PhotoLibraryDbContext.cs`, `Data/Entities/` (AppUser, Asset, Device, RefreshToken, ServerSetting, PairingCode, DeletedFingerprint)
 - `Data/DatabaseConnection.cs` (WAL), `DatabaseInitializer.cs` (migrate on start), `Server/Database/DatabaseSetup.cs`
 
 ### Auth
@@ -73,7 +73,7 @@ _Last updated: 2026-12-10 (Phase 3: tasks 3.1, 3.2a-c, 3.3a-f, 3.4a-d, 3.5a-e, 3
 - `UploadStartChecker.cs`, `UploadLimitService.cs` (+ `Core/Uploads/UploadLimits.cs`) — checks before bytes arrive; server limit = `ServerSettingsService.GetEffectiveMaxStorageGbAsync`
 - `CompletedUploadSaver.cs` → `UploadIngestService.cs` — hash, EXIF date (`Core/Assets/TakenDateReader.cs`), move into library, DB row
 - `UploadCleanup.cs` — expired uploads; `UploadStore.cs`, `UploadFileId*.cs` — tus file store
-- Dedup before upload: `Api/AssetEndpoints.cs` → `Assets/AssetCheckService.cs` (hashes in `Core/Assets/Sha256Hash.cs`)
+- Dedup before upload: `Api/AssetEndpoints.cs` → `Assets/AssetCheckService.cs` (hashes in `Core/Assets/Sha256Hash.cs`). Since 3.6a `AssetCheckService.CheckAsync` gives two lists: `Missing` (upload) and `DeletedOnServer` (a fingerprint in `DeletedFingerprints` and no row: do not upload); `UploadStartChecker` answers 409 for those and `UploadIngestService` ends with `IngestOutcome.DeletedForever`; the UploadTool prints "N deleted forever on the server, skipped"
 
 ### Assets, files, timeline
 - `Server/Api/AssetEndpoints.cs` → `Assets/AssetCheckService.cs`; paging via `Core/Assets/AssetPageCursor.cs`
@@ -82,7 +82,7 @@ _Last updated: 2026-12-10 (Phase 3: tasks 3.1, 3.2a-c, 3.3a-f, 3.4a-d, 3.5a-e, 3
 
 ### Trash (task 2.6, done)
 - `Server/Trash/TrashService.cs` — move to trash, restore, trash list (one UPDATE each, no file touched); endpoints `DELETE /assets/{id}`, `POST /assets/{id}/restore` (`Api/AssetEndpoints.cs`), `GET /trash` (`Api/TrashEndpoints.cs`)
-- `Server/Trash/TrashPurger.cs` — the ONLY code that deletes an original: note → safety checks → original → thumbnails → row; `DELETE /trash/{id}`, `POST /trash/empty` (`Api/TrashEndpoints.cs`)
+- `Server/Trash/TrashPurger.cs` — the ONLY code that deletes an original: note → safety checks → original → thumbnails → row + fingerprint (one transaction, task 3.6a: `DeletedFingerprint` = OwnerId, Sha256, DeletedAtUtc, kept forever, only written here; `MissingRowRepair` removes it when it adopts the file back; plan `docs/tasks/3.6-deleted-forever.md`); `DELETE /trash/{id}`, `POST /trash/empty` (`Api/TrashEndpoints.cs`)
 - `Server/Trash/TrashPurgeHostedService.cs` — first pass in `StartAsync` (before requests), then every `TrashPurgeIntervalMinutes` or when `TrashSignal` rings; `TrashSetup.cs` registers it all (after the startup check in `ServerHost`)
 - `Server/Background/WakeSignal.cs` — shared "wake up" bell (`ThumbnailSignal`, `TrashSignal`)
 - `Core/Trash/TrashRules.cs` — due date, days left; settings `TrashDays`, `TrashPurgeIntervalMinutes`

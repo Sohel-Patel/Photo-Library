@@ -15,8 +15,10 @@ public sealed record NotSavedFile(string RelativePath, string Reason);
 /// <param name="AlreadyOnServer">Files the server already had before this run.</param>
 /// <param name="Uploaded">Files uploaded now AND confirmed by the server.</param>
 /// <param name="NotSaved">Files that are not on the server after this run.</param>
+/// <param name="DeletedOnServer">Files the user deleted forever on the server: skipped, not uploaded again (task 3.6).</param>
 public sealed record UploadSummary(
-    int Found, int Ignored, int SameFileInFolder, int AlreadyOnServer, int Uploaded, IReadOnlyList<NotSavedFile> NotSaved)
+    int Found, int Ignored, int SameFileInFolder, int AlreadyOnServer, int Uploaded, IReadOnlyList<NotSavedFile> NotSaved,
+    int DeletedOnServer = 0)
 {
     public void Print(TextWriter output)
     {
@@ -24,6 +26,7 @@ public sealed record UploadSummary(
         output.WriteLine($"Found:              {Found} photos and videos ({Ignored} other files ignored)");
         output.WriteLine($"Same file twice:    {SameFileInFolder} (sent once)");
         output.WriteLine($"Already on server:  {AlreadyOnServer}");
+        output.WriteLine($"{DeletedOnServer} deleted forever on the server, skipped");
         output.WriteLine($"Uploaded now:       {Uploaded}");
         output.WriteLine($"NOT saved:          {NotSaved.Count}");
         foreach (var file in NotSaved)
@@ -75,9 +78,13 @@ public sealed class FolderUploader(HttpClient http, TextWriter log)
         }
 
         // 4. Which files does the server not have yet?
-        var missing = await FindMissingAsync(session, byHash.Keys, options.CheckBatchSize, cancellationToken);
-        var alreadyOnServer = byHash.Count - missing.Count;
+        var (missing, deletedOnServer) = await CheckAsync(session, byHash.Keys, options.CheckBatchSize, cancellationToken);
+        var alreadyOnServer = byHash.Count - missing.Count - deletedOnServer.Count;
         log.WriteLine($"{alreadyOnServer} already on the server, {missing.Count} to upload.");
+        if (deletedOnServer.Count > 0)
+        {
+            log.WriteLine($"{deletedOnServer.Count} deleted forever on the server, skipped.");
+        }
 
         // 5. Upload them, one after the other.
         var tus = new TusUploader(session, options.ChunkSizeBytes, log);
@@ -109,12 +116,19 @@ public sealed class FolderUploader(HttpClient http, TextWriter log)
 
         // 6. Confirm. The last PATCH does not say whether the server KEPT the file (it may refuse it
         //    after the upload, for example when it is not really a photo), so ask once more.
-        var stillMissing = (await FindMissingAsync(session, sent.Select(f => f.Sha256), options.CheckBatchSize, cancellationToken))
-            .ToHashSet();
+        var (stillMissingList, nowDeleted) = await CheckAsync(session, sent.Select(f => f.Sha256), options.CheckBatchSize, cancellationToken);
+        var stillMissing = stillMissingList.ToHashSet();
+        var refusedAsDeleted = nowDeleted.ToHashSet();
         foreach (var file in sent.Where(f => stillMissing.Contains(f.Sha256)))
         {
             notSaved.Add(new NotSavedFile(file.RelativePath,
                 "uploaded, but the server did not keep it (not a supported photo or video, or a storage limit was reached; see the server log)"));
+        }
+
+        foreach (var file in sent.Where(f => refusedAsDeleted.Contains(f.Sha256)))
+        {
+            notSaved.Add(new NotSavedFile(file.RelativePath,
+                "uploaded, but the server did not keep it: it was deleted forever on the server"));
         }
 
         return new UploadSummary(
@@ -122,8 +136,9 @@ public sealed class FolderUploader(HttpClient http, TextWriter log)
             Ignored: allFiles.Length - mediaFiles.Count,
             SameFileInFolder: sameFileInFolder,
             AlreadyOnServer: alreadyOnServer,
-            Uploaded: sent.Count - stillMissing.Count,
-            NotSaved: notSaved);
+            Uploaded: sent.Count - stillMissing.Count - refusedAsDeleted.Count,
+            NotSaved: notSaved,
+            DeletedOnServer: deletedOnServer.Count);
     }
 
     private static async Task<LocalFile> HashAsync(string path, string folder, CancellationToken cancellationToken)
@@ -133,11 +148,15 @@ public sealed class FolderUploader(HttpClient http, TextWriter log)
         return new LocalFile(path, Path.GetRelativePath(folder, path), stream.Length, hash);
     }
 
-    /// <summary>Asks assets/check in batches. Returns the missing hashes, in the order they were sent.</summary>
-    private static async Task<List<string>> FindMissingAsync(
+    /// <summary>
+    /// Asks assets/check in batches. Returns the missing hashes and the ones deleted forever on the server
+    /// (not to be uploaded), each in the order they were sent.
+    /// </summary>
+    private static async Task<(List<string> Missing, List<string> DeletedOnServer)> CheckAsync(
         ApiSession session, IEnumerable<string> hashes, int batchSize, CancellationToken cancellationToken)
     {
         var missing = new List<string>();
+        var deleted = new List<string>();
         foreach (var batch in hashes.Chunk(batchSize))
         {
             using var response = await session.SendAsync(
@@ -156,9 +175,10 @@ public sealed class FolderUploader(HttpClient http, TextWriter log)
             var answer = await response.Content.ReadFromJsonAsync<AssetCheckResponse>(cancellationToken)
                 ?? throw new UploadToolException("assets/check sent an empty answer.");
             missing.AddRange(answer.Missing);
+            deleted.AddRange(answer.DeletedOnServer);
         }
 
-        return missing;
+        return (missing, deleted);
     }
 
     private static string FormatSize(long bytes) =>

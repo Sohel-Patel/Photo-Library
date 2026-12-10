@@ -150,7 +150,8 @@ internal static class AssetEndpoints
     }
 
     /// <summary>
-    /// 200 with the hashes the server does not have yet.
+    /// 200 with the hashes the server does not have yet (<c>missing</c>) and the ones the user deleted forever
+    /// (<c>deletedOnServer</c>, not to be uploaded).
     /// 400 if the list is empty, too long, or has a hash that is not 64 hex characters.
     /// </summary>
     private static async Task<Results<Ok<AssetCheckResponse>, ValidationProblem>> CheckAsync(
@@ -188,8 +189,8 @@ internal static class AssetEndpoints
         }
 
         var ownerId = UserId(user);
-        var missing = await checker.FindMissingAsync(ownerId, hashes, cancellationToken);
-        return TypedResults.Ok(new AssetCheckResponse(missing));
+        var result = await checker.CheckAsync(ownerId, hashes, cancellationToken);
+        return TypedResults.Ok(new AssetCheckResponse(result.Missing) { DeletedOnServer = result.DeletedOnServer });
     }
 
     private static ValidationProblem HashesError(string message) => Error("hashes", message);

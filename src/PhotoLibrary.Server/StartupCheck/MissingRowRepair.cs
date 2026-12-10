@@ -236,6 +236,19 @@ public sealed class MissingRowRepair(
         };
 
         db.Assets.Add(asset);
+
+        // The file was put here on purpose and is really there, so it is adopted even if the owner once deleted
+        // this photo forever. The photo is back in the library, so its fingerprint goes in the SAME save (task 3.6).
+        var fingerprint = await db.DeletedFingerprints
+            .FirstOrDefaultAsync(f => f.OwnerId == ownerId && f.Sha256 == hash, cancellationToken);
+        if (fingerprint is not null)
+        {
+            db.DeletedFingerprints.Remove(fingerprint);
+            logger.LogInformation(
+                "Startup check: {RelativePath} was deleted forever before; it is back in the library, so it is not remembered as deleted any more",
+                relativePath);
+        }
+
         await db.SaveChangesAsync(cancellationToken);
 
         logger.LogInformation(

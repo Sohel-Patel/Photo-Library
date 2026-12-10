@@ -6,6 +6,7 @@ using PhotoLibrary.Core.Storage;
 using PhotoLibrary.Core.Thumbnails;
 using PhotoLibrary.Core.Trash;
 using PhotoLibrary.Data;
+using PhotoLibrary.Data.Entities;
 
 namespace PhotoLibrary.Server.Trash;
 
@@ -30,7 +31,8 @@ public sealed record PurgeResult(int Due, int Deleted, int Waiting);
 ///   stay, and the next pass tries again. The row keeps counting towards the storage limits until then.</item>
 /// <item>Delete the two thumbnails. If one cannot be deleted, it is left behind (thumbnails are made from the
 ///   original and are safe to lose; their names hold the item's unique id, so no other photo ever uses them).</item>
-/// <item>Delete the row, last. Only now does the storage limit count the space as free.</item>
+/// <item>Delete the row, last, and save the item's fingerprint in the same transaction (task 3.6: a photo deleted
+///   forever is not backed up again). Only now does the storage limit count the space as free.</item>
 /// </list>
 /// <para>
 /// Why the file before the row: if the row went first and the power went off, the file would stay in library/
@@ -178,7 +180,7 @@ public sealed class TrashPurger(
             .AsNoTracking()
             .Where(a => a.PurgeRequestedAtUtc != null && (onlyAssetId == null || a.Id == onlyAssetId))
             .OrderBy(a => a.PurgeRequestedAtUtc)
-            .Select(a => new MarkedItem(a.Id, a.RelativePath, a.SizeBytes))
+            .Select(a => new MarkedItem(a.Id, a.OwnerId, a.Sha256, a.RelativePath, a.SizeBytes))
             .ToListAsync(cancellationToken);
 
         int deleted = 0, waiting = 0;
@@ -219,14 +221,49 @@ public sealed class TrashPurger(
         await DeleteThumbnailAsync(item.Id, ThumbnailSize.Small);
         await DeleteThumbnailAsync(item.Id, ThumbnailSize.Preview);
 
-        // Step 5: the row, last. Not cancelled from here on: the file is gone, so leaving the row now would only
-        // leave work for the next pass. "Only if it still has the note": never remove a row that is not marked.
-        await db.Assets
-            .Where(a => a.Id == item.Id && a.PurgeRequestedAtUtc != null)
-            .ExecuteDeleteAsync(CancellationToken.None);
+        // Step 5: the row, last, and the fingerprint with it. Not cancelled from here on: the file is gone, so
+        // leaving the row now would only leave work for the next pass.
+        await DeleteRowAndRememberFingerprintAsync(db, item);
 
         logger.LogDebug("Deleted {AssetId} forever", item.Id);
         return true;
+    }
+
+    /// <summary>
+    /// Step 5, in ONE database transaction: delete the row and save the fingerprint of the photo (task 3.6), so a
+    /// phone does not back it up again. Both happen or neither does, so there is never a moment when the photo is
+    /// in neither table. A power cut inside the transaction saves nothing; the next pass does both.
+    /// This is the only place that writes a fingerprint.
+    /// </summary>
+    private async Task DeleteRowAndRememberFingerprintAsync(PhotoLibraryDbContext db, MarkedItem item)
+    {
+        var token = CancellationToken.None;
+        await using var transaction = await db.Database.BeginTransactionAsync(token);
+
+        // "Only if it still has the note": never remove a row that is not marked. Then no fingerprint either.
+        var removed = await db.Assets
+            .Where(a => a.Id == item.Id && a.PurgeRequestedAtUtc != null)
+            .ExecuteDeleteAsync(token);
+
+        if (removed == 1)
+        {
+            var now = time.GetUtcNow().UtcDateTime;
+
+            // Already there (the same photo deleted forever twice): only the date changes, still one fingerprint.
+            var updated = await db.DeletedFingerprints
+                .Where(f => f.OwnerId == item.OwnerId && f.Sha256 == item.Sha256)
+                .ExecuteUpdateAsync(set => set.SetProperty(f => f.DeletedAtUtc, now), token);
+
+            if (updated == 0)
+            {
+                var fingerprint = new DeletedFingerprint { OwnerId = item.OwnerId, Sha256 = item.Sha256, DeletedAtUtc = now };
+                db.DeletedFingerprints.Add(fingerprint);
+                await db.SaveChangesAsync(token);
+                db.Entry(fingerprint).State = EntityState.Detached; // this context goes on with the next item
+            }
+        }
+
+        await transaction.CommitAsync(token);
     }
 
     /// <summary>
@@ -336,5 +373,5 @@ public sealed class TrashPurger(
         }
     }
 
-    private sealed record MarkedItem(Guid Id, string RelativePath, long SizeBytes);
+    private sealed record MarkedItem(Guid Id, Guid OwnerId, string Sha256, string RelativePath, long SizeBytes);
 }

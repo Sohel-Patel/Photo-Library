@@ -32,8 +32,16 @@ public sealed class UploadStartChecker(AssetCheckService assetCheck, UploadLimit
         }
 
         // 409: the user already has this exact file. The phone can mark it as backed up.
-        var missing = await assetCheck.FindMissingAsync(ownerId, [upload.Sha256], cancellationToken);
-        if (missing.Count == 0)
+        // Also 409: the user deleted this exact file forever on the server. A client that skips assets/check
+        // cannot bring it back (task 3.6).
+        var check = await assetCheck.CheckAsync(ownerId, [upload.Sha256], cancellationToken);
+        if (check.DeletedOnServer.Count > 0)
+        {
+            return new UploadRefusal(
+                HttpStatusCode.Conflict, "You deleted this file forever on the server. It is not backed up again.");
+        }
+
+        if (check.Missing.Count == 0)
         {
             return new UploadRefusal(HttpStatusCode.Conflict, "You already have this file.");
         }

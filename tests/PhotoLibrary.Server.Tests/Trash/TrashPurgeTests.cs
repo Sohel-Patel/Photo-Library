@@ -109,7 +109,7 @@ public sealed class TrashPurgeTests
     }
 
     [Fact]
-    public async Task DeleteForever_ThenTheSamePhoto_CanBeUploadedAgain()
+    public async Task DeleteForever_ThenTheSamePhoto_IsNotUploadedAgain()
     {
         await using var server = await StartAsync();
         var token = await TokenAsync(server);
@@ -121,11 +121,12 @@ public sealed class TrashPurgeTests
         Assert.Empty(await MissingAsync(server, token, hash)); // in the trash: "already backed up"
 
         await SendAsync(server, HttpMethod.Delete, $"/api/v1/trash/{id}", token);
-        Assert.Equal([hash], await MissingAsync(server, token, hash)); // gone: the server no longer knows it
-
-        var again = await UploadAsync(server, token, photo);
-        Assert.NotEqual(id, again);
-        Assert.Null((await GetAssetAsync(server, again)).DeletedAtUtc);
+        // Gone, but remembered (task 3.6): not "missing", so the phone does not upload it again, and the server
+        // refuses it if a client tries anyway.
+        Assert.Empty(await MissingAsync(server, token, hash));
+        var create = await new TusTestClient(server.Client, token).CreateForAsync(photo);
+        Assert.Equal(HttpStatusCode.Conflict, create.StatusCode);
+        Assert.Empty(await AllAssetsAsync(server));
     }
 
     // ----- Empty trash -----

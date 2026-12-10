@@ -23,6 +23,9 @@ public enum IngestOutcome
     /// <summary>The user already has this file (for example, uploaded twice at the same time).</summary>
     Duplicate,
 
+    /// <summary>The user deleted this exact file forever on the server, so it is not saved again (task 3.6).</summary>
+    DeletedForever,
+
     /// <summary>A limit was reached while the file was uploading (quota, server limit or disk).</summary>
     LimitReached,
 }
@@ -94,8 +97,15 @@ public sealed class UploadIngestService(
         }
 
         // 3. Things may have changed while the file was uploading: check duplicate and limits again.
-        var missing = await assetCheck.FindMissingAsync(ownerId, [hash], cancellationToken);
-        if (missing.Count == 0)
+        var check = await assetCheck.CheckAsync(ownerId, [hash], cancellationToken);
+        if (check.DeletedOnServer.Count > 0)
+        {
+            // Nothing is saved; the caller removes the temp file, like for a duplicate.
+            logger.LogInformation("Upload {UploadId} not saved: the user deleted this file forever on the server", uploadId);
+            return new IngestResult(IngestOutcome.DeletedForever);
+        }
+
+        if (check.Missing.Count == 0)
         {
             logger.LogInformation("Upload {UploadId} not saved: the user already has this file", uploadId);
             return new IngestResult(IngestOutcome.Duplicate);
@@ -153,8 +163,14 @@ public sealed class UploadIngestService(
             File.Delete(target.FullPath);
             db.Entry(asset).State = EntityState.Detached;
 
-            var stillMissing = await assetCheck.FindMissingAsync(ownerId, [hash], CancellationToken.None);
-            if (stillMissing.Count == 0)
+            var again = await assetCheck.CheckAsync(ownerId, [hash], CancellationToken.None);
+            if (again.DeletedOnServer.Count > 0)
+            {
+                logger.LogInformation("Upload {UploadId} not saved: the user deleted this file forever at the same moment", uploadId);
+                return new IngestResult(IngestOutcome.DeletedForever);
+            }
+
+            if (again.Missing.Count == 0)
             {
                 logger.LogInformation("Upload {UploadId} not saved: the same file was saved at the same moment", uploadId);
                 return new IngestResult(IngestOutcome.Duplicate);
