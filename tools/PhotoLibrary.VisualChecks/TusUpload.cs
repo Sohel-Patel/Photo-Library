@@ -50,4 +50,25 @@ public static class TusUpload
             throw new VisualCheckException($"Sending the bytes of {Path.GetFileName(file)} failed ({(int)sent.StatusCode}).");
         }
     }
+
+    /// <summary>
+    /// Only the first request of an upload (POST), the one that can be refused (task 3.6b: 409 for a photo that was
+    /// deleted forever). Nothing is sent after it; an upload that was created is left to expire.
+    /// </summary>
+    public static async Task<HttpStatusCode> StartOnlyAsync(HttpClient http, byte[] bytes, string fileName, DateTime lastModifiedUtc, CancellationToken cancellationToken)
+    {
+        var metadata = new Dictionary<string, string>
+        {
+            ["filename"] = fileName,
+            ["sha256"] = Convert.ToHexStringLower(SHA256.HashData(bytes)),
+            ["lastModified"] = new DateTimeOffset(lastModifiedUtc, TimeSpan.Zero).ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture),
+        };
+
+        using var create = new HttpRequestMessage(HttpMethod.Post, UploadsPath);
+        create.Headers.Add("Tus-Resumable", "1.0.0");
+        create.Headers.Add("Upload-Length", bytes.Length.ToString(CultureInfo.InvariantCulture));
+        create.Headers.Add("Upload-Metadata", string.Join(",", metadata.Select(m => $"{m.Key} {Convert.ToBase64String(Encoding.UTF8.GetBytes(m.Value))}")));
+        using var created = await http.SendAsync(create, cancellationToken);
+        return created.StatusCode;
+    }
 }

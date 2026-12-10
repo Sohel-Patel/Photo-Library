@@ -1,3 +1,4 @@
+using PhotoLibrary.UI.Tests.Styles;
 using PhotoLibrary.UI.Trash;
 
 namespace PhotoLibrary.UI.Tests.Trash;
@@ -31,7 +32,29 @@ public sealed class TrashTextsTests
     [Fact]
     public void EmptyQuestion_SaysHowManyItemsWillBeDeleted()
     {
-        Assert.Equal("5 items will be deleted forever. This cannot be undone.", TrashTexts.EmptyQuestion(5));
-        Assert.Equal("1 item will be deleted forever. This cannot be undone.", TrashTexts.EmptyQuestion(1));
+        Assert.StartsWith("5 items will be deleted forever.", TrashTexts.EmptyQuestion(5));
+        Assert.StartsWith("1 item will be deleted forever.", TrashTexts.EmptyQuestion(1));
+    }
+
+    [Fact]
+    public void EmptyTrashQuestion_SaysTheyWillNotBeBackedUpAgain()
+    {
+        Assert.Equal(
+            "5 items will be deleted forever. They will not be backed up again from your phone. This cannot be undone.",
+            TrashTexts.EmptyQuestion(5));
+        Assert.Equal(
+            "1 item will be deleted forever. It will not be backed up again from your phone. This cannot be undone.",
+            TrashTexts.EmptyQuestion(1));
+    }
+
+    [Fact]
+    public void DeleteForeverQuestion_SaysItWillNotBeBackedUpAgain()
+    {
+        // The question is written in the page's markup, so the test reads that file as text.
+        var markup = RepoFiles.Read("src", "PhotoLibrary.UI", "Components", "Trash", "TrashGrid.razor");
+
+        Assert.Contains(
+            "Message=\"This photo will be deleted from the server. It will not be backed up again from your phone. This cannot be undone.\"",
+            markup);
     }
 }

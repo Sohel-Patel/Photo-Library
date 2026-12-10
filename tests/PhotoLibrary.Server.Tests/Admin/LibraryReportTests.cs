@@ -77,6 +77,34 @@ public sealed class LibraryReportTests
     }
 
     [Fact]
+    public async Task LibraryReport_CountsRememberedFingerprintsPerUser()
+    {
+        await using var server = await StartAsync();
+        await server.CreateUserAsync("other", "another long password");
+        var adminId = await server.GetUserIdAsync(ApiTestServer.AdminName);
+        var otherId = await server.GetUserIdAsync("other");
+        await server.WithDatabaseAsync(async (db, _) =>
+        {
+            foreach (var (owner, number) in new[] { (adminId, 1), (adminId, 2), (adminId, 3), (otherId, 4) })
+            {
+                db.DeletedFingerprints.Add(new PhotoLibrary.Data.Entities.DeletedFingerprint
+                {
+                    OwnerId = owner, Sha256 = number.ToString("x64"), DeletedAtUtc = DateTime.UtcNow,
+                });
+            }
+            return await db.SaveChangesAsync();
+        });
+
+        var report = await GetReportAsync(server);
+
+        Assert.Equal(4, report.DeletedFingerprints);
+        Assert.Equal(
+            [(ApiTestServer.AdminName, 3), ("other", 1)],
+            report.DeletedFingerprintsPerUser.Select(u => (u.UserName, u.Count)).ToList());
+        Assert.Equal(0, report.Assets); // fingerprints are no photos
+    }
+
+    [Fact]
     public async Task FailedPhoto_IsListedWithTheReason()
     {
         await using var server = await StartAsync();

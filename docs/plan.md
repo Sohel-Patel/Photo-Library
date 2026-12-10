@@ -138,6 +138,7 @@ public class Asset
 | RefreshToken | TokenHash, DeviceId, ExpiresUtc, RevokedUtc | Phone sessions; revoke a lost phone |
 | Album | Id, OwnerId, Name, CoverAssetId | Phase 5 |
 | AlbumAsset | AlbumId, AssetId | Many-to-many |
+| DeletedFingerprint | OwnerId, Sha256, DeletedAtUtc | The fingerprint of an item deleted forever (written in the same transaction that deletes its row, kept forever, removed only by "forget", by the startup check when the file is back in `library/`, or when the user is removed). No file name or other photo data. Key (OwnerId, Sha256). Task 3.6 |
 | ServerSetting | Key, Value | Wizard choices: `ServerName`, and `MaxStorageGb` (only if a limit was chosen). A `MaxStorageGb` in the config file wins |
 
 **Indexes:** unique (OwnerId, Sha256); (OwnerId, TakenAtUtc DESC); (DeletedAtUtc); (PurgeRequestedAtUtc); (RelativePath) for "does another row use this file?"; (OwnerId, DeletedAtUtc, TakenAtLocal) for the timeline months; (ThumbStatus, Type, UploadedAtUtc) for the thumbnail job, so it does not read the whole Assets table each time it wakes up.
@@ -158,7 +159,8 @@ public class Asset
 | POST | `/api/v1/auth/refresh` | New access token |
 | POST | `/api/v1/auth/logout` | Logs this device out (its refresh token stops working) |
 | POST | `/api/v1/devices/pair` | QR pairing code -> device tokens. Limited per network address (`Auth:PairAttemptsPerMinute`, default 10, 429 with Retry-After) |
-| POST | `/api/v1/assets/check` | Hashes in, missing hashes out |
+| POST | `/api/v1/assets/check` | Hashes in (1 to `MaxHashesPerCheck`), two lists out: `Missing` (upload these) and `DeletedOnServer` (the user deleted these forever: a fingerprint and no row; do NOT upload, the server answers 409 at upload start). A photo in the trash is in neither list. Task 3.6 |
+| POST | `/api/v1/assets/deleted/forget` | Body `{ "hashes": [...] }`, same rules as `check` (else 400). Removes only the logged-in user's fingerprints of items deleted forever, so the next backup uploads them again; 200 `{ "forgotten": n }` (a hash that is not remembered adds 0, not an error). The phone's "Back up again" button uses it (task 3.8). Task 3.6 |
 | POST, PATCH, HEAD | `/api/v1/uploads` | Resumable upload (tus) |
 | GET | `/api/v1/timeline/buckets` | Photo count per month |
 | GET | `/api/v1/assets?month=2026-12&cursor=` | Page of photos for the grid |
@@ -171,7 +173,7 @@ public class Asset
 | DELETE | `/api/v1/trash/{id}` | Delete forever (only an item that is in the trash, else 404): note first, then original, thumbnails, row (204) |
 | POST | `/api/v1/trash/empty` | Delete forever everything in my trash (202 with the count; the files are finished in the background) |
 | GET, POST | `/api/v1/albums` | Albums (Phase 5) |
-| GET | `/api/v1/admin/library-report` | Admin only: counts per status, duplicates, DB vs disk, failed list |
+| GET | `/api/v1/admin/library-report` | Admin only: counts per status, duplicates, DB vs disk, failed list, and (task 3.6) how many deleted-forever fingerprints are remembered, in total and per user (a count only) |
 
 **Backup flow:** server/info -> find new photos -> SHA-256 each -> assets/check (batches of 500) -> tus upload of missing files -> server verifies hash, moves file into library, writes DB row, queues thumbnails -> phone calls assets/check again -> phone marks backed up. Backup is one-way.
 
@@ -444,6 +446,7 @@ Progress:
   the emulator, `3.R-web`). Plan approved 2026-12-08 with the owner's answers: `docs/tasks/3.R-every-screen.md`.
   **Task 3.R is done (2026-12-10):** 3.Ra to 3.Re built, the final gate passes on the Oppo and on the emulator (all phone checks, `3.R`, `3.R-web`, 2.4, 2.5, 2.6). Result and measured times: "Final result of 3.Re" in that file. Next: 3.5b (the QR web page).
   **Task 3.5 is done (2026-12-10, waiting for the owner's review):** 3.5a to 3.5e built; the login endpoint got a per-address limit (`Auth:LoginAttemptsPerMinute`, default 20) and both apps show a calm "Too many tries" text for a 429; check 3.5 (parts A, B, C) found and fixed a crash (Back in Google's scanner); the final gate passes (`dotnet test`, 3.5, 3.1 to 3.4 on the Oppo, 3.R on the Oppo and the emulator, 3.R-web, 2.3, 2.5, 2.6). Result: "Built in 3.5e" in `docs/tasks/3.5-qr-pairing.md`.
+  **Task 3.6 is done (2026-12-11, waiting for the owner's review):** a photo deleted forever stays deleted. 3.6a: the server remembers the fingerprint (table `DeletedFingerprints`, written in the same transaction that deletes the row, for "Delete forever", "Empty trash" and the 30-day removal), `assets/check` answers `Missing` and `DeletedOnServer`, uploads of such a photo get 409 (and are not saved if it was started before). 3.6b: `POST /assets/deleted/forget` (the way back), the library report counts the fingerprints per user, the two question texts say "It will not be backed up again from your phone", and check 2.6 has a new step (deleted, 409, forget, upload, back in the grid; plus the two items removed at start). Final gate passes: `dotnet test` (2,209), 2.6, 3.R-web, 3.3 and 3.R on the Oppo, 3.R on the emulator (P4, P8). The screen "Deleted on the server" with "Back up again" comes in 3.8. Result: "3.6 result" in `docs/tasks/3.6-deleted-forever.md`.
   **Open items:**
   - Flaky test: `DatabaseStartupTests.Database_has_table` failed once because a temp folder was still in use; make its temp folder cleanup reliable.
 

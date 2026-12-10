@@ -25,9 +25,9 @@ public static class TrashTexts
         _ => string.Create(CultureInfo.InvariantCulture, $"Items are deleted forever {trashDays} days after you move them here."),
     };
 
-    /// <summary>The question of "Empty trash": "5 items will be deleted forever. This cannot be undone."</summary>
+    /// <summary>The question of "Empty trash": "5 items will be deleted forever. They will not be backed up again from your phone. This cannot be undone."</summary>
     public static string EmptyQuestion(int count) =>
         count == 1
-            ? "1 item will be deleted forever. This cannot be undone."
-            : string.Create(CultureInfo.InvariantCulture, $"{count} items will be deleted forever. This cannot be undone.");
+            ? "1 item will be deleted forever. It will not be backed up again from your phone. This cannot be undone."
+            : string.Create(CultureInfo.InvariantCulture, $"{count} items will be deleted forever. They will not be backed up again from your phone. This cannot be undone.");
 }

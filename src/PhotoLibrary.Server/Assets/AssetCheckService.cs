@@ -41,4 +41,15 @@ public sealed class AssetCheckService(PhotoLibraryDbContext db)
         var deleted = hashes.Where(h => !foundSet.Contains(h) && rememberedSet.Contains(h)).ToList();
         return new AssetCheckResult(missing, deleted);
     }
+
+    /// <summary>
+    /// "Forget" (task 3.6b): removes this user's remembered fingerprints for these hashes, so the next backup uploads
+    /// the photos again. Only this user's own are touched. A hash that is not remembered is not an error.
+    /// </summary>
+    /// <param name="hashes">Already checked, lower case and without repeats.</param>
+    /// <returns>How many fingerprints were really removed.</returns>
+    public async Task<int> ForgetAsync(Guid ownerId, IReadOnlyList<string> hashes, CancellationToken cancellationToken) =>
+        await db.DeletedFingerprints
+            .Where(f => f.OwnerId == ownerId && hashes.Contains(f.Sha256))
+            .ExecuteDeleteAsync(cancellationToken);
 }

@@ -24,7 +24,20 @@ public sealed record LibraryReportResponse(
     int FilesInLibrary,
     int RowsWithoutFile,
     int FilesWithoutRow,
-    IReadOnlyList<FailedAsset> Failed);
+    IReadOnlyList<FailedAsset> Failed)
+{
+    /// <summary>
+    /// How many fingerprints of items deleted forever the server remembers, for all users (task 3.6b). Only a count:
+    /// the fingerprints themselves are never listed. Not an error and not part of "Assets".
+    /// </summary>
+    public int DeletedFingerprints { get; init; }
+
+    /// <summary>The same count per user (users with none are left out), so an admin sees whose they are.</summary>
+    public IReadOnlyList<UserFingerprintCount> DeletedFingerprintsPerUser { get; init; } = [];
+}
+
+/// <summary>How many fingerprints of deleted-forever items the server remembers for one user.</summary>
+public sealed record UserFingerprintCount(string UserName, int Count);
 
 /// <summary>An asset without thumbnails, and why.</summary>
 /// <param name="RelativePath">Where the original is, inside the storage root.</param>

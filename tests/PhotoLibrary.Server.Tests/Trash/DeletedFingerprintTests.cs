@@ -245,6 +245,85 @@ public sealed class DeletedFingerprintTests
         Assert.Empty(answer.DeletedOnServer);
     }
 
+    // ----- Forget (task 3.6b) -----
+
+    [Fact]
+    public async Task Forget_MakesThePhotoMissingAgain_AndItCanBeUploaded()
+    {
+        await using var server = await StartAsync();
+        var token = await TokenAsync(server);
+        var id = await UploadAsync(server, token, Photo);
+        await SendAsync(server, HttpMethod.Delete, $"/api/v1/assets/{id}", token);
+        await SendAsync(server, HttpMethod.Delete, $"/api/v1/trash/{id}", token);
+        Assert.Equal(HttpStatusCode.Conflict, (await new TusTestClient(server.Client, token).CreateForAsync(Photo)).StatusCode);
+
+        var forget = await ForgetAsync(server, token, Hash(Photo));
+
+        Assert.Equal(HttpStatusCode.OK, forget.StatusCode);
+        Assert.Equal(1, (await forget.Content.ReadFromJsonAsync<AssetForgetResponse>())!.Forgotten);
+        var answer = await CheckAsync(server, token, Hash(Photo));
+        Assert.Equal([Hash(Photo)], answer.Missing);
+        Assert.Empty(answer.DeletedOnServer);
+        await UploadAsync(server, token, Photo); // and the upload works again
+        Assert.Single(await AssetsAsync(server));
+    }
+
+    [Fact]
+    public async Task Forget_OnlyRemovesMyOwnFingerprints()
+    {
+        await using var server = await StartAsync();
+        var adminToken = await TokenAsync(server);
+        await server.CreateUserAsync("other");
+        var otherToken = await OtherUserTokenAsync(server);
+        var otherId = await server.GetUserIdAsync("other");
+        await server.WithDatabaseAsync(async (db, _) =>
+        {
+            db.DeletedFingerprints.Add(new DeletedFingerprint { OwnerId = otherId, Sha256 = Hash(Photo), DeletedAtUtc = DateTime.UtcNow });
+            return await db.SaveChangesAsync();
+        });
+
+        var forget = await ForgetAsync(server, adminToken, Hash(Photo)); // the admin has no such fingerprint
+
+        Assert.Equal(0, (await forget.Content.ReadFromJsonAsync<AssetForgetResponse>())!.Forgotten);
+        Assert.Equal([Hash(Photo)], (await CheckAsync(server, otherToken, Hash(Photo))).DeletedOnServer); // still there
+    }
+
+    [Fact]
+    public async Task Forget_UnknownFingerprint_IsNotAnError()
+    {
+        await using var server = await StartAsync();
+        var token = await TokenAsync(server);
+
+        var first = await ForgetAsync(server, token, Hash(Photo), Hash(Photo).ToUpperInvariant()); // twice, other case
+        var second = await ForgetAsync(server, token, Hash(Photo));
+
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, second.StatusCode);
+        Assert.Equal(0, (await second.Content.ReadFromJsonAsync<AssetForgetResponse>())!.Forgotten);
+    }
+
+    [Fact]
+    public async Task Forget_TooManyOrBadHashes_Returns400()
+    {
+        await using var server = await StartAsync();
+        var token = await TokenAsync(server);
+        var tooMany = Enumerable.Range(0, 100_000).Select(i => i.ToString("x64")).ToArray(); // far over the limit
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await ForgetAsync(server, token)).StatusCode); // none
+        Assert.Equal(HttpStatusCode.BadRequest, (await ForgetAsync(server, token, "not-a-hash")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await ForgetAsync(server, token, tooMany)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Forget_WithoutLogin_Returns401()
+    {
+        await using var server = await StartAsync();
+
+        var response = await ForgetAsync(server, null, Hash(Photo));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
     // ----- What is stored -----
 
     [Fact]
@@ -300,6 +379,19 @@ public sealed class DeletedFingerprintTests
     {
         var request = new HttpRequestMessage(method, path);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return server.Client.SendAsync(request);
+    }
+
+    private static Task<HttpResponseMessage> ForgetAsync(ApiTestServer server, string? token, params string[] hashes)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/assets/deleted/forget")
+        {
+            Content = JsonContent.Create(new AssetForgetRequest { Hashes = [.. hashes] }),
+        };
+        if (token is not null)
+        {
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        }
         return server.Client.SendAsync(request);
     }
 

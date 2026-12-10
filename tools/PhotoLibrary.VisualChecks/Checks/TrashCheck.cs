@@ -17,7 +17,10 @@ namespace PhotoLibrary.VisualChecks.Checks;
 /// <item>1. Delete in the viewer: the question (focus on Cancel, Cancel, Esc or a tap beside it, confirm), a photo, a
 ///   video, the only item of a month, the oldest item.</item>
 /// <item>2. The Trash page: the items, "days left", thumbnails, top-bar link, and "Show more" (pages of 5).</item>
-/// <item>3. Restore. 4. Delete forever (files and row gone, storage sum down). 5. Empty trash.</item>
+/// <item>3. Restore. 4. Delete forever (files and row gone, storage sum down). 4b. (task 3.6) the photo stays deleted: its
+///   fingerprint is saved, <c>assets/check</c> says "deleted", the same file gets 409, "forget" makes it missing again, the
+///   upload works and the photo is back in the grid; step 0 also checks the fingerprints of the two items removed at start.
+///   5. Empty trash.</item>
 /// <item>6. No console errors. 7. <c>.devdata</c> untouched, no temp folder or port left behind.</item>
 /// </list>
 /// </summary>
@@ -43,11 +46,11 @@ public sealed class TrashCheck : IVisualCheck
     }
 
     /// <summary>A row of the copy's Assets table (read with SQLite).</summary>
-    private sealed record DbRow(string Id, string RelativePath, long SizeBytes);
+    private sealed record DbRow(string Id, string RelativePath, long SizeBytes, string Sha256 = "");
 
     private sealed record StartupCase(DbRow Due, DbRow PowerCut, long VisibleBefore, string LibraryListing);
 
-    private sealed class Ctx(CheckRun run, IPage page, Size size, DevApi api, CopyServer server, CancellationToken cancellationToken)
+    private sealed class Ctx(CheckRun run, IPage page, Size size, DevApi api, HttpClient http, CopyServer server, CancellationToken cancellationToken)
     {
         public CheckRun Run => run;
 
@@ -56,6 +59,8 @@ public sealed class TrashCheck : IVisualCheck
         public Size Size => size;
 
         public DevApi Api => api;
+
+        public HttpClient Http => http;
 
         public CopyServer Server => server;
 
@@ -121,7 +126,7 @@ public sealed class TrashCheck : IVisualCheck
             using var http = new HttpClient { BaseAddress = server.Address };
             var api = await DevApi.LoginAsync(http, run.Credentials, cancellationToken);
             var page = await run.NewPageAsync(size.Width, size.Height, size.IsMobile);
-            var c = new Ctx(run, page, size, api, server, cancellationToken);
+            var c = new Ctx(run, page, size, api, http, server, cancellationToken);
 
             await StartupStepAsync(c, startup);
             await PageLogin.LoginAsync(run, page, server.Address);
@@ -169,12 +174,12 @@ public sealed class TrashCheck : IVisualCheck
             connection.Open();
             using var command = connection.CreateCommand();
             command.CommandText =
-                "SELECT Id, RelativePath, SizeBytes, strftime('%Y-%m', TakenAtLocal) FROM Assets " +
+                "SELECT Id, RelativePath, SizeBytes, strftime('%Y-%m', TakenAtLocal), Sha256 FROM Assets " +
                 "WHERE DeletedAtUtc IS NULL AND Type = 'Photo' AND ThumbStatus = 'Ready'";
             using var reader = command.ExecuteReader();
             while (reader.Read())
             {
-                var row = new DbRow(Guid.Parse(reader.GetString(0)).ToString("D"), reader.GetString(1), reader.GetInt64(2));
+                var row = new DbRow(Guid.Parse(reader.GetString(0)).ToString("D"), reader.GetString(1), reader.GetInt64(2), reader.GetString(4));
                 if (File.Exists(OriginalPath(copy, row)) && File.Exists(ThumbPath(copy, row.Id, "small")) && File.Exists(ThumbPath(copy, row.Id, "preview")))
                 {
                     candidates.Add((reader.GetString(3), row));
@@ -221,6 +226,17 @@ public sealed class TrashCheck : IVisualCheck
         var expected = string.Join("\n", s.LibraryListing.Split('\n').Where(l => !l.StartsWith(OriginalPath(c.Copy, s.Due) + "|", StringComparison.OrdinalIgnoreCase)));
         c.Check(TimelineCheck.DescribeFiles(Path.Combine(c.Copy.StorageRoot, "library")) == expected,
             "start: no other file in library/ changed (name, size, date)");
+
+        // Task 3.6: both items that went at the start (the 30-day removal and the power-cut one) are remembered.
+        foreach (var (label, row) in new[] { ("the item that was 31 days in the trash", s.Due), ("the power-cut item", s.PowerCut) })
+        {
+            c.Check(Scalar(c.Copy, "SELECT COUNT(*) FROM DeletedFingerprints WHERE Sha256 = $hash", ("$hash", row.Sha256)) == 1,
+                $"start: {label} has its fingerprint saved (the photo will not be backed up again)");
+        }
+
+        var startAnswer = await c.Api.CheckAssetsAsync([s.Due.Sha256, s.PowerCut.Sha256], c.Token);
+        c.Check(startAnswer.Missing.Count == 0 && startAnswer.DeletedOnServer.OrderBy(h => h).SequenceEqual(new[] { s.Due.Sha256, s.PowerCut.Sha256 }.OrderBy(h => h)),
+            "start: assets/check lists both under deletedOnServer and none as missing");
 
         var buckets = await c.Api.GetBucketsAsync(c.Token);
         c.Check(buckets.Sum(b => b.Count) == s.VisibleBefore - 2,
@@ -452,6 +468,8 @@ public sealed class TrashCheck : IVisualCheck
         var row = ReadRow(c.Copy, item.Id);
         var original = OriginalPath(c.Copy, row);
         var sumBefore = Scalar(c.Copy, "SELECT COALESCE(SUM(SizeBytes), 0) FROM Assets");
+        var originalBytes = File.Exists(original) ? await File.ReadAllBytesAsync(original, c.Token) : []; // for the forget step: the very same file
+        var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(originalBytes));
         c.Check(File.Exists(original) && File.Exists(ThumbPath(c.Copy, item.Id, "small")), $"delete forever: \"{item.Name}\" has its original and thumbnails on disk before");
 
         await Press(c, c.Page.GetByTestId("nav-trash"));
@@ -462,6 +480,8 @@ public sealed class TrashCheck : IVisualCheck
 
         c.Check(await WaitUntilAsync(() => DialogIsOpenAsync(c)) && await Text(c, "confirm-title") == "Delete forever?", "delete forever: the question \"Delete forever?\" appears");
         c.Check(await FocusIsOnCancelAsync(c), "delete forever: the focus is on Cancel");
+        var question = await Text(c, "confirm-message");
+        c.Check(question == "This photo will be deleted from the server. It will not be backed up again from your phone. This cannot be undone.", $"delete forever: the question says it will not be backed up again (\"{question}\")");
         var colour = await ConfirmButtonColourAsync(c);
         c.Check(colour is { R: var r, G: var g, B: var b } && r > g + 80 && r > b + 80, $"delete forever: the \"Delete forever\" button is red (rgb {colour})");
         await c.Run.ScreenshotAsync(c.Page, $"4-question-{c.Size.Name}.png");
@@ -481,6 +501,69 @@ public sealed class TrashCheck : IVisualCheck
         c.Check(!File.Exists(ThumbPath(c.Copy, item.Id, "small")) && !File.Exists(ThumbPath(c.Copy, item.Id, "preview")), "delete forever: both its thumbnails are gone from the disk");
         var sumAfter = Scalar(c.Copy, "SELECT COALESCE(SUM(SizeBytes), 0) FROM Assets");
         c.Check(sumAfter == sumBefore - row.SizeBytes, $"delete forever: the storage sum went down by its size ({row.SizeBytes:N0} bytes: {sumBefore:N0} to {sumAfter:N0})");
+
+        await ForgetStepAsync(c, item, originalBytes, hash);
+    }
+
+    // ---- 4b. The photo stays deleted, until "forget" (task 3.6) ----
+
+    // The item was just deleted forever. The server must remember its fingerprint: check says "deleted", the same file
+    // is refused (409), "forget" makes it missing again, the upload works and the photo is back in the grid.
+    private static async Task ForgetStepAsync(Ctx c, Item item, byte[] originalBytes, string hash)
+    {
+        const string countFingerprint = "SELECT COUNT(*) FROM DeletedFingerprints WHERE Sha256 = $hash";
+        c.Check(originalBytes.Length > 0, $"forget: the original of \"{item.Name}\" was read before it was deleted ({originalBytes.Length:N0} bytes)");
+        c.Check(Scalar(c.Copy, countFingerprint, ("$hash", hash)) == 1, "forget: the server saved the fingerprint of the deleted photo (one row)");
+        c.Check(Scalar(c.Copy, "SELECT COUNT(*) FROM pragma_table_info('DeletedFingerprints')") == 3,
+            "forget: the fingerprint table has only 3 columns (user, fingerprint, date): no file name, no size");
+
+        var report = await c.Api.GetLibraryReportAsync(c.Token);
+        var inTable = Scalar(c.Copy, "SELECT COUNT(*) FROM DeletedFingerprints");
+        c.Check(report.DeletedFingerprints == inTable && report.DeletedFingerprintsPerUser.Sum(u => u.Count) == inTable && inTable >= 3,
+            $"forget: the library report counts the fingerprints ({report.DeletedFingerprints}; per user: {string.Join(", ", report.DeletedFingerprintsPerUser.Select(u => $"{u.UserName} {u.Count}"))})");
+
+        var answer = await c.Api.CheckAssetsAsync([hash], c.Token);
+        c.Check(answer.Missing.Count == 0 && answer.DeletedOnServer.SequenceEqual([hash]), "forget: assets/check says \"deleted on the server\" for it, not \"missing\"");
+
+        var refused = await TusUpload.StartOnlyAsync(c.Http, originalBytes, item.Name, DateTime.UtcNow, c.Token);
+        c.Check(refused == System.Net.HttpStatusCode.Conflict, $"forget: uploading the same file again is refused with 409 (got {(int)refused})");
+        c.Check(Scalar(c.Copy, "SELECT COUNT(*) FROM Assets WHERE Sha256 = $hash", ("$hash", hash)) == 0, "forget: still no row for it after the refused upload");
+
+        var forgotten = await c.Api.ForgetDeletedAsync([hash, hash.ToUpperInvariant()], c.Token); // twice in one call: counted once
+        c.Check(forgotten == 1 && Scalar(c.Copy, countFingerprint, ("$hash", hash)) == 0, $"forget: \"forget\" removed the fingerprint (answer {forgotten})");
+        c.Check(await c.Api.ForgetDeletedAsync([hash], c.Token) == 0, "forget: asking again is not an error (0 removed)");
+        answer = await c.Api.CheckAssetsAsync([hash], c.Token);
+        c.Check(answer.Missing.SequenceEqual([hash]) && answer.DeletedOnServer.Count == 0, "forget: assets/check says \"missing\" again, so the next backup uploads it");
+
+        var file = Path.Combine(c.Copy.Folder, "forget-" + Path.GetFileName(item.Name));
+        try
+        {
+            await File.WriteAllBytesAsync(file, originalBytes, c.Token);
+            await TusUpload.UploadAsync(c.Http, file, DateTime.UtcNow, c.Token);
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+
+        c.Check(Scalar(c.Copy, "SELECT COUNT(*) FROM Assets WHERE Sha256 = $hash AND DeletedAtUtc IS NULL", ("$hash", hash)) == 1, "forget: the upload works and the photo is a normal item again");
+        var newId = Guid.Parse(ReadText(c.Copy, "SELECT Id FROM Assets WHERE Sha256 = $hash", ("$hash", hash))).ToString("D");
+        var month = ReadText(c.Copy, "SELECT strftime('%Y-%m', TakenAtLocal) FROM Assets WHERE Sha256 = $hash", ("$hash", hash));
+        var saved = ReadRow(c.Copy, newId);
+        c.Check(File.Exists(OriginalPath(c.Copy, saved)) && new FileInfo(OriginalPath(c.Copy, saved)).Length == originalBytes.Length && Scalar(c.Copy, countFingerprint, ("$hash", hash)) == 0,
+            "forget: its original is on the disk again with the same size, and no fingerprint came back");
+
+        await Press(c, c.Page.GetByTestId("nav-photos"));
+        await c.Page.WaitForURLAsync(url => !url.EndsWith("/trash", StringComparison.Ordinal), new PageWaitForURLOptions { Timeout = 15_000 });
+        await c.Page.Locator("[data-testid=timeline] [data-testid=month]").First.WaitForAsync(new LocatorWaitForOptions { Timeout = 20_000 });
+        await c.Page.Locator($"[data-month='{month}']").ScrollIntoViewIfNeededAsync();
+        c.Check(await TimelineCheck.WaitUntilCountAsync(c.Page.Locator($"[data-testid=timeline] [data-asset='{newId}']"), 1, timeoutSeconds: 20),
+            "forget: the photo is in the grid again, in its month");
+        await c.Run.ScreenshotAsync(c.Page, $"4b-back-in-grid-{c.Size.Name}.png");
+
+        await Press(c, c.Page.GetByTestId("nav-trash"));
+        await c.Page.WaitForURLAsync(url => url.EndsWith("/trash", StringComparison.Ordinal), new PageWaitForURLOptions { Timeout = 15_000 });
+        await c.Page.GetByTestId("trash-count").WaitForAsync(new LocatorWaitForOptions { Timeout = 20_000 });
     }
 
     // ---- 5. Empty trash ----
@@ -495,7 +578,7 @@ public sealed class TrashCheck : IVisualCheck
         await Press(c, c.Page.GetByTestId("trash-empty"));
         c.Check(await WaitUntilAsync(() => DialogIsOpenAsync(c)) && await Text(c, "confirm-title") == "Empty the trash?", "empty trash: the question \"Empty the trash?\" appears");
         var message = await Text(c, "confirm-message");
-        c.Check(message == $"{count} items will be deleted forever. This cannot be undone.", $"empty trash: the question names the number (\"{message}\")");
+        c.Check(message == $"{count} items will be deleted forever. They will not be backed up again from your phone. This cannot be undone.", $"empty trash: the question names the number (\"{message}\")");
         await c.Run.ScreenshotAsync(c.Page, $"5-empty-question-{c.Size.Name}.png");
 
         await Press(c, c.Page.GetByTestId("confirm-cancel"));
@@ -751,6 +834,20 @@ public sealed class TrashCheck : IVisualCheck
         }
 
         return Convert.ToInt64(command.ExecuteScalar() ?? 0L, CultureInfo.InvariantCulture);
+    }
+
+    private static string ReadText(StorageCopy copy, string sql, params (string Name, object Value)[] parameters)
+    {
+        using var connection = Open(copy, write: false);
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        foreach (var (name, value) in parameters)
+        {
+            command.Parameters.AddWithValue(name, value);
+        }
+
+        return Convert.ToString(command.ExecuteScalar(), CultureInfo.InvariantCulture) ?? "";
     }
 
     private static void Execute(StorageCopy copy, string sql, params (string Name, object Value)[] parameters)

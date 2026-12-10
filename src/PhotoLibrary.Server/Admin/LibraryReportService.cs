@@ -50,6 +50,14 @@ public sealed class LibraryReportService(PhotoLibraryDbContext db, StorageLayout
             .Select(a => new FailedAsset(a.Id, a.OriginalFileName, a.RelativePath, a.ThumbError))
             .ToListAsync(cancellationToken);
 
+        // 5. How many fingerprints of items deleted forever are remembered, per user (a count only, task 3.6b).
+        var perUser = await (from f in db.DeletedFingerprints
+                             join u in db.Users on f.OwnerId equals u.Id
+                             group f by u.UserName into g
+                             orderby g.Key
+                             select new UserFingerprintCount(g.Key!, g.Count()))
+            .ToListAsync(cancellationToken);
+
         return new LibraryReportResponse(
             Assets: rowPaths.Count,
             Photos: counts.Where(c => c.Type == AssetType.Photo).Sum(c => c.Count),
@@ -64,7 +72,11 @@ public sealed class LibraryReportService(PhotoLibraryDbContext db, StorageLayout
             FilesInLibrary: diskSet.Count,
             RowsWithoutFile: rowSet.Count(path => !diskSet.Contains(path)),
             FilesWithoutRow: diskSet.Count(path => !rowSet.Contains(path)),
-            Failed: failed);
+            Failed: failed)
+        {
+            DeletedFingerprints = perUser.Sum(u => u.Count),
+            DeletedFingerprintsPerUser = perUser,
+        };
     }
 
     /// <summary>The paths of all files in library/, in the form saved in the database ("library/...").</summary>

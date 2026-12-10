@@ -18,6 +18,7 @@ internal static class AssetEndpoints
         // All need a valid access token (the group rule).
         assets.MapGet("", ListAsync);
         assets.MapPost("/check", CheckAsync);
+        assets.MapPost("/deleted/forget", ForgetAsync);
         assets.MapGet("/{id:guid}/thumbnail", ThumbnailAsync);
         assets.MapGet("/{id:guid}/original", OriginalAsync);
         assets.MapDelete("/{id:guid}", MoveToTrashAsync);
@@ -161,26 +162,67 @@ internal static class AssetEndpoints
         IOptions<PhotoLibraryOptions> options,
         CancellationToken cancellationToken)
     {
-        var maxHashes = options.Value.MaxHashesPerCheck;
-
-        if (request.Hashes.Count == 0)
+        var hashes = ReadHashes(request.Hashes, options.Value.MaxHashesPerCheck, out var error);
+        if (hashes is null)
         {
-            return HashesError("Send at least one hash.");
+            return error!;
         }
 
-        if (request.Hashes.Count > maxHashes)
+        var ownerId = UserId(user);
+        var result = await checker.CheckAsync(ownerId, hashes, cancellationToken);
+        return TypedResults.Ok(new AssetCheckResponse(result.Missing) { DeletedOnServer = result.DeletedOnServer });
+    }
+
+    /// <summary>
+    /// 200 <c>{ "forgotten": n }</c>: the user's remembered fingerprints for these hashes are removed, so the next
+    /// backup uploads these photos again (task 3.6b). Only the logged-in user's own are touched; a hash that is not
+    /// remembered is not an error, so the call may be sent twice. Same rules for the list as <c>check</c>; else 400.
+    /// </summary>
+    private static async Task<Results<Ok<AssetForgetResponse>, ValidationProblem>> ForgetAsync(
+        AssetForgetRequest request,
+        ClaimsPrincipal user,
+        AssetCheckService checker,
+        IOptions<PhotoLibraryOptions> options,
+        CancellationToken cancellationToken)
+    {
+        var hashes = ReadHashes(request.Hashes, options.Value.MaxHashesPerCheck, out var error);
+        if (hashes is null)
         {
-            return HashesError($"Send at most {maxHashes} hashes at a time, not {request.Hashes.Count}.");
+            return error!;
+        }
+
+        var forgotten = await checker.ForgetAsync(UserId(user), hashes, cancellationToken);
+        return TypedResults.Ok(new AssetForgetResponse(forgotten));
+    }
+
+    /// <summary>
+    /// The rules for a list of hashes (the same for <c>check</c> and <c>forget</c>): 1 to <paramref name="maxHashes"/>,
+    /// each 64 hex characters. Gives them in lower case, each once, in the order sent; or null and a 400 answer.
+    /// </summary>
+    private static List<string>? ReadHashes(List<string> sent, int maxHashes, out ValidationProblem? error)
+    {
+        error = null;
+        if (sent.Count == 0)
+        {
+            error = HashesError("Send at least one hash.");
+            return null;
+        }
+
+        if (sent.Count > maxHashes)
+        {
+            error = HashesError($"Send at most {maxHashes} hashes at a time, not {sent.Count}.");
+            return null;
         }
 
         // Lower case, and each hash only once. A HashSet remembers which ones we have seen.
         var hashes = new List<string>();
         var seen = new HashSet<string>();
-        foreach (var value in request.Hashes)
+        foreach (var value in sent)
         {
             if (!Sha256Hash.TryNormalize(value, out var hash))
             {
-                return HashesError($"'{value}' is not a SHA-256 hash (64 hex characters).");
+                error = HashesError($"'{value}' is not a SHA-256 hash (64 hex characters).");
+                return null;
             }
             if (seen.Add(hash))
             {
@@ -188,9 +230,7 @@ internal static class AssetEndpoints
             }
         }
 
-        var ownerId = UserId(user);
-        var result = await checker.CheckAsync(ownerId, hashes, cancellationToken);
-        return TypedResults.Ok(new AssetCheckResponse(result.Missing) { DeletedOnServer = result.DeletedOnServer });
+        return hashes;
     }
 
     private static ValidationProblem HashesError(string message) => Error("hashes", message);

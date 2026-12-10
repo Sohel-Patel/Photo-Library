@@ -112,6 +112,24 @@ public sealed class DevApi
         }
     }
 
+    /// <summary>The duplicate check of the phone (<c>assets/check</c>): which of these hashes are missing, which were deleted forever.</summary>
+    public async Task<AssetCheckResponse> CheckAssetsAsync(IEnumerable<string> hashes, CancellationToken cancellationToken)
+    {
+        using var response = await _http.PostAsJsonAsync("api/v1/assets/check", new AssetCheckRequest { Hashes = [.. hashes] }, cancellationToken);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<AssetCheckResponse>(cancellationToken)
+            ?? throw new VisualCheckException("The check answer was empty.");
+    }
+
+    /// <summary>"Forget" (task 3.6b): the server drops its memory of these deleted photos. Gives the number it really removed.</summary>
+    public async Task<int> ForgetDeletedAsync(IEnumerable<string> hashes, CancellationToken cancellationToken)
+    {
+        using var response = await _http.PostAsJsonAsync("api/v1/assets/deleted/forget", new AssetForgetRequest { Hashes = [.. hashes] }, cancellationToken);
+        response.EnsureSuccessStatusCode();
+        return (await response.Content.ReadFromJsonAsync<AssetForgetResponse>(cancellationToken))?.Forgotten
+            ?? throw new VisualCheckException("The forget answer was empty.");
+    }
+
     /// <summary>The library report (counts, thumbnail status, failed items with their reason). The dev user must be an admin.</summary>
     public async Task<LibraryReportResponse> GetLibraryReportAsync(CancellationToken cancellationToken) =>
         await _http.GetFromJsonAsync<LibraryReportResponse>("api/v1/admin/library-report", cancellationToken)
