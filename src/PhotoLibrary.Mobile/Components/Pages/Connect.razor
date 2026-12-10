@@ -5,16 +5,32 @@
 @inject ServerConnection Connection
 @inject ConnectNotice Notice
 @inject NavigationManager Navigation
+@inject IQrScanner Scanner
+@inject PhonePairing Pairing
 
 <PageTitle>Connect to your server</PageTitle>
 
 <h1 data-testid="connect-title">Connect to your server</h1>
-<p>Type the address of your PhotoLibrary server. It is the address of the computer that keeps your photos.</p>
+<p>On the computer, open the web app, choose <strong>Connect a phone</strong>, then scan the QR code it shows.</p>
 
 @if (Notice.Text is not null)
 {
     <div class="error-box" role="alert" data-testid="connect-notice">@Notice.Text</div>
 }
+
+<div class="scan-block">
+    <button type="button" class="scan-button" data-testid="scan-button" disabled="@(_busy || _scanning)" @onclick="ScanAsync">@(_scanning ? "Scanning..." : "Scan QR code")</button>
+    @if (_scanNote is not null)
+    {
+        <div class="note-box" role="status" data-testid="scan-note">@_scanNote</div>
+    }
+    @if (_scanError is not null)
+    {
+        <div class="error-box" role="alert" data-testid="scan-error">@_scanError</div>
+    }
+</div>
+
+<p class="or-type" data-testid="or-type">Or type the address of your PhotoLibrary server. It is the address of the computer that keeps your photos.</p>
 
 <form class="connect-form" @onsubmit="ConnectAsync" @onsubmit:preventDefault>
     <label for="server-address">Server address</label>
@@ -55,8 +71,40 @@
                    OnCancel="StopAsking" />
 }
 
+@if (_pairQuestion is not null)
+{
+    @if (_pairQuestion.Question == PairingQuestion.SameServer)
+    {
+        <ConfirmDialog Title="Log in with this code?"
+                       Message="@PairingTexts.SameServerQuestion"
+                       ConfirmText="Log in with this code"
+                       Danger="false"
+                       OnConfirm="PairConfirmedAsync"
+                       OnCancel="StopPairQuestion" />
+    }
+    else
+    {
+        <ConfirmDialog Title="Connect to a different server?"
+                       Message="@OtherServerMessage"
+                       ConfirmText="Log out and connect"
+                       Danger="false"
+                       OnConfirm="PairConfirmedAsync"
+                       OnCancel="StopPairQuestion" />
+    }
+}
+
 @code {
+    private readonly string _deviceName = DeviceNames.FromPhone(DeviceInfo.Current.Name, DeviceInfo.Current.Model);
+    private string? _scanNote;
+    private string? _scanError;
+    private bool _scanning;
+    private string? _scannedText; // the QR text lives only here, only while the question is open, and is never logged or saved
+    private PairingResult? _pairQuestion;
     private string _typed = "";
+
+    private string OtherServerMessage =>
+        $"This is a different server ({_pairQuestion?.ServerName}). " +
+        $"You are logged in to {Connection.Current?.ServerName ?? Connection.Current?.Address.Authority}, and you will be logged out of it.";
     private string? _error;
     private string? _note;
     private bool _busy;
@@ -117,6 +165,86 @@
     }
 
     private void StopAsking() => _askingAbout = null;
+
+    private async Task ScanAsync()
+    {
+        if (_busy || _scanning)
+        {
+            return;
+        }
+
+        _scanning = true;
+        _scanNote = null;
+        _scanError = null;
+        _error = null;
+        Notice.Show(null);
+        try
+        {
+            var scan = await Scanner.ScanAsync(CancellationToken.None);
+            switch (scan.Outcome)
+            {
+                case ScanOutcome.Cancelled:
+                    _scanNote = "Scan cancelled.";
+                    break;
+                case ScanOutcome.NotAvailable:
+                    _scanError = scan.Reason;
+                    break;
+                default:
+                    _scannedText = scan.Text;
+                    await PairAsync(confirmed: false);
+                    break;
+            }
+        }
+        finally
+        {
+            _scanning = false;
+        }
+    }
+
+    private async Task PairConfirmedAsync()
+    {
+        _pairQuestion = null;
+        _scanning = true;
+        try
+        {
+            await PairAsync(confirmed: true);
+        }
+        finally
+        {
+            _scanning = false;
+        }
+    }
+
+    private void StopPairQuestion()
+    {
+        _pairQuestion = null;
+        _scannedText = null;
+    }
+
+    // One step of PhonePairing. After a "yes" it checks everything again, so nothing is trusted from the first call.
+    private async Task PairAsync(bool confirmed)
+    {
+        var result = await Pairing.PairAsync(_scannedText, _deviceName, confirmed, CancellationToken.None);
+        switch (result.Outcome)
+        {
+            case PairingOutcome.NeedsConfirmation:
+                _pairQuestion = result; // _scannedText stays until the answer
+                return;
+            case PairingOutcome.Paired:
+                _scannedText = null;
+                Navigation.NavigateTo("", replace: true);
+                return;
+            case PairingOutcome.GoToLogin:
+                _scannedText = null;
+                Notice.Show(result.Message); // the Login screen shows it; the password still works
+                Navigation.NavigateTo("login", replace: true);
+                return;
+            default:
+                _scannedText = null;
+                _scanError = result.Message;
+                return;
+        }
+    }
 
     private void GoHome() => Navigation.NavigateTo("", replace: true);
 

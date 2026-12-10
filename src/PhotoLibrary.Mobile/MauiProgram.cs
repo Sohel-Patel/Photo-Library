@@ -98,6 +98,15 @@ public static class MauiProgram
 
         services.AddSingleton<ServerSwitcher>();
         services.AddSingleton<AppStart>();
+
+        // "Scan QR code" on the Connect screen (task 3.5d): Google's scanner reads the code, PhonePairing does the rest.
+#if DEBUG
+        // Debug builds only: a file in the app's private folder takes the place of the camera (see DebugScanFile).
+        services.AddSingleton<IQrScanner>(_ => new DebugScanFile(new GoogleQrScanner(), FileSystem.AppDataDirectory));
+#else
+        services.AddSingleton<IQrScanner, GoogleQrScanner>();
+#endif
+        services.AddSingleton<PhonePairing>();
     }
 
     private static HttpMessageHandler NewChain(IServiceProvider services) =>

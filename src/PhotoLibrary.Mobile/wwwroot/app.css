@@ -112,6 +112,19 @@ button:disabled {
     margin-top: 16px;
 }
 
+/* "Scan QR code": the big button above the address box (task 3.5d). */
+.scan-block .scan-button {
+    display: block;
+    width: 100%;
+    min-height: 56px;
+    margin-top: 16px;
+    font-size: 1.15rem;
+}
+
+.or-type {
+    margin-top: 24px;
+}
+
 .connect-form .hint {
     margin-top: 6px;
 }

@@ -2,6 +2,7 @@
 @inject ServerConnection Connection
 @inject AuthSession Session
 @inject BackController Back
+@inject ConnectNotice Notice
 @inject NavigationManager Navigation
 
 <PageTitle>Log in</PageTitle>
@@ -12,6 +13,12 @@
     <p class="brand" data-testid="server-name">@(Connection.Current?.ServerName ?? "PhotoLibrary")</p>
     <p class="hint" data-testid="server-address-text">@Connection.Current?.Address.Authority</p>
 
+    @if (_notice is not null)
+    {
+        @* Why the person is here: for example "This code has expired." after a scan. The password still works. *@
+        <div class="error-box" role="alert" data-testid="login-notice">@_notice</div>
+    }
+
     <LoginForm DeviceName="@_deviceName" OnLoggedIn="GoHome" />
 
     <button type="button" class="button-secondary" data-testid="change-server" @onclick="ChangeServer">Change server</button>
@@ -20,6 +27,7 @@
 @code {
     private readonly string _deviceName = DeviceNames.FromPhone(DeviceInfo.Current.Name, DeviceInfo.Current.Model);
     private bool _ready;
+    private string? _notice;
 
     protected override async Task OnInitializedAsync()
     {
@@ -33,6 +41,12 @@
         {
             Navigation.NavigateTo("", replace: true); // nothing to do here
             return;
+        }
+
+        _notice = Notice.Text; // shown once: take it and clear it, so it does not come back on the Connect screen
+        if (_notice is not null)
+        {
+            Notice.Show(null);
         }
 
         _ready = true;

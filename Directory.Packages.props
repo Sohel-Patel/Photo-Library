@@ -39,6 +39,8 @@
     <PackageVersion Include="Microsoft.Maui.Controls" Version="$(MauiVersion)" />
     <PackageVersion Include="Microsoft.AspNetCore.Components.WebView.Maui" Version="$(MauiVersion)" />
     <PackageVersion Include="Microsoft.Extensions.Logging.Debug" Version="10.0.16" />
+    <!-- Google's code scanner (Google Play services): its own scanner screen opens over the app, so the app needs no camera permission (task 3.5d). -->
+    <PackageVersion Include="Xamarin.GooglePlayServices.Code.Scanner" Version="116.1.0.12" />
 
     <!-- Tools -->
     <PackageVersion Include="Microsoft.Playwright" Version="1.65.2" />
