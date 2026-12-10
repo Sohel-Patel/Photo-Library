@@ -3,6 +3,9 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
     <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.Server" />
+    <!-- Only here to use the patched versions of two packages that come in through the ones above (see Directory.Packages.props, "Security pins"). -->
+    <PackageReference Include="System.Text.Json" />
+    <PackageReference Include="Microsoft.Bcl.Cryptography" />
     <PackageReference Include="Serilog.AspNetCore" />
     <PackageReference Include="Serilog.Sinks.File" />
     <PackageReference Include="tusdotnet" />
