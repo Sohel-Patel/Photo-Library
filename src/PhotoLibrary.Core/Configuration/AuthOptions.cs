@@ -40,4 +40,10 @@ public sealed class AuthOptions
     /// A second wall behind the unguessable code: that endpoint needs no login.
     /// </summary>
     public int PairAttemptsPerMinute { get; set; }
+
+    /// <summary>
+    /// The most login tries per minute (from one network address) the login endpoint accepts, right or wrong. More get 429.
+    /// This is a second wall next to the lockout of the account (<see cref="MaxFailedLogins"/>), which stays as it is.
+    /// </summary>
+    public int LoginAttemptsPerMinute { get; set; }
 }

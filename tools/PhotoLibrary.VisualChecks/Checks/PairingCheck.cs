@@ -23,7 +23,7 @@ namespace PhotoLibrary.VisualChecks.Checks;
 /// and the <c>/pair</c> page (it shows the "open the app" text and sends the secret code nowhere).
 /// </para>
 /// </summary>
-public sealed class PairingCheck : IVisualCheck
+public sealed partial class PairingCheck : IVisualCheck
 {
     private const string ServerName = "Pairing PC";
     private const string FixedAddress = "http://127.0.0.1:5999";
@@ -32,14 +32,22 @@ public sealed class PairingCheck : IVisualCheck
     public string Name => "3.5";
 
     public string Description =>
-        "Pairing with a QR code (so far Part A, the web page): top bar link, QR read back with ZXing, no secrets or localhost in it, "
-        + "new code cancels the old, a phone is named, \"That was not me\", leaving cancels, expired, /pair page sends nothing";
+        "Pairing with a QR code. Part A (web): top bar link, QR read back with ZXing, no secrets or localhost in it, new code cancels the old, "
+        + "a phone is named, \"That was not me\", leaving cancels, expired, /pair page sends nothing, calm \"too many tries\" on the login page. "
+        + "Part B (the phone): scanner + Back, pair, used / expired / cancelled / other server / public http / not a code, already logged in, "
+        + "\"too many tries\". Part C: the Release app has no scan-file code";
 
     public bool NeedsLogin => false;
 
     private CheckRun _run = null!;
     private DevCredentials _credentials = null!;
     private HttpClient _anonymous = null!;
+
+    /// <summary>
+    /// The parts to run, from <c>PL_CHECK_35_PARTS</c> (for example <c>B</c>). Only for hunting a failure: a formal run has all three, <c>ABC</c>.
+    /// </summary>
+    internal static string PartsToRun(string? setting) =>
+        string.IsNullOrWhiteSpace(setting) ? "ABC" : new string([.. setting.ToUpperInvariant().Where(letter => letter is 'A' or 'B' or 'C').Distinct()]);
 
     public async Task RunAsync(CheckRun run, DevApi? api, CancellationToken cancellationToken)
     {
@@ -51,6 +59,11 @@ public sealed class PairingCheck : IVisualCheck
         _run = run;
         _credentials = credentials!;
         var repoRoot = TempServer.FindRepoRoot(AppContext.BaseDirectory);
+        var parts = PartsToRun(Environment.GetEnvironmentVariable("PL_CHECK_35_PARTS"));
+        if (parts != "ABC")
+        {
+            run.Note($"NOT a formal run: only part(s) {parts} (PL_CHECK_35_PARTS)");
+        }
 
         var leftovers = StorageCopy.DeleteLeftovers(StorageCopy.DefaultParent);
         if (leftovers > 0)
@@ -58,12 +71,35 @@ public sealed class PairingCheck : IVisualCheck
             run.Note($"deleted {leftovers} leftover temp folder(s) of an earlier run that crashed");
         }
 
+        if (parts.Contains('A'))
+        {
+            await PartARunAsync(repoRoot, cancellationToken);
+        }
+
+        if (parts.Contains('B'))
+        {
+            await PartBAsync(repoRoot, cancellationToken);
+        }
+
+        if (parts.Contains('C'))
+        {
+            await PartCAsync(repoRoot, cancellationToken);
+        }
+
+        _run.CheckBrowserErrors();
+        run.Check(StorageCopy.FindLeftovers(StorageCopy.DefaultParent).Count == 0, "No temp copy is left behind");
+    }
+
+    private async Task PartARunAsync(string repoRoot, CancellationToken cancellationToken)
+    {
+        var run = _run;
         var copy = StorageCopy.CreateEmpty(StorageCopy.DefaultParent, StorageCopy.PrefixOfCheck35);
         CopyServer? server = null;
         try
         {
+            // The login limit is small here, so the login page's calm "too many tries" message can be seen (the end of Part A).
             server = await CopyServer.StartAsync(
-                repoRoot, copy, ["--PairingAddresses:0", FixedAddress, "--Auth:PairingCodeMinutes", "1"], cancellationToken);
+                repoRoot, copy, ["--PairingAddresses:0", FixedAddress, "--Auth:PairingCodeMinutes", "1", "--Auth:LoginAttemptsPerMinute", "5"], cancellationToken);
             _anonymous = new HttpClient { BaseAddress = server.Address };
             using (var setup = await _anonymous.PostAsJsonAsync(
                        "api/v1/setup",
@@ -77,6 +113,7 @@ public sealed class PairingCheck : IVisualCheck
             await PartAAsync(server.Address, "desktop", 1280, 800, isMobile: false, withExpiry: true, cancellationToken);
             await PartAAsync(server.Address, "phone", 390, 844, isMobile: true, withExpiry: false, cancellationToken);
             await PairPageAsync(server.Address);
+            await LoginLimitOnTheWebPageAsync(server.Address);
         }
         finally
         {
@@ -88,8 +125,46 @@ public sealed class PairingCheck : IVisualCheck
                 run.Check(server.FolderDeleted, "The temp folder is deleted");
             }
         }
+    }
 
-        _run.CheckBrowserErrors();
+    // The web login page: after too many tries from this computer the page says so calmly, not "wrong password".
+    private async Task LoginLimitOnTheWebPageAsync(Uri server)
+    {
+        var page = await _run.NewPageAsync(390, 844, isMobile: true);
+        _run.ExpectErrorAnswer("/api/v1/auth/login", 401);
+        _run.ExpectErrorAnswer("/api/v1/auth/login", 429);
+        await page.GotoAsync(Url(server, "/"));
+        await page.WaitForURLAsync("**/login**", new PageWaitForURLOptions { Timeout = 30_000 });
+
+        // A user name that does not exist: no account can be locked by these tries. At most 5 tries a minute are answered.
+        var texts = new List<string>();
+        for (var attempt = 1; attempt <= 14; attempt++)
+        {
+            await page.GetByLabel("User name", new PageGetByLabelOptions { Exact = true }).FillAsync("nobody-at-all");
+            await page.GetByLabel("Password", new PageGetByLabelOptions { Exact = true }).FillAsync("not a password 1");
+            // Wait for the server's answer to THIS try, so an error text left by the try before is never read.
+            await page.RunAndWaitForResponseAsync(
+                () => page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Log in" }).ClickAsync(),
+                r => r.Url.EndsWith("/api/v1/auth/login", StringComparison.Ordinal),
+                new PageRunAndWaitForResponseOptions { Timeout = 30_000 });
+            await page.WaitForFunctionAsync("() => !document.querySelector('form.login-form button[type=submit]').disabled");
+            await page.Locator("form.login-form .error-box").WaitForAsync(Opts);
+            var text = (await page.Locator("form.login-form .error-box").InnerTextAsync()).Trim();
+            texts.Add(text);
+            if (text.StartsWith("Too many tries", StringComparison.Ordinal))
+            {
+                break;
+            }
+        }
+
+        var last = texts[^1];
+        _run.Check(last == "Too many tries. Wait a minute and try again.", $"[login limit] After {texts.Count} tries the login page says \"{last}\"");
+        _run.Check(texts.Count > 1 && texts[..^1].All(t => t.Contains("Wrong user name or password", StringComparison.Ordinal)),
+            "[login limit] Before the limit, a wrong password still says \"Wrong user name or password\"");
+        _run.Check(!last.Contains("Wrong", StringComparison.OrdinalIgnoreCase) && await page.Locator("form.login-form [role=alert]").CountAsync() == 1,
+            "[login limit] The message is the form's one alert box, and it does not say \"wrong password\"");
+        await _run.ScreenshotAsync(page, "A7-login-too-many-tries.png");
+        _run.Check(await NothingSticksOutAsync(page), "[login limit] nothing sticks out to the side");
     }
 
     private static string Url(Uri server, string path) => new Uri(server, path.TrimStart('/')).AbsoluteUri;

@@ -86,6 +86,21 @@ public class QrScannerTests
     }
 
     [Fact]
+    public void TheScanner_HandlesBackAsACancel_WithItsOwnListener_NotTheAsAsyncHelper()
+    {
+        // Found on the Oppo in task 3.5e: Back in Google's scanner closed the whole app, because the library helper AsAsync
+        // calls SetException(null) when the task is cancelled, and that throws inside Android's callback.
+        var scanner = MobileProjectFiles.Read("Connect", "GoogleQrScanner.cs");
+        var code = string.Join('\n', scanner.Split('\n').Where(line => !line.TrimStart().StartsWith("//", StringComparison.Ordinal)));
+
+        Assert.DoesNotContain(".AsAsync", code);
+        Assert.Contains("IOnCanceledListener", scanner);
+        Assert.Contains("AddOnCanceledListener", scanner);
+        Assert.Contains("TrySetCanceled", scanner);
+        Assert.Contains("ScanResult.Cancelled()", scanner);
+    }
+
+    [Fact]
     public void TheScanner_IsRegistered_AndPairingRulesAreRegistered()
     {
         var program = MobileProjectFiles.Read("MauiProgram.cs");

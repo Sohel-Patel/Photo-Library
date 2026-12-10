@@ -73,7 +73,10 @@ public sealed class AuthSession(
     /// <summary>The name of the lock that all tabs share while one of them refreshes.</summary>
     public const string RefreshLockName = "photolibrary-token-refresh";
 
-    public const string CannotReachServer = "Cannot reach the server. Check that it is running, then try again.";
+    /// <summary>The server said 429 to a login. The same words as the server's own answer; the app shows them even if the answer's text differs.</summary>
+    public const string TooManyTries = "Too many tries. Wait a minute and try again.";
+
+    public const string CannotReachServer ="Cannot reach the server. Check that it is running, then try again.";
 
     private readonly SemaphoreSlim _refreshInThisTab = new(1, 1);
     private ITimer? _timer;
@@ -119,6 +122,12 @@ public sealed class AuthSession(
 
         using (response)
         {
+            if (response.StatusCode == HttpStatusCode.TooManyRequests)
+            {
+                // Always our own calm words: this is not "wrong password" (the password was not even looked at).
+                return LoginResult.Failed(TooManyTries);
+            }
+
             if (!response.IsSuccessStatusCode)
             {
                 return LoginResult.Failed(await ReadProblemTitleAsync(response, cancellationToken)

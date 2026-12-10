@@ -29,7 +29,10 @@ public sealed class GoogleQrScanner : IQrScanner
                 .SetBarcodeFormats(Barcode.FormatQrCode)!
                 .Build()!;
             var scanner = GmsBarcodeScanning.GetClient(context, options);
-            var barcode = (Barcode?)await scanner.StartScan().AsAsync<Barcode>();
+            // Not AsAsync: when the person presses Back, that helper calls SetException(null), which throws inside Android's callback and closes the app.
+            var listener = new ScanListener();
+            _ = scanner.StartScan()!.AddOnSuccessListener(listener)!.AddOnFailureListener(listener)!.AddOnCanceledListener(listener);
+            var barcode = await listener.Result.Task;
             var text = barcode?.RawValue;
             return string.IsNullOrEmpty(text) ? ScanResult.Cancelled() : ScanResult.Scanned(text);
         }
@@ -59,4 +62,20 @@ public sealed class GoogleQrScanner : IQrScanner
 
         return "The scanner could not start. Try again, or type the address instead.";
     }
+}
+
+/// <summary>
+/// Hears how Google's scanner ended: a code (success), Back or the close button (cancelled), or a problem (failure). Each way ends the
+/// task in a normal way, so a cancel can never throw inside Android's own callback.
+/// </summary>
+internal sealed class ScanListener : Java.Lang.Object,
+    Android.Gms.Tasks.IOnSuccessListener, Android.Gms.Tasks.IOnFailureListener, Android.Gms.Tasks.IOnCanceledListener
+{
+    public TaskCompletionSource<Barcode?> Result { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public void OnSuccess(Java.Lang.Object? result) => Result.TrySetResult(result as Barcode);
+
+    public void OnFailure(Java.Lang.Exception e) => Result.TrySetException(new InvalidOperationException(e.Message ?? "The scanner failed."));
+
+    public void OnCanceled() => Result.TrySetCanceled();
 }

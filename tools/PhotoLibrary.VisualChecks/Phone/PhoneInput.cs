@@ -25,6 +25,37 @@ public static partial class PhoneInput
         return "'" + text.Replace(' ', '\u0001').Replace("'", "'\\''").Replace("\u0001", "%s") + "'";
     }
 
+    /// <summary>The name of the Debug-only file that takes the place of the camera (<c>DebugScanFile</c> in the app).</summary>
+    public const string ScanFileName = "pairing-scan.txt";
+
+    /// <summary>
+    /// The shell script that writes <paramref name="text"/> into the Debug app's scan file (<c>files/pairing-scan.txt</c>), for
+    /// <c>adb shell run-as com.suhel.photos sh -c '&lt;script&gt;'</c>. The script goes inside single quotes, so the text must not hold one,
+    /// and it holds no line break. Every character that is not a letter, a digit or one of <c>. _ : / = -</c> gets a backslash, so the phone's
+    /// shell reads it as plain text (a QR text has <c>#</c>, <c>&amp;</c> and <c>%</c>, which a shell would act on).
+    /// </summary>
+    public static string ScanFileScript(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (text.Any(character => character is < ' ' or > '~' or '\''))
+        {
+            throw new VisualCheckException("The scan file text can only hold plain visible characters, no line break and no single quote.");
+        }
+
+        var escaped = new System.Text.StringBuilder();
+        foreach (var character in text)
+        {
+            if (!(char.IsAsciiLetterOrDigit(character) || character is '.' or '_' or ':' or '/' or '=' or '-'))
+            {
+                escaped.Append('\\');
+            }
+
+            escaped.Append(character);
+        }
+
+        return $"mkdir -p files; printf %s {escaped} > files/{ScanFileName}";
+    }
+
     /// <summary>The adb arguments that make the phone's port <paramref name="phonePort"/> lead to the port <paramref name="pcPort"/> on this computer.</summary>
     public static IReadOnlyList<string> ReverseArguments(int phonePort, int pcPort) =>
         ["reverse", $"tcp:{phonePort}", $"tcp:{pcPort}"];

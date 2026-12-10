@@ -154,10 +154,10 @@ public class Asset
 | POST | `/api/v1/setup/storage` | Setup mode only. Makes the storage folders, writes `StorageRoot` into the config file, answers 202, then the server restarts in normal mode |
 | POST | `/api/v1/setup` | First run only (409 after). Admin account plus optional `ServerName` and `MaxStorageGb`; all or nothing |
 | GET | `/api/v1/admin/phone-addresses` | Admin only. Addresses a phone on the home network can open (empty if `ListenOnNetwork` is false or there is no home network) |
-| POST | `/api/v1/auth/login` | Access + refresh token |
+| POST | `/api/v1/auth/login` | Access + refresh token. Limited per network address (`Auth:LoginAttemptsPerMinute`, default 20, 429 with Retry-After); the per-account lockout (401) is a separate rule |
 | POST | `/api/v1/auth/refresh` | New access token |
 | POST | `/api/v1/auth/logout` | Logs this device out (its refresh token stops working) |
-| POST | `/api/v1/devices/pair` | QR pairing code -> device tokens |
+| POST | `/api/v1/devices/pair` | QR pairing code -> device tokens. Limited per network address (`Auth:PairAttemptsPerMinute`, default 10, 429 with Retry-After) |
 | POST | `/api/v1/assets/check` | Hashes in, missing hashes out |
 | POST, PATCH, HEAD | `/api/v1/uploads` | Resumable upload (tus) |
 | GET | `/api/v1/timeline/buckets` | Photo count per month |
@@ -179,7 +179,7 @@ public class Asset
 
 ## Security
 
-- Identity password hashing, lockout after failed logins.
+- Identity password hashing, lockout after failed logins (per account). Login and pairing are also limited per network address (429 with Retry-After; the apps show "Too many tries. Wait a minute and try again.", never "wrong password").
 - 15-minute access token + one refresh token per device, stored hashed; revoke from settings.
 - Every file request checks the owner.
 - Server builds all paths; client file names never choose a folder.
@@ -443,6 +443,8 @@ Progress:
   second test device, screen edges, sizes from 320 px to tablets, landscape, text up to 200 %, check `3.R` on the Oppo and
   the emulator, `3.R-web`). Plan approved 2026-12-08 with the owner's answers: `docs/tasks/3.R-every-screen.md`.
   **Task 3.R is done (2026-12-10):** 3.Ra to 3.Re built, the final gate passes on the Oppo and on the emulator (all phone checks, `3.R`, `3.R-web`, 2.4, 2.5, 2.6). Result and measured times: "Final result of 3.Re" in that file. Next: 3.5b (the QR web page).
+  **Task 3.5 is done (2026-12-10, waiting for the owner's review):** 3.5a to 3.5e built; the login endpoint got a per-address limit (`Auth:LoginAttemptsPerMinute`, default 20) and both apps show a calm "Too many tries" text for a 429; check 3.5 (parts A, B, C) found and fixed a crash (Back in Google's scanner); the final gate passes (`dotnet test`, 3.5, 3.1 to 3.4 on the Oppo, 3.R on the Oppo and the emulator, 3.R-web, 2.3, 2.5, 2.6). Result: "Built in 3.5e" in `docs/tasks/3.5-qr-pairing.md`.
+**Open items:**  - Flaky test: `DatabaseStartupTests.Database_has_table` failed once because a temp folder was still in use; make its temp folder cleanup reliable.
 
 ## Risks and open decisions
 

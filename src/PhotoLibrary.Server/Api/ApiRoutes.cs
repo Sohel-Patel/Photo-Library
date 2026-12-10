@@ -21,7 +21,7 @@ public static class ApiRoutes
         services.AddScoped<DeviceService>();
         services.TryAddSingleton<IHostNameResolver, DnsHostNameResolver>(); // tests replace it with a made-up one
         services.AddSingleton<PairingAddressPicker>();
-        services.AddPairRateLimit();
+        services.AddAuthRateLimits();
         return services;
     }
 

@@ -77,6 +77,9 @@ internal sealed class FakeServer(FakeTimeProvider deviceClock) : HttpMessageHand
     /// <summary>True: <c>devices/pair</c> answers 429, like the real server's rate limit.</summary>
     public bool TooManyPairTries { get; set; }
 
+    /// <summary>True: <c>auth/login</c> answers 429 (with words of its own, so a test can see that the app shows its own calm words).</summary>
+    public bool TooManyLoginTries { get; set; }
+
     /// <summary>The device name of every pairing that logged a phone in.</summary>
     public List<string> PairedDeviceNames { get; } = [];
 
@@ -331,6 +334,18 @@ internal sealed class FakeServer(FakeTimeProvider deviceClock) : HttpMessageHand
 
             case "/api/v1/auth/login":
                 var login = await request.Content!.ReadFromJsonAsync<LoginRequest>(cancellationToken);
+                if (TooManyLoginTries)
+                {
+                    var slowDown = new HttpResponseMessage(HttpStatusCode.TooManyRequests)
+                    {
+                        Content = new StringContent(
+                            """{"title":"SERVER WORDS: slow down","status":429}""",
+                            new MediaTypeHeaderValue("application/problem+json")),
+                    };
+                    slowDown.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(60));
+                    return slowDown;
+                }
+
                 return login!.Password == Password ? IssueTokens() : Problem(WrongPasswordMessage);
 
             case "/api/v1/auth/refresh":

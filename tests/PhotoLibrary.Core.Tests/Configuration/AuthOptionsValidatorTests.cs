@@ -17,6 +17,7 @@ public class AuthOptionsValidatorTests
         OriginalUrlHours = 6,
         PairingCodeMinutes = 10,
         PairAttemptsPerMinute = 10,
+        LoginAttemptsPerMinute = 20,
     };
 
     [Fact]
@@ -143,11 +144,25 @@ public class AuthOptionsValidatorTests
         Assert.Contains("Auth:PairAttemptsPerMinute", result.FailureMessage);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(10001)]
+    public void Login_attempts_per_minute_out_of_range_is_an_error(int attempts)
+    {
+        var options = ValidOptions();
+        options.LoginAttemptsPerMinute = attempts;
+
+        var result = Validator.Validate(null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains("Auth:LoginAttemptsPerMinute", result.FailureMessage);
+    }
+
     [Fact]
     public void All_problems_are_reported_together()
     {
         var result = Validator.Validate(null, new AuthOptions()); // everything is 0
 
-        Assert.Equal(9, result.Failures!.Count());
+        Assert.Equal(10, result.Failures!.Count());
     }
 }

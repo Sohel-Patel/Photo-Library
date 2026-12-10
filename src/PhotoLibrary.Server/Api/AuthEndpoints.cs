@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Http.HttpResults;
 using PhotoLibrary.Contracts.Auth;
 using PhotoLibrary.Server.Auth;
+using PhotoLibrary.Server.Devices;
 
 namespace PhotoLibrary.Server.Api;
 
@@ -9,7 +10,8 @@ internal static class AuthEndpoints
 {
     public static void Map(RouteGroupBuilder auth)
     {
-        auth.MapPost("/login", LoginAsync).AllowAnonymous();
+        // Too many tries from one network address get 429 (see AuthRateLimits). The lockout of the account is separate.
+        auth.MapPost("/login", LoginAsync).AllowAnonymous().RequireRateLimiting(AuthRateLimits.LoginPolicy);
         auth.MapPost("/refresh", RefreshAsync).AllowAnonymous();
         auth.MapGet("/me", Me); // needs a valid access token (the group rule)
         auth.MapPost("/logout", LogoutAsync); // needs a valid access token: it says which device logs out

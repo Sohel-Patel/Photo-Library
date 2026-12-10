@@ -100,6 +100,29 @@ public sealed class PhoneApp(Adb adb)
         }
     }
 
+    /// <summary>
+    /// Puts <paramref name="text"/> into the Debug app's scan file, so the next tap on "Scan QR code" "scans" it instead of opening the
+    /// camera (no tool can show a picture to a real camera). It works for the Debug app only (<c>run-as</c>). The text is read back and must be
+    /// exactly what was meant (a shell that changed it would make the check test the wrong thing).
+    /// </summary>
+    public async Task WriteScanFileAsync(string text, CancellationToken cancellationToken)
+    {
+        await adb.RunAsync(["shell", $"run-as {PackageId} sh -c '{PhoneInput.ScanFileScript(text)}'"], cancellationToken);
+        var back = await adb.RunAsync(["shell", $"run-as {PackageId} cat files/{PhoneInput.ScanFileName}"], cancellationToken);
+        if (back.TrimEnd('\r', '\n') != text)
+        {
+            throw new VisualCheckException("The scan file on the phone does not hold the text that was written (the phone's shell changed it).");
+        }
+    }
+
+    /// <summary>Deletes the scan file (the app deletes it itself after a scan; this is for clean-up). No error when there is none.</summary>
+    public Task DeleteScanFileAsync(CancellationToken cancellationToken) =>
+        adb.RunAsync(["shell", $"run-as {PackageId} sh -c 'rm -f files/{PhoneInput.ScanFileName}; true'"], cancellationToken);
+
+    /// <summary>Is the scan file there now? (A scan deletes it; a file that is still there was not used.)</summary>
+    public async Task<bool> ScanFileExistsAsync(CancellationToken cancellationToken) =>
+        (await adb.RunAsync(["shell", $"run-as {PackageId} sh -c 'ls files/{PhoneInput.ScanFileName} 2>/dev/null; true'"], cancellationToken)).Contains(PhoneInput.ScanFileName, StringComparison.Ordinal);
+
     /// <summary>The "stay awake while plugged in" setting of the phone (0 = off), so the check can put it back as it was.</summary>
     public async Task<string> StayAwakeSettingAsync(CancellationToken cancellationToken) =>
         (await adb.RunAsync(["shell", "settings", "get", "global", "stay_on_while_plugged_in"], cancellationToken)).Trim();

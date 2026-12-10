@@ -15,8 +15,8 @@ internal static class DeviceEndpoints
         devices.MapGet("/pairing-codes/{id:guid}", GetCodeAsync);
         devices.MapDelete("/pairing-codes/{id:guid}", CancelCodeAsync);
 
-        // The phone has no login yet: the one-time code is the proof. Too many tries get 429 (see PairRateLimit).
-        devices.MapPost("/pair", PairAsync).AllowAnonymous().RequireRateLimiting(PairRateLimit.PolicyName);
+        // The phone has no login yet: the one-time code is the proof. Too many tries get 429 (see AuthRateLimits).
+        devices.MapPost("/pair", PairAsync).AllowAnonymous().RequireRateLimiting(AuthRateLimits.PairPolicy);
 
         devices.MapDelete("/{id:guid}", LogOutDeviceAsync);
     }

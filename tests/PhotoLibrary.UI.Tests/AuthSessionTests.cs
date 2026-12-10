@@ -40,6 +40,32 @@ public sealed class AuthSessionTests : IDisposable
     }
 
     [Fact]
+    public async Task Login_Answered429_SaysTooManyTries_NotWrongPassword_AndSavesNothing()
+    {
+        _app.Server.TooManyLoginTries = true;
+
+        // Even the RIGHT password: the server did not look at it, so the message must not say it is wrong.
+        var result = await _app.Session.LoginAsync(FakeServer.UserName, FakeServer.Password, "Test browser", CancellationToken.None);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal("Too many tries. Wait a minute and try again.", result.ErrorMessage);
+        Assert.DoesNotContain("password", result.ErrorMessage!, StringComparison.OrdinalIgnoreCase);
+        Assert.Null(_app.Store.Tokens);
+    }
+
+    [Fact]
+    public async Task Login_AfterTheLimitEnds_WorksAgain()
+    {
+        _app.Server.TooManyLoginTries = true;
+        await _app.Session.LoginAsync(FakeServer.UserName, FakeServer.Password, "Test browser", CancellationToken.None);
+        _app.Server.TooManyLoginTries = false;
+
+        var result = await _app.Session.LoginAsync(FakeServer.UserName, FakeServer.Password, "Test browser", CancellationToken.None);
+
+        Assert.True(result.Succeeded);
+    }
+
+    [Fact]
     public async Task Login_WhenServerIsDown_SaysTheServerCannotBeReached()
     {
         _app.Server.IsDown = true;
