@@ -31,6 +31,7 @@ If you change the project structure, update the map.
 - tests/: xUnit projects; server tests use WebApplicationFactory and a temp storage root
 
 ## Commands
+- Sessions run in the main checkout (D:WorkspacePhotoLibraryDev), not in worktrees, because long worktree paths break the Android build (APT2261/APT2098).
 - Build: `dotnet build`
 - Test: `dotnet test`
 - Run the server: `dotnet run --project src/PhotoLibrary.Server`
