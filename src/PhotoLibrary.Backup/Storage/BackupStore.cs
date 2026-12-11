@@ -20,7 +20,7 @@ public sealed record TargetBinding(bool WasReset, int ItemsReset);
 /// No token or password is ever stored here.
 /// </para>
 /// </summary>
-public sealed class BackupStore : IAsyncDisposable
+public sealed partial class BackupStore : IAsyncDisposable
 {
     /// <summary>The newest layout of the file this code can read and write.</summary>
     public const int SchemaVersion = 1;

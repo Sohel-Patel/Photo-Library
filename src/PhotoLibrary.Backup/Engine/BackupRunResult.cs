@@ -1,0 +1,57 @@
+namespace PhotoLibrary.Backup.Engine;
+
+/// <summary>How a run ended. The names are written to the record of runs, so never rename one.</summary>
+public enum BackupRunKind
+{
+    /// <summary>Every item still on the phone is backed up, deleted on the server on purpose, not accepted, or too big.</summary>
+    Complete,
+
+    /// <summary>The run went through everything, but some items are not backed up yet (a try went wrong, a file is still being read...).</summary>
+    NotComplete,
+
+    /// <summary>The person pressed Stop.</summary>
+    Stopped,
+
+    /// <summary>The backup stayed paused for longer than the limit. The list is correct; the next run goes on.</summary>
+    Paused,
+
+    /// <summary>The server did not answer for 30 minutes.</summary>
+    ServerOff,
+
+    /// <summary>The server has no more room (or takes no uploads). The server's own words are in <see cref="BackupRunResult.Reason"/>.</summary>
+    ServerFull,
+
+    /// <summary>The login ended and the app could not renew it.</summary>
+    LoginEnded,
+
+    /// <summary>The address answers, but it is not the server these photos are backed up to. Nothing was changed or sent.</summary>
+    DifferentServer,
+
+    /// <summary>The phone does not give the original files (for example the photo location permission is missing). Nothing was done.</summary>
+    MediaNotAllowed,
+
+    /// <summary>A run is going on already.</summary>
+    AlreadyRunning,
+
+    /// <summary>The server answered something the app did not expect, so the run stopped.</summary>
+    Failed,
+}
+
+/// <summary>The end of one run: what happened, a plain sentence for the screen, and what was done.</summary>
+/// <param name="Message">A plain sentence for the person.</param>
+/// <param name="ItemsNotBackedUp">How many items are still waiting to be backed up (only for <see cref="BackupRunKind.NotComplete"/>, <see cref="BackupRunKind.ServerFull"/> and the kinds that ended early).</param>
+/// <param name="Reason">The server's own words (<see cref="BackupRunKind.ServerFull"/>) or the reason of the pause (<see cref="BackupRunKind.Paused"/>).</param>
+/// <param name="ItemsConfirmed">Items that became "backed up" in this run.</param>
+/// <param name="ItemsUploaded">Of those, the files this phone really sent.</param>
+/// <param name="BytesSent">Bytes sent in this run (also those of a file that did not finish).</param>
+public sealed record BackupRunResult(
+    BackupRunKind Kind,
+    string Message,
+    int ItemsNotBackedUp = 0,
+    string? Reason = null,
+    int ItemsConfirmed = 0,
+    int ItemsUploaded = 0,
+    long BytesSent = 0)
+{
+    public bool IsComplete => Kind == BackupRunKind.Complete;
+}

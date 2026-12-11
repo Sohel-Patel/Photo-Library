@@ -1,0 +1,209 @@
+using System.Globalization;
+
+using PhotoLibrary.Backup.Fingerprints;
+using PhotoLibrary.Backup.Phone;
+using PhotoLibrary.Backup.Remote;
+using PhotoLibrary.Backup.Scanning;
+using PhotoLibrary.Backup.Storage;
+
+namespace PhotoLibrary.Backup.Engine;
+
+/// <summary>
+/// The backup of the phone: one <see cref="RunAsync"/> is one "Backup now". It reads the phone's list, makes fingerprints, asks the
+/// server which files it has (batches, newest first), sends the missing ones (resuming from the offset the server has) and only counts
+/// a file as backed up when the server says it has it.
+/// <para>
+/// <b>Stop</b> is the cancellation token of <see cref="RunAsync"/>; <b>Pause</b> is the <see cref="BackupPause"/> given to the
+/// constructor. The list on disk is correct at every moment, so a stop, a crash or a dead battery loses nothing.
+/// </para>
+/// <para>
+/// The <see cref="HttpClient"/> is given: in the app it is the guarded chain (address, token, refresh, home network, server identity),
+/// so the engine never sees a token or an address. The engine compares the server's <c>ServerId</c> with the target itself.
+/// </para>
+/// </summary>
+public sealed partial class BackupEngine
+{
+    private readonly IPhoneMedia _media;
+    private readonly BackupStore _store;
+    private readonly BackupServerClient _server;
+    private readonly TusClient _tus;
+    private readonly BackupEngineOptions _options;
+    private readonly BackupPause _pause;
+    private readonly TimeProvider _time;
+    private int _running;
+
+    public BackupEngine(
+        IPhoneMedia media,
+        BackupStore store,
+        HttpClient http,
+        BackupEngineOptions? options = null,
+        BackupPause? pause = null)
+    {
+        _media = media;
+        _store = store;
+        _options = options ?? new BackupEngineOptions();
+        _pause = pause ?? new BackupPause();
+        _time = _options.Remote.Time;
+        _server = new BackupServerClient(http, _options.Remote);
+        _tus = new TusClient(http, _options.Remote);
+    }
+
+    /// <summary>
+    /// One "Backup now". Only one run at a time: a second call answers <see cref="BackupRunKind.AlreadyRunning"/> at once.
+    /// Cancel <paramref name="cancellationToken"/> to Stop: the run ends as <see cref="BackupRunKind.Stopped"/> (it does not throw).
+    /// </summary>
+    public async Task<BackupRunResult> RunAsync(BackupTarget target, IProgress<BackupProgress>? progress, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+
+        if (Interlocked.CompareExchange(ref _running, 1, 0) != 0)
+        {
+            return new BackupRunResult(BackupRunKind.AlreadyRunning, "A backup is already running.");
+        }
+
+        try
+        {
+            return await RunOnceAsync(target, progress, cancellationToken);
+        }
+        finally
+        {
+            Volatile.Write(ref _running, 0);
+        }
+    }
+
+    private async Task<BackupRunResult> RunOnceAsync(BackupTarget target, IProgress<BackupProgress>? progress, CancellationToken cancellationToken)
+    {
+        using var reporter = new ProgressReporter(progress, _time, _options.ProgressInterval);
+        var run = new RunState(target, reporter);
+
+        // Written down even when the person pressed Stop a moment ago: every run leaves a line in the record.
+        run.RunId = await _store.BeginRunAsync(target, CancellationToken.None);
+
+        var ownThread = _options.FingerprintThread is null ? new FingerprintThread() : null;
+        run.Fingerprinter = new Fingerprinter(_media, _store, new FingerprintOptions
+        {
+            Thread = _options.FingerprintThread ?? ownThread,
+            AfterEachChunk = (bytes, _) => reporter.Update(p => p with { BytesDone = bytes }),
+        });
+
+        BackupRunResult result;
+        try
+        {
+            result = await ExecuteAsync(run, cancellationToken);
+        }
+        catch (RunEndedException ended)
+        {
+            result = ended.Result;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            result = new BackupRunResult(BackupRunKind.Stopped, "Backup stopped. It goes on from here next time.");
+        }
+        catch (Exception exception)
+        {
+            await _store.EndRunAsync(run.RunId, nameof(BackupRunKind.Failed), exception.Message, run.Confirmed, run.Uploaded, run.BytesSent, CancellationToken.None);
+            throw;
+        }
+        finally
+        {
+            run.Fingerprinter.Dispose();
+            ownThread?.Dispose();
+        }
+
+        result = result with { ItemsConfirmed = run.Confirmed, ItemsUploaded = run.Uploaded, BytesSent = run.BytesSent };
+        await _store.EndRunAsync(run.RunId, result.Kind.ToString(), result.Message, run.Confirmed, run.Uploaded, run.BytesSent, CancellationToken.None);
+        return result;
+    }
+
+    private async Task<BackupRunResult> ExecuteAsync(RunState run, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+
+        // 1. Ready? Without the original files a backup would be a backup of changed copies.
+        if (!_media.ReadsOriginals)
+        {
+            return End(BackupRunKind.MediaNotAllowed, "The phone does not give the original photos and videos yet, so nothing is backed up. Allow the photo access (including the location) first.");
+        }
+
+        // 2. Is it the right server? Compared BEFORE anything on the phone's list is touched.
+        SetStage(run, BackupStage.Checking);
+        var info = await CallAsync(run, () => _server.GetInfoAsync(ct), ct);
+        if (!info.Ok)
+        {
+            throw EndedBecause(run, info, "The server did not give its name");
+        }
+
+        EnsureSameServer(run, info.Value!.ServerId);
+        await _store.BindTargetAsync(run.Target, ct);
+        await ReadStatusAsync(run, ct);
+
+        // 3. Scan the phone.
+        SetStage(run, BackupStage.Scanning);
+        var scan = await PhoneScanner.ScanAsync(_media, _store, ct);
+        run.PendingIds = scan.PendingItemIds;
+        await _store.SetPendingSkippedAsync(scan.PendingSkipped, ct);
+        await DropAbandonedUploadsAsync(run, scan.AbandonedUploads, ct);
+        await PrepareItemsAsync(run, ct);
+
+        // 4. Batches of what the server's check takes, newest first.
+        var items = await _store.ListAsync(null, includeGone: false, ct);
+        var work = items.Where(i => TakesPart(run, i)).Select(i => i.ItemId).ToList();
+        var batchSize = Math.Max(1, run.Status.MaxHashesPerCheck);
+        var batches = work.Chunk(batchSize).ToList();
+
+        for (var number = 0; number < batches.Count; number++)
+        {
+            ct.ThrowIfCancellationRequested();
+            run.Progress.Update(p => p with { ItemNumber = number + 1, ItemCount = batches.Count });
+            await ProcessBatchAsync(run, batches[number], allowSecondPass: true, ct);
+        }
+
+        // 5. The end.
+        return await FinishAsync(run, ct);
+    }
+
+    private async Task<BackupRunResult> FinishAsync(RunState run, CancellationToken ct)
+    {
+        var items = await _store.ListAsync(null, includeGone: false, ct);
+        var waiting = items.Count(i =>
+            !run.PendingIds.Contains(i.ItemId)
+            && i.State is BackupItemState.New or BackupItemState.Hashed or BackupItemState.Uploading);
+
+        if (waiting == 0)
+        {
+            var pendingNote = run.PendingIds.Count > 0
+                ? string.Create(CultureInfo.InvariantCulture, $" {run.PendingIds.Count} items are still being written and will be taken next time.")
+                : "";
+            return new BackupRunResult(BackupRunKind.Complete, "Backup complete." + pendingNote);
+        }
+
+        if (run.UploadsClosedReason is not null || run.RoomSkipped)
+        {
+            var reason = run.UploadsClosedReason ?? run.RoomReason ?? "The server has no more room.";
+            return new BackupRunResult(BackupRunKind.ServerFull, reason, ItemsNotBackedUp: waiting, Reason: reason);
+        }
+
+        return new BackupRunResult(
+            BackupRunKind.NotComplete,
+            string.Create(CultureInfo.InvariantCulture, $"{waiting} items are not backed up yet."),
+            ItemsNotBackedUp: waiting);
+    }
+
+    // An item the run works on: not one the phone is still writing, not one that is too big or of a type the server does not take.
+    private static bool TakesPart(RunState run, BackupItemInfo item) =>
+        !run.PendingIds.Contains(item.ItemId)
+        && item.State != BackupItemState.TooBig
+        && !(item.State == BackupItemState.NotAccepted && item.NotAcceptedReason == NotAcceptedReason.Type);
+
+    private static BackupRunResult End(BackupRunKind kind, string message) => new(kind, message);
+
+    private void SetStage(RunState run, BackupStage stage, string? fileName = null, long bytesTotal = 0) =>
+        run.Progress.Update(p => p with
+        {
+            Stage = stage,
+            FileName = fileName,
+            BytesDone = 0,
+            BytesTotal = bytesTotal,
+            Reason = null,
+        });
+}

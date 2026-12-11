@@ -12,6 +12,9 @@ internal enum FaultKind
 
     /// <summary>The connection goes silent after some bytes of the request body were sent: no byte, no answer, no error.</summary>
     Stall,
+
+    /// <summary>The whole request is sent and the server does its work, but the answer is lost.</summary>
+    LoseAnswer,
 }
 
 /// <summary>
@@ -51,6 +54,44 @@ internal sealed class FaultState
 
     /// <summary>Set when a stalled PATCH has started to stall, so a test knows when to move the clock.</summary>
     public TaskCompletionSource StallStarted { get; private set; } = NewSignal();
+
+    /// <summary>The next upload START (POST to the uploads address) is not sent to the server: the pretend network answers this instead.</summary>
+    public void AnswerNextStart(HttpStatusCode status, string text)
+    {
+        lock (_lock)
+        {
+            _startAnswer = (status, text);
+        }
+    }
+
+    internal (HttpStatusCode Status, string Text)? TakeStartAnswer(HttpRequestMessage request)
+    {
+        lock (_lock)
+        {
+            if (request.Method != HttpMethod.Post || _startAnswer is null || !(request.RequestUri?.AbsolutePath.TrimEnd('/').EndsWith("/uploads", StringComparison.Ordinal) ?? false))
+            {
+                return null;
+            }
+
+            var answer = _startAnswer;
+            _startAnswer = null;
+            return answer;
+        }
+    }
+
+    private (HttpStatusCode Status, string Text)? _startAnswer;
+
+    /// <summary>The server does everything the n-th PATCH from now on asks for, but the client never gets the answer (a timeout at the end of the last piece).</summary>
+    public void LoseAnswerOfPatch(int patchNumber) => Plan(patchNumber, FaultKind.LoseAnswer, 0);
+
+    /// <summary>Called for every request before it is sent on (method and path). A test can change something on the pretend phone at an exact moment.</summary>
+    public Action<string, string>? OnRequest { get; set; }
+
+    /// <summary>When set, HEAD on an upload says the server has this many bytes (so "all bytes are here" while the file is not saved).</summary>
+    public long? PretendHeadOffset { get; set; }
+
+    /// <summary>When set, <c>server/info</c> answers with this id: another server is at the address.</summary>
+    public Guid? PretendedServerId { get; set; }
 
     /// <summary>Called after every write of a PATCH body with the bytes of that body written so far.</summary>
     public Action<long>? AfterWrite { get; set; }
@@ -109,17 +150,46 @@ internal sealed class FaultHandler(FaultState state) : DelegatingHandler
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         var fault = state.Note(request);
+        state.OnRequest?.Invoke(request.Method.Method, request.RequestUri?.AbsolutePath ?? "");
         if (state.ServerDown)
         {
             throw new HttpRequestException("No connection could be made because the target machine actively refused it.");
         }
 
-        if (request.Content is not null && request.Method == HttpMethod.Patch)
+        if (state.TakeStartAnswer(request) is { } answer)
+        {
+            return new HttpResponseMessage(answer.Status) { Content = new StringContent(answer.Text) };
+        }
+
+        if (request.Method == HttpMethod.Head && state.PretendHeadOffset is { } headOffset)
+        {
+            var head = new HttpResponseMessage(HttpStatusCode.OK);
+            head.Headers.Add("Upload-Offset", headOffset.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            head.Headers.Add("Tus-Resumable", "1.0.0");
+            return head;
+        }
+
+        if (state.PretendedServerId is { } pretended && request.RequestUri!.AbsolutePath.EndsWith("/server/info", StringComparison.Ordinal))
+        {
+            // Another server answers at this address (the same words, another id).
+            var json = $$"""{"name":"PhotoLibrary","version":"1.0.0","setupDone":true,"storageReady":true,"serverName":"Other PC","serverId":"{{pretended}}"}""";
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json") };
+        }
+
+        if (request.Content is not null && request.Method == HttpMethod.Patch && fault is not { Kind: FaultKind.LoseAnswer })
         {
             request.Content = new FaultyContent(request.Content, fault, state);
         }
 
-        return await base.SendAsync(request, cancellationToken);
+        var response = await base.SendAsync(request, cancellationToken);
+        if (fault is { Kind: FaultKind.LoseAnswer })
+        {
+            // The server did its work (it may have saved the file), but the answer never arrives.
+            response.Dispose();
+            throw new HttpRequestException("The connection was lost before the answer arrived.");
+        }
+
+        return response;
     }
 
     /// <summary>The request body, passed on to the server through a stream that can break or freeze.</summary>
