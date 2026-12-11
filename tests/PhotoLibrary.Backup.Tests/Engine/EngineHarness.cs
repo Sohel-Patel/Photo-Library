@@ -112,7 +112,7 @@ internal sealed class EngineHarness : IAsyncDisposable
         return new EngineHarness(kit, server, target, settings);
     }
 
-    public BackupEngine NewEngine(BackupStore store, HttpClient? http = null) =>
+    public BackupEngine NewEngine(BackupStore store, HttpClient? http = null, BackupPause? pause = null) =>
         new(Phone, store, http ?? Server.StableHttp, new BackupEngineOptions
         {
             Remote = new RemoteOptions { PieceSizeBytes = Settings.PieceSizeBytes, Time = Kit.Time },
@@ -122,7 +122,7 @@ internal sealed class EngineHarness : IAsyncDisposable
             ProgressInterval = Settings.ProgressInterval,
             StatusReadEveryFiles = Settings.StatusReadEveryFiles,
             MaxServerFailuresInARow = Settings.MaxServerFailuresInARow,
-        }, Pause);
+        }, pause ?? Pause);
 
     /// <summary>An app restart: the list file is closed and opened again, and a new engine is made on it.</summary>
     public async Task RestartAppAsync()

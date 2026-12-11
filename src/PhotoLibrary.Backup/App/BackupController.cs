@@ -1,0 +1,548 @@
+using PhotoLibrary.Backup.Engine;
+using PhotoLibrary.Backup.Storage;
+
+namespace PhotoLibrary.Backup.App;
+
+/// <summary>Where the backup is in its life.</summary>
+public enum BackupPhase
+{
+    /// <summary>No backup is going on.</summary>
+    Idle,
+
+    /// <summary>"Backup now" was tapped; the foreground service is being started.</summary>
+    Starting,
+
+    /// <summary>The engine is running.</summary>
+    Running,
+
+    /// <summary>Stop was asked for; the engine is ending its run.</summary>
+    Stopping,
+}
+
+/// <summary>Who stopped a backup. Only the words on the screen differ; the engine always stops the same clean way.</summary>
+public enum StopReason
+{
+    /// <summary>The Stop button in the app or in the notification.</summary>
+    Person,
+
+    /// <summary>Android 15+ ended the foreground service after its 6 hours a day.</summary>
+    AndroidTimeLimit,
+
+    /// <summary>Log out or "Change server": the backup ends first.</summary>
+    LoggingOut,
+}
+
+/// <summary>Everything the Backup tab and the notification show, at one moment.</summary>
+/// <param name="Progress">The newest progress report of the run going on; null when idle.</param>
+/// <param name="LastResult">How the last run of THIS app session ended (the sentence may be replaced, see <see cref="StopReason.AndroidTimeLimit"/>).</param>
+/// <param name="Summary">The counts from the phone's list; null until it was read once.</param>
+/// <param name="PauseReason">Why the backup is paused by the rules right now (battery, Wi-Fi), or null.</param>
+public sealed record BackupStatus(
+    BackupPhase Phase,
+    BackupProgress? Progress,
+    BackupRunResult? LastResult,
+    BackupSummary? Summary,
+    string? PauseReason)
+{
+    public bool IsBusy => Phase != BackupPhase.Idle;
+}
+
+/// <summary>The answer to a button: whether it worked, and a sentence for the screen.</summary>
+public sealed record ActionAnswer(bool Ok, string Message);
+
+/// <summary>
+/// The backup of the phone app, as the screens and the foreground service see it (task 3.8a). Plain C#: the phone parts come in
+/// through the ports of <c>BackupAppPorts.cs</c>, so all of this is tested on the PC.
+/// <list type="bullet">
+/// <item><see cref="Start"/> ("Backup now") checks <see cref="StartRules"/>, takes the stay-awake locks (<see cref="IBackupLocks"/>) and
+/// asks the <see cref="IBackupHost"/> to start the foreground service. The service calls <see cref="RunAsync"/>, which runs the engine
+/// once. A service that does not start, or does not call <see cref="RunAsync"/> within <see cref="StartLimit"/>, ends the attempt.</item>
+/// <item><see cref="Stop"/> cancels the run (the app's and the notification's Stop, Android's time limit, log out).</item>
+/// <item>The locks are taken once and let go once, however the attempt ends: complete, stopped, an exception, Android ending the
+/// service, log out, or a service that never started.</item>
+/// <item>The network and battery rules (<see cref="PauseRules"/>) drive the engine's <see cref="BackupPause"/> at every change, also
+/// while idle, so a run that starts on mobile data with "Wi-Fi only" starts paused.</item>
+/// <item><see cref="Changed"/> rings after every change of <see cref="Status"/> (at most 4 progress reports a second, from the engine).</item>
+/// </list>
+/// </summary>
+public sealed class BackupController : IDisposable
+{
+    private readonly Func<BackupPause, CancellationToken, Task<BackupEngine>> _engineFactory;
+    private readonly IBackupAccount _account;
+    private readonly IServerOnline _server;
+    private readonly IBackupPermissions _permissions;
+    private readonly IDeviceConditions _device;
+    private readonly IBackupSettings _settings;
+    private readonly IBackupHost _host;
+    private readonly IBackupLocks _locks;
+    private readonly TimeProvider _time;
+    private readonly BackupPause _pause = new();
+    private readonly SemaphoreSlim _engineGate = new(1, 1);
+    private readonly Lock _lock = new();
+
+    private BackupEngine? _engine;
+    private BackupStatus _status = new(BackupPhase.Idle, null, null, null, null);
+    private bool _pausedForBattery;
+    private CancellationTokenSource? _stop;
+    private StopReason? _stopReason;
+    private Task _runDone = Task.CompletedTask;
+    private bool _locksHeld;
+    private ITimer? _startWatch;
+    private int _startAttempt;
+
+    /// <summary>How long the foreground service may take to call <see cref="RunAsync"/> after <see cref="Start"/>.</summary>
+    public static readonly TimeSpan StartLimit = TimeSpan.FromSeconds(30);
+
+    public BackupController(
+        Func<BackupPause, CancellationToken, Task<BackupEngine>> engineFactory,
+        IBackupAccount account,
+        IServerOnline server,
+        IBackupPermissions permissions,
+        IDeviceConditions device,
+        IBackupSettings settings,
+        IBackupHost host,
+        IBackupLocks locks,
+        TimeProvider? time = null)
+    {
+        _engineFactory = engineFactory;
+        _account = account;
+        _server = server;
+        _permissions = permissions;
+        _device = device;
+        _settings = settings;
+        _host = host;
+        _locks = locks;
+        _time = time ?? TimeProvider.System;
+
+        _device.Changed += OnConditionsChanged;
+        _server.Changed += RaiseChanged;
+        ApplyPauseRules();
+    }
+
+    /// <summary>Rings after every change of <see cref="Status"/> and when the server goes on or off. May ring on any thread.</summary>
+    public event Action? Changed;
+
+    public BackupStatus Status
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _status;
+            }
+        }
+    }
+
+    /// <summary>"Wi-Fi only" (true, the default) or "Wi-Fi and mobile data". A change acts at once, also during a run.</summary>
+    public bool WifiOnly
+    {
+        get => _settings.WifiOnly;
+        set
+        {
+            _settings.WifiOnly = value;
+            ApplyPauseRules();
+        }
+    }
+
+    /// <summary>Null when "Backup now" may start; otherwise why not. The permissions are read fresh every time.</summary>
+    public StartBlock? WhyNotStart() =>
+        StartRules.Check(Status.IsBusy, _account.Current is not null, _permissions.Read(), _server.IsOnline);
+
+    /// <summary>
+    /// "Backup now": checks the rules, then starts the foreground service (which calls <see cref="RunAsync"/>). Returns null when it
+    /// started, or the reason it did not.
+    /// </summary>
+    public StartBlock? Start()
+    {
+        int attempt;
+        lock (_lock)
+        {
+            var block = StartRules.Check(_status.IsBusy, _account.Current is not null, _permissions.Read(), _server.IsOnline);
+            if (block is not null)
+            {
+                return block;
+            }
+
+            _status = _status with { Phase = BackupPhase.Starting, Progress = null };
+            attempt = ++_startAttempt;
+            TakeLocks();
+
+            // A service that Android accepted but never runs would leave "Starting…" (and the locks) for ever.
+            _startWatch?.Dispose();
+            _startWatch = _time.CreateTimer(_ => OnStartTooSlow(attempt), null, StartLimit, Timeout.InfiniteTimeSpan);
+        }
+
+        RaiseChanged();
+
+        try
+        {
+            _host.Start();
+        }
+        catch (Exception exception)
+        {
+            // Android can refuse to start a foreground service. Say so; nothing was changed.
+            EndStartAttempt(attempt, new BackupRunResult(BackupRunKind.Failed, BackupTexts.CouldNotStart(exception.Message)));
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Runs the engine once. Called by the foreground service (on Android) after <see cref="Start"/>; the service ends itself when it
+    /// returns. <paramref name="serviceToken"/> is cancelled when Android ends the service. Never throws for a run that went wrong:
+    /// the result says what happened.
+    /// </summary>
+    public async Task<BackupRunResult> RunAsync(CancellationToken serviceToken)
+    {
+        var target = _account.Current;
+        TaskCompletionSource done;
+        CancellationTokenSource stop;
+
+        lock (_lock)
+        {
+            if (_status.Phase is BackupPhase.Running or BackupPhase.Stopping)
+            {
+                return new BackupRunResult(BackupRunKind.AlreadyRunning, BackupTexts.AlreadyRunning);
+            }
+        }
+
+        if (target is null)
+        {
+            // Logged out between the tap and the start of the service: the attempt ends here, and so do its locks.
+            var notLoggedIn = new BackupRunResult(BackupRunKind.LoginEnded, BackupTexts.NotLoggedIn);
+            lock (_lock)
+            {
+                StopStartWatch();
+                ReleaseLocks();
+            }
+
+            SetIdle(notLoggedIn);
+            return notLoggedIn;
+        }
+
+        lock (_lock)
+        {
+            if (_status.Phase is BackupPhase.Running or BackupPhase.Stopping)
+            {
+                return new BackupRunResult(BackupRunKind.AlreadyRunning, BackupTexts.AlreadyRunning);
+            }
+
+            StopStartWatch();
+            TakeLocks(); // already held after Start; taken here when Android restarted the service by itself
+            done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            stop = CancellationTokenSource.CreateLinkedTokenSource(serviceToken);
+            _stop = stop;
+            _stopReason = null;
+            _runDone = done.Task;
+            _status = _status with { Phase = BackupPhase.Running, Progress = null };
+        }
+
+        BackupRunResult result;
+        try
+        {
+            RaiseChanged();
+            try
+            {
+                var engine = await GetEngineAsync(stop.Token);
+                ApplyPauseRules();
+                result = await engine.RunAsync(target, new ProgressSink(this), stop.Token);
+            }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested)
+            {
+                result = new BackupRunResult(BackupRunKind.Stopped, BackupTexts.Stopped); // stopped before the engine was ready
+            }
+            catch (Exception exception)
+            {
+                result = new BackupRunResult(BackupRunKind.Failed, BackupTexts.Failed(exception.Message));
+            }
+
+            StopReason? reason;
+            lock (_lock)
+            {
+                reason = _stopReason;
+                _stop = null;
+            }
+
+            if (result.Kind == BackupRunKind.Stopped && reason == StopReason.AndroidTimeLimit)
+            {
+                result = result with { Message = BackupTexts.StoppedByAndroidTimeLimit };
+            }
+        }
+        finally
+        {
+            // Whatever happened above, the phone may sleep again.
+            lock (_lock)
+            {
+                ReleaseLocks();
+            }
+
+            stop.Dispose();
+        }
+
+        SetIdle(result);
+        await RefreshQuietlyAsync();
+        done.TrySetResult();
+        return result;
+    }
+
+    /// <summary>Stops a running backup (the list stays correct; the next run goes on from where it stopped). Nothing happens when idle.</summary>
+    public void Stop(StopReason reason = StopReason.Person)
+    {
+        CancellationTokenSource? stop;
+        lock (_lock)
+        {
+            stop = _stop;
+            if (stop is null)
+            {
+                return;
+            }
+
+            _stopReason ??= reason;
+            _status = _status with { Phase = BackupPhase.Stopping };
+        }
+
+        RaiseChanged();
+        stop.Cancel();
+    }
+
+    /// <summary>Stops a running backup and waits until it has ended (before log out or "Change server").</summary>
+    public async Task StopAndWaitAsync(StopReason reason, CancellationToken cancellationToken)
+    {
+        Stop(reason);
+        Task running;
+        lock (_lock)
+        {
+            running = _runDone;
+        }
+
+        await running.WaitAsync(cancellationToken);
+    }
+
+    /// <summary>Reads the counts again from the phone's list (no request to the server).</summary>
+    public async Task<BackupSummary> RefreshAsync(CancellationToken cancellationToken)
+    {
+        var engine = await GetEngineAsync(cancellationToken);
+        var summary = await engine.GetSummaryAsync(cancellationToken);
+        lock (_lock)
+        {
+            _status = _status with { Summary = summary };
+        }
+
+        RaiseChanged();
+        return summary;
+    }
+
+    /// <summary>The items of one list ("Deleted on the server", "Not accepted", "Too big"), newest first.</summary>
+    public async Task<IReadOnlyList<BackupItemInfo>> ListAsync(BackupItemState state, CancellationToken cancellationToken)
+    {
+        var engine = await GetEngineAsync(cancellationToken);
+        return await engine.ListAsync(state, cancellationToken);
+    }
+
+    /// <summary>"Back up again" for items deleted forever on the server: the server forgets them and the next Backup now sends them.</summary>
+    public async Task<ActionAnswer> BackUpAgainAsync(IReadOnlyList<string> sha256s, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(sha256s);
+        if (Status.IsBusy)
+        {
+            return new ActionAnswer(false, BackupTexts.WaitUntilTheBackupEnds);
+        }
+
+        if (!_server.IsOnline)
+        {
+            return new ActionAnswer(false, BackupTexts.NeedsTheServer);
+        }
+
+        try
+        {
+            var engine = await GetEngineAsync(cancellationToken);
+            var count = await engine.BackUpAgainAsync(sha256s, cancellationToken);
+            await RefreshQuietlyAsync();
+            return new ActionAnswer(true, BackupTexts.WillBeBackedUp(count));
+        }
+        catch (BackupServerException exception)
+        {
+            return new ActionAnswer(false, exception.Message);
+        }
+    }
+
+    /// <summary>"Try again" for items the server refused three times (null = all of them).</summary>
+    public async Task<ActionAnswer> TryAgainAsync(IReadOnlyList<string>? itemIds, CancellationToken cancellationToken)
+    {
+        if (Status.IsBusy)
+        {
+            return new ActionAnswer(false, BackupTexts.WaitUntilTheBackupEnds);
+        }
+
+        var engine = await GetEngineAsync(cancellationToken);
+        var count = await engine.TryNotAcceptedAgainAsync(itemIds, cancellationToken);
+        await RefreshQuietlyAsync();
+        return new ActionAnswer(true, BackupTexts.WillBeBackedUp(count));
+    }
+
+    public void Dispose()
+    {
+        _device.Changed -= OnConditionsChanged;
+        _server.Changed -= RaiseChanged;
+        Stop(StopReason.LoggingOut);
+        lock (_lock)
+        {
+            if (_stop is null)
+            {
+                // No run owns the locks (it would let them go itself): end a start that is still waiting.
+                StopStartWatch();
+                ReleaseLocks();
+            }
+        }
+
+        _engineGate.Dispose();
+    }
+
+    // ---------------------------------------------------------------- private: the locks and the start
+
+    // Called inside _lock. Taken at most once per attempt.
+    private void TakeLocks()
+    {
+        if (!_locksHeld)
+        {
+            _locks.Acquire();
+            _locksHeld = true;
+        }
+    }
+
+    // Called inside _lock. Let go at most once.
+    private void ReleaseLocks()
+    {
+        if (_locksHeld)
+        {
+            _locksHeld = false;
+            _locks.Release();
+        }
+    }
+
+    // Called inside _lock.
+    private void StopStartWatch()
+    {
+        _startWatch?.Dispose();
+        _startWatch = null;
+    }
+
+    private void OnStartTooSlow(int attempt) =>
+        EndStartAttempt(attempt, new BackupRunResult(BackupRunKind.Failed, BackupTexts.ServiceDidNotStart));
+
+    // Ends a start that never became a run (the service failed or never called RunAsync). Does nothing when that attempt is already
+    // running or over.
+    private void EndStartAttempt(int attempt, BackupRunResult result)
+    {
+        lock (_lock)
+        {
+            if (attempt != _startAttempt || _status.Phase != BackupPhase.Starting)
+            {
+                return;
+            }
+
+            StopStartWatch();
+            ReleaseLocks();
+            _status = _status with { Phase = BackupPhase.Idle, Progress = null, LastResult = result };
+        }
+
+        RaiseChanged();
+    }
+
+    // ---------------------------------------------------------------- private
+
+    private async Task<BackupEngine> GetEngineAsync(CancellationToken cancellationToken)
+    {
+        if (Volatile.Read(ref _engine) is { } ready)
+        {
+            return ready;
+        }
+
+        await _engineGate.WaitAsync(cancellationToken);
+        try
+        {
+            return _engine ??= await _engineFactory(_pause, cancellationToken);
+        }
+        finally
+        {
+            _engineGate.Release();
+        }
+    }
+
+    private void OnConditionsChanged() => ApplyPauseRules();
+
+    private void ApplyPauseRules()
+    {
+        string? reason;
+        bool changed;
+        lock (_lock)
+        {
+            var decision = PauseRules.Decide(_device.Current, _settings.WifiOnly, _pausedForBattery);
+            _pausedForBattery = decision.PausedForBattery;
+            reason = decision.Reason;
+            changed = _status.PauseReason != reason;
+            _status = _status with { PauseReason = reason };
+        }
+
+        if (reason is null)
+        {
+            _pause.Resume();
+        }
+        else
+        {
+            _pause.Pause(reason);
+        }
+
+        if (changed)
+        {
+            RaiseChanged();
+        }
+    }
+
+    private void SetIdle(BackupRunResult result)
+    {
+        lock (_lock)
+        {
+            _status = _status with { Phase = BackupPhase.Idle, Progress = null, LastResult = result };
+        }
+
+        RaiseChanged();
+    }
+
+    // The counts after a run or a button: a list that cannot be read now does not hide the result of the run.
+    private async Task RefreshQuietlyAsync()
+    {
+        try
+        {
+            await RefreshAsync(CancellationToken.None);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            // The screen keeps the old counts; the next refresh tries again.
+        }
+    }
+
+    private void OnProgress(BackupProgress progress)
+    {
+        lock (_lock)
+        {
+            if (_status.Phase is not (BackupPhase.Running or BackupPhase.Stopping))
+            {
+                return; // a late report after the run ended
+            }
+
+            _status = _status with { Progress = progress };
+        }
+
+        RaiseChanged();
+    }
+
+    private void RaiseChanged() => Changed?.Invoke();
+
+    // Reports go straight to the controller (not through Progress<T>, which would post them to a UI thread that may not exist: the
+    // foreground service has none).
+    private sealed class ProgressSink(BackupController owner) : IProgress<BackupProgress>
+    {
+        public void Report(BackupProgress value) => owner.OnProgress(value);
+    }
+}

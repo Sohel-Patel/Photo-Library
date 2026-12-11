@@ -23,7 +23,7 @@ public sealed record TargetBinding(bool WasReset, int ItemsReset);
 public sealed partial class BackupStore : IAsyncDisposable
 {
     /// <summary>The newest layout of the file this code can read and write.</summary>
-    public const int SchemaVersion = 1;
+    public const int SchemaVersion = 2;
 
     private const string ServerIdKey = "ServerId";
     private const string UserNameKey = "UserName";
@@ -35,7 +35,7 @@ public sealed partial class BackupStore : IAsyncDisposable
         "Sha256, HashedSizeBytes, HashedModifiedMs, HashedGeneration, " +
         "State, NotAcceptedReason, NotAcceptedAtUtc, " +
         "UploadPath, UploadStartedUtc, LastOffset, Tries, LastProblem, " +
-        "FirstSeenUtc, ConfirmedUtc, SentByThisPhone, GoneFromPhoneUtc";
+        "FirstSeenUtc, ConfirmedUtc, SentByThisPhone, GoneFromPhoneUtc, TakenMs";
 
     // The fingerprint belongs to the file as it is now. "IS" compares NULL with NULL as equal (Android 10 has no generation).
     private const string FingerprintIsValid =
@@ -295,6 +295,16 @@ public sealed partial class BackupStore : IAsyncDisposable
         }, cancellationToken);
     }
 
+    /// <summary>
+    /// About how many bytes the waiting items still have to send (New, Hashed, Uploading; for a half-sent file only the part after its
+    /// saved offset). Only items still on the phone count. For the Backup screen's "About 3.2 GB to send" (task 3.8).
+    /// </summary>
+    public Task<long> SumWaitingBytesAsync(CancellationToken cancellationToken) =>
+        InGateAsync(() => ScalarLongAsync(
+            @"SELECT COALESCE(SUM(MAX(SizeBytes - LastOffset, 0)), 0) FROM Items
+              WHERE GoneFromPhoneUtc IS NULL AND State IN ('New', 'Hashed', 'Uploading')",
+            cancellationToken), cancellationToken);
+
     // ---------------------------------------------------------------- changes of one item
 
     /// <summary>
@@ -411,8 +421,8 @@ public sealed partial class BackupStore : IAsyncDisposable
     {
         await using var command = _connection.CreateCommand();
         command.CommandText =
-            @"INSERT INTO Items (ItemId, FileName, MimeType, SizeBytes, ModifiedMs, Generation, State, FirstSeenUtc)
-              VALUES ($id, $name, $mime, $size, $mod, $gen, 'New', $now)";
+            @"INSERT INTO Items (ItemId, FileName, MimeType, SizeBytes, ModifiedMs, Generation, TakenMs, State, FirstSeenUtc)
+              VALUES ($id, $name, $mime, $size, $mod, $gen, $taken, 'New', $now)";
         BindFacts(command, item);
         command.Parameters.AddWithValue("$now", Utc(now));
         await command.ExecuteNonQueryAsync(cancellationToken);
@@ -422,7 +432,7 @@ public sealed partial class BackupStore : IAsyncDisposable
     {
         await using var command = _connection.CreateCommand();
         command.CommandText =
-            @"UPDATE Items SET FileName = $name, MimeType = $mime, SizeBytes = $size, ModifiedMs = $mod, Generation = $gen,
+            @"UPDATE Items SET FileName = $name, MimeType = $mime, SizeBytes = $size, ModifiedMs = $mod, Generation = $gen, TakenMs = $taken,
                   Sha256 = NULL, HashedSizeBytes = NULL, HashedModifiedMs = NULL, HashedGeneration = NULL,
                   State = 'New', NotAcceptedReason = NULL, NotAcceptedAtUtc = NULL,
                   UploadPath = NULL, UploadStartedUtc = NULL, LastOffset = 0, Tries = 0, LastProblem = NULL,
@@ -436,11 +446,12 @@ public sealed partial class BackupStore : IAsyncDisposable
     {
         await using var command = _connection.CreateCommand();
         command.CommandText = wasGone
-            ? "UPDATE Items SET FileName = $name, MimeType = $mime, GoneFromPhoneUtc = NULL WHERE ItemId = $id"
-            : "UPDATE Items SET FileName = $name, MimeType = $mime WHERE ItemId = $id";
+            ? "UPDATE Items SET FileName = $name, MimeType = $mime, TakenMs = $taken, GoneFromPhoneUtc = NULL WHERE ItemId = $id"
+            : "UPDATE Items SET FileName = $name, MimeType = $mime, TakenMs = $taken WHERE ItemId = $id";
         command.Parameters.AddWithValue("$id", item.Id);
         command.Parameters.AddWithValue("$name", item.FileName);
         command.Parameters.AddWithValue("$mime", item.MimeType);
+        command.Parameters.AddWithValue("$taken", (object?)item.TakenUnixMs ?? DBNull.Value);
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
@@ -474,6 +485,7 @@ public sealed partial class BackupStore : IAsyncDisposable
         command.Parameters.AddWithValue("$size", item.SizeBytes);
         command.Parameters.AddWithValue("$mod", item.ModifiedUnixMs);
         command.Parameters.AddWithValue("$gen", (object?)item.Generation ?? DBNull.Value);
+        command.Parameters.AddWithValue("$taken", (object?)item.TakenUnixMs ?? DBNull.Value);
     }
 
     // ---------------------------------------------------------------- private: reading and helpers
@@ -534,7 +546,8 @@ public sealed partial class BackupStore : IAsyncDisposable
             FirstSeenUtc: ParseDate(r.GetString(18)),
             ConfirmedUtc: NullableDate(r, 19),
             SentByThisPhone: r.GetInt64(20) != 0,
-            GoneFromPhoneUtc: NullableDate(r, 21));
+            GoneFromPhoneUtc: NullableDate(r, 21),
+            TakenMs: NullableLong(r, 22));
     }
 
     private static long? NullableLong(SqliteDataReader r, int i) => r.IsDBNull(i) ? null : r.GetInt64(i);
@@ -634,6 +647,16 @@ public sealed partial class BackupStore : IAsyncDisposable
                 throw new InvalidOperationException(
                     $"The backup list was written by a newer version of the app (layout {saved}); this version reads layout {SchemaVersion}.");
             }
+            else if (int.Parse(saved, CultureInfo.InvariantCulture) == 1)
+            {
+                // Layout 1 (task 3.7) had no "date taken". Nothing else changed: every row keeps its state and fingerprint.
+                await ExecuteAsync(connection, "ALTER TABLE Items ADD COLUMN TakenMs INTEGER NULL", cancellationToken);
+                await using var write = connection.CreateCommand();
+                write.CommandText = "UPDATE Meta SET Value = $value WHERE Key = $key";
+                write.Parameters.AddWithValue("$key", SchemaVersionKey);
+                write.Parameters.AddWithValue("$value", SchemaVersion.ToString(CultureInfo.InvariantCulture));
+                await write.ExecuteNonQueryAsync(cancellationToken);
+            }
         }
 
         await transaction.CommitAsync(cancellationToken);
@@ -662,7 +685,8 @@ CREATE TABLE Items (
     FirstSeenUtc      TEXT    NOT NULL,
     ConfirmedUtc      TEXT    NULL,
     SentByThisPhone   INTEGER NOT NULL DEFAULT 0,
-    GoneFromPhoneUtc  TEXT    NULL
+    GoneFromPhoneUtc  TEXT    NULL,
+    TakenMs           INTEGER NULL
 );
 CREATE INDEX IX_Items_State ON Items (State);
 CREATE INDEX IX_Items_Sha256 ON Items (Sha256);

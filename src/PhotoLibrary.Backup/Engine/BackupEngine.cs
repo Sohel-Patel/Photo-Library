@@ -48,6 +48,9 @@ public sealed partial class BackupEngine
         _tus = new TusClient(http, _options.Remote);
     }
 
+    /// <summary>True while a run goes on (in this process).</summary>
+    public bool IsRunning => Volatile.Read(ref _running) != 0;
+
     /// <summary>
     /// One "Backup now". Only one run at a time: a second call answers <see cref="BackupRunKind.AlreadyRunning"/> at once.
     /// Cancel <paramref name="cancellationToken"/> to Stop: the run ends as <see cref="BackupRunKind.Stopped"/> (it does not throw).

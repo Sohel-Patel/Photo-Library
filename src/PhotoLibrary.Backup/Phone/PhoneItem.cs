@@ -11,6 +11,9 @@ namespace PhotoLibrary.Backup.Phone;
 /// <param name="ModifiedUnixMs">Last modified date, in milliseconds since 1970 (UTC).</param>
 /// <param name="Generation">MediaStore GENERATION_MODIFIED (Android 11+); null on Android 10. It changes whenever the item is changed.</param>
 /// <param name="IsPending">MediaStore IS_PENDING: the item is still being recorded or written. It is skipped for now.</param>
+/// <param name="TakenUnixMs">MediaStore DATE_TAKEN in milliseconds since 1970 (UTC), or null when the phone does not know it (task 3.8).
+/// It is sent to the server as the upload's date, so a photo without a date of its own (a WhatsApp picture, a screenshot) gets this one.
+/// It is NOT part of "is this the same file": when only this date changes, nothing is read or sent again.</param>
 public sealed record PhoneItem(
     string Id,
     string FileName,
@@ -18,4 +21,5 @@ public sealed record PhoneItem(
     long SizeBytes,
     long ModifiedUnixMs,
     long? Generation,
-    bool IsPending);
+    bool IsPending,
+    long? TakenUnixMs = null);

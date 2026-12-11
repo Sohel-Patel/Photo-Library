@@ -54,7 +54,7 @@ public class BackupListStatesTests
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => BackupStore.OpenAsync(kit.DatabasePath, kit.Time, CancellationToken.None));
 
-        RunSql(kit.DatabasePath, "UPDATE Meta SET Value = '1' WHERE Key = 'SchemaVersion'"); // put it back so the kit can close its store
+        RunSql(kit.DatabasePath, $"UPDATE Meta SET Value = '{BackupStore.SchemaVersion}' WHERE Key = 'SchemaVersion'"); // put it back so the kit can close its store
         await kit.ReopenStoreAsync();
     }
 

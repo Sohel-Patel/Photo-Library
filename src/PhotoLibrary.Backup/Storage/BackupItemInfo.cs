@@ -23,8 +23,12 @@ public sealed record BackupItemInfo(
     DateTimeOffset FirstSeenUtc,
     DateTimeOffset? ConfirmedUtc,
     bool SentByThisPhone,
-    DateTimeOffset? GoneFromPhoneUtc)
+    DateTimeOffset? GoneFromPhoneUtc,
+    long? TakenMs = null)
 {
+    /// <summary>The date sent with the upload: the phone's "date taken" when it knows one, else the modified date (task 3.8).</summary>
+    public long UploadDateMs => TakenMs ?? ModifiedMs;
+
     /// <summary>
     /// True when the saved fingerprint was computed for the file as it is now (same size, modified date and
     /// generation). Then the file does not have to be read again.

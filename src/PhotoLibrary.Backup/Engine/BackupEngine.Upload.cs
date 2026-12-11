@@ -140,7 +140,7 @@ public sealed partial class BackupEngine
             SetStage(run, BackupStage.Uploading, item.FileName, item.SizeBytes);
             var created = await CallAsync(
                 run,
-                () => _tus.CreateAsync(new TusNewUpload(item.SizeBytes, item.FileName, item.Sha256!, item.ModifiedMs), ct),
+                () => _tus.CreateAsync(new TusNewUpload(item.SizeBytes, item.FileName, item.Sha256!, item.UploadDateMs), ct),
                 ct);
 
             if (!created.Ok)

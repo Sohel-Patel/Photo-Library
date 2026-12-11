@@ -64,7 +64,7 @@ public sealed partial class BackupStore
 
             await using (var close = _connection.CreateCommand())
             {
-                close.CommandText = "UPDATE Runs SET EndedUtc = StartedUtc, Result = 'Interrupted', Message = 'The app was closed during this backup.' WHERE EndedUtc IS NULL";
+                close.CommandText = $"UPDATE Runs SET EndedUtc = StartedUtc, Result = '{Engine.BackupSummary.InterruptedResult}', Message = 'The app was closed during this backup.' WHERE EndedUtc IS NULL";
                 await close.ExecuteNonQueryAsync(cancellationToken);
             }
 

@@ -36,7 +36,8 @@ public static class ScanRules
             return ScanChange.Changed;
         }
 
-        return existing.FileName != listed.FileName || existing.MimeType != listed.MimeType
+        // A new "date taken" alone is like a new name: the bytes are the same, only the label is written down again.
+        return existing.FileName != listed.FileName || existing.MimeType != listed.MimeType || existing.TakenMs != listed.TakenUnixMs
             ? ScanChange.Renamed
             : ScanChange.Unchanged;
     }

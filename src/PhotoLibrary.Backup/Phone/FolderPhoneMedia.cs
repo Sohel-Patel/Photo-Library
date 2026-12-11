@@ -36,6 +36,9 @@ public sealed class FolderPhoneMedia : IPhoneMedia
 
     public void SetModified(string path, long unixMs) => Change(path, p => p.ModifiedMs = unixMs);
 
+    /// <summary>Pretends the phone knows a "date taken" for this file (MediaStore DATE_TAKEN); null = it does not.</summary>
+    public void SetTaken(string path, long? unixMs) => Change(path, p => p.TakenMs = unixMs);
+
     /// <summary>MediaStore's "generation modified" (null = Android 10, which has none).</summary>
     public void SetGeneration(string path, long? generation) => Change(path, p => p.Generation = generation);
 
@@ -107,7 +110,8 @@ public sealed class FolderPhoneMedia : IPhoneMedia
                 SizeBytes: info.Length,
                 ModifiedUnixMs: p?.ModifiedMs ?? new DateTimeOffset(info.LastWriteTimeUtc).ToUnixTimeMilliseconds(),
                 Generation: p?.Generation,
-                IsPending: p?.IsPending ?? false);
+                IsPending: p?.IsPending ?? false,
+                TakenUnixMs: p?.TakenMs);
         }
     }
 
@@ -160,6 +164,8 @@ public sealed class FolderPhoneMedia : IPhoneMedia
         public long? ModifiedMs { get; set; }
 
         public long? Generation { get; set; }
+
+        public long? TakenMs { get; set; }
 
         public bool IsPending { get; set; }
 

@@ -18,6 +18,11 @@ public sealed partial class BackupEngine
         var counts = await _store.CountByStateAsync(cancellationToken);
         var notAccepted = await _store.ListAsync(BackupItemState.NotAccepted, includeGone: false, cancellationToken);
         var runs = await _store.ListRunsAsync(1, cancellationToken);
+        var lastRun = runs.Count > 0 ? runs[0] : null;
+
+        // Never ended and not running now = the app was killed during it (or it was closed as "Interrupted" by a later start).
+        var interrupted = lastRun is not null && !IsRunning
+            && (lastRun.EndedUtc is null || lastRun.Result == BackupSummary.InterruptedResult);
 
         return new BackupSummary(
             BackedUp: counts[BackupItemState.Confirmed],
@@ -27,7 +32,9 @@ public sealed partial class BackupEngine
             TooBig: counts[BackupItemState.TooBig],
             DeletedOnServer: counts[BackupItemState.DeletedOnServer],
             SkippedStillWriting: await _store.GetPendingSkippedAsync(cancellationToken),
-            LastRun: runs.Count > 0 ? runs[0] : null);
+            LastRun: lastRun,
+            WaitingBytes: await _store.SumWaitingBytesAsync(cancellationToken),
+            LastRunInterrupted: interrupted);
     }
 
     /// <summary>The items of one state, newest first (items gone from the phone are not listed).</summary>
