@@ -197,12 +197,12 @@ public sealed partial class BackupEngine
 
     private static BackupRunResult End(BackupRunKind kind, string message) => new(kind, message);
 
-    private void SetStage(RunState run, BackupStage stage, string? fileName = null, long bytesTotal = 0) =>
+    private void SetStage(RunState run, BackupStage stage, string? fileName = null, long bytesTotal = 0, long bytesDone = 0) =>
         run.Progress.Update(p => p with
         {
             Stage = stage,
             FileName = fileName,
-            BytesDone = 0,
+            BytesDone = bytesDone,
             BytesTotal = bytesTotal,
             Reason = null,
         });

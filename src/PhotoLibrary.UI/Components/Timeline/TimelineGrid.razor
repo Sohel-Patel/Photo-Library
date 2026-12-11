@@ -179,7 +179,16 @@ else if (_state.IsEmpty)
         {
             _self = DotNetObjectReference.Create(this);
             _module = await Js.InvokeAsync<IJSObjectReference>("import", "./_content/PhotoLibrary.UI/js/timeline.js");
-            _watcher = await _module.InvokeAsync<IJSObjectReference>("start", _self, _root);
+            try
+            {
+                _watcher = await _module.InvokeAsync<IJSObjectReference>("start", _self, _root);
+            }
+            catch (ObjectDisposedException) when (_disposed)
+            {
+                // The page was left while the grid was starting: DisposeAsync already let go of _self. Nothing to watch.
+                return;
+            }
+
             if (_disposed)
             {
                 await StopWatchingAsync();

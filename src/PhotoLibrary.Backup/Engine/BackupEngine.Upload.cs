@@ -202,8 +202,7 @@ public sealed partial class BackupEngine
             }
 
             await _store.SaveOffsetAsync(item.ItemId, offset, ct);
-            SetStage(run, BackupStage.Uploading, item.FileName, item.SizeBytes);
-            run.Progress.Update(p => p with { BytesDone = offset });
+            SetStage(run, BackupStage.Uploading, item.FileName, item.SizeBytes, bytesDone: offset); // ONE update: a report must never show 0 for a resumed upload
 
             // The piece on its way is cancelled at once by a pause: that is not a failure (the loop asks HEAD, which waits for Resume).
             await GateAsync(run, ct);

@@ -47,4 +47,10 @@
     <ProjectReference Include="..\PhotoLibrary.UI\PhotoLibrary.UI.csproj" />
   </ItemGroup>
 
+  <ItemGroup Condition="'$(Configuration)' == 'Debug'">
+    <!-- The backup engine is used only by the Debug-only engine page (task 3.7d) until the Backup screens of task 3.8 exist.
+         A Release app does not even contain it (check 3.5 part C looks at the compiled files). Task 3.8 removes this condition. -->
+    <ProjectReference Include="..\PhotoLibrary.Backup\PhotoLibrary.Backup.csproj" />
+  </ItemGroup>
+
 </Project>

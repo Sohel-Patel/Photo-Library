@@ -80,6 +80,18 @@ public sealed partial class ServerStatusScreensTests
     }
 
 
+    [Fact]
+    public void TheGridScript_DoesNothingWhenThePageWasLeftBeforeTheGridWasReady()
+    {
+        var script = Ui("wwwroot", "js", "timeline.js");
+
+        // A grid element that is already gone must not make "observe" fail (it showed the red error bar of the app).
+        Assert.Contains("if (!(root instanceof Node))", script);
+        Assert.Contains("return { dispose() {} };", script);
+        // And the .NET side does not fail when it let go of its own reference while "start" was still on its way.
+        Assert.Contains("catch (ObjectDisposedException) when (_disposed)", Grid);
+    }
+
     [Theory]
     [InlineData("TimelineGrid", ".timeline-grid")]
     [InlineData("TrashGrid", ".trash-grid")]

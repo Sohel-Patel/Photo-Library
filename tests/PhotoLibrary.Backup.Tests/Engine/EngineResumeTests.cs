@@ -55,6 +55,28 @@ public sealed class EngineResumeTests
     }
 
     [Fact]
+    public async Task ResumedUpload_NoProgressReportEverShowsZero_TheFirstOneAlreadyStartsAtTheSavedOffset()
+    {
+        await using var h = await EngineHarness.StartAsync();
+        var id = h.AddPhoto("a.jpg", seed: 1, size: Size);
+        using var stop = StopDuringThirdPiece(h);
+        await h.RunAsync(stop.Token);
+        var saved = (await h.Kit.ItemAsync(id)).LastOffset;
+        Assert.True(saved >= 20_000, $"LastOffset was {saved}");
+
+        h.Faults.AfterWrite = null;
+        h.Phone.Reset();
+        var reportsBefore = h.Progress.Reports.Count;
+        var second = await h.RunAsync();
+
+        Assert.Equal(BackupRunKind.Complete, second.Kind);
+        var uploading = h.Progress.Reports.Skip(reportsBefore).Where(r => r.Stage == BackupStage.Uploading).ToList();
+        Assert.NotEmpty(uploading);
+        Assert.True(uploading[0].BytesDone >= saved, $"The first report of the resumed upload said {uploading[0].BytesDone}, the saved offset is {saved}");
+        Assert.All(uploading, r => Assert.True(r.BytesDone >= saved, $"A report said {r.BytesDone}, the saved offset is {saved}"));
+    }
+
+    [Fact]
     public async Task AppRestart_NewEngineOnTheSameList_GoesOnFromTheOffset()
     {
         await using var h = await EngineHarness.StartAsync();

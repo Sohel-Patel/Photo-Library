@@ -4,7 +4,7 @@ using PhotoLibrary.VisualChecks.Phone;
 namespace PhotoLibrary.VisualChecks.Checks;
 
 /// <summary>
-/// Part C of check 3.5 (decision Q6): the Release app must have NO trace of the Debug-only scan file. The text test of <c>dotnet test</c> reads
+/// Part C of check 3.5 (decision Q6; extended in task 3.7d): the Release app must have NO trace of the Debug-only scan file, the Debug-only engine page and its host, or the backup engine (the Release app does not even contain PhotoLibrary.Backup). The text test of <c>dotnet test</c> reads
 /// the source files; it cannot see what the compiler made. So this part builds the app with <c>-c Release</c> (build only, nothing is installed on
 /// any phone, so no uninstall is needed) and reads the compiled assemblies with <c>System.Reflection.Metadata</c>
 /// (<see cref="AssemblyScan"/>): no type <c>DebugScanFile</c>, no string literal and no name <c>pairing-scan</c>, in every app assembly
@@ -13,13 +13,19 @@ namespace PhotoLibrary.VisualChecks.Checks;
 /// </summary>
 public sealed partial class PairingCheck
 {
-    private const string DebugOnlyType = "DebugScanFile";
-    private const string DebugOnlyText = "pairing-scan";
+    // Everything that exists in the Debug app only (the three-part list: what it is, its type name, a text that is in its code). Task 3.7d added the engine page.
+    private static readonly (string What, string TypeName, string Text)[] DebugOnlyThings =
+    [
+        ("scan file", "DebugScanFile", "pairing-scan"),
+        ("engine page", "DebugEnginePage", "engine-test"),
+        ("engine host", "DebugEngineHost", "engine-test"),
+        ("backup engine", "BackupEngine", "BackupStore"),
+    ];
 
     private async Task PartCAsync(string repoRoot, CancellationToken token)
     {
         var run = _run;
-        run.Note("Part C: the Release build has no scan-file code");
+        run.Note("Part C: the Release build has no Debug-only code (scan file, engine page, backup engine)");
         var mobile = Path.Combine("src", "PhotoLibrary.Mobile");
         var mobileFolder = Path.Combine(repoRoot, mobile);
 
@@ -39,15 +45,24 @@ public sealed partial class PairingCheck
             return;
         }
 
-        // Debug: the reader MUST find the type and the text.
+        // Debug: the reader MUST find every Debug-only thing (type names and texts).
         var debugMobile = Path.Combine(mobileFolder, "bin", "Debug", "net10.0-android", "PhotoLibrary.Mobile.dll");
         if (File.Exists(debugMobile))
         {
-            var hits = AssemblyScan.Inspect(debugMobile, DebugOnlyType, DebugOnlyText);
-            run.Note(hits.ToString());
-            run.Check(hits.TypeNames.Count == 1, $"[C] Positive control: the DEBUG assembly has the type {string.Join(", ", hits.TypeNames)}");
-            run.Check(hits.UserStrings.Any(s => s.Contains("pairing-scan.txt", StringComparison.Ordinal)), "[C] Positive control: the DEBUG assembly has the string \"pairing-scan.txt\"");
-            run.Check(hits.RawBytesHits > 0, "[C] Positive control: the raw bytes of the DEBUG assembly hold the name too (the second way of looking works)");
+            // Task 3.7d: the Debug-only page needs the backup project, and the Debug app has it. The Release app must not even contain it.
+            var debugBackup = Directory.EnumerateFiles(Path.Combine(mobileFolder, "bin", "Debug"), "PhotoLibrary.Backup.dll", SearchOption.AllDirectories).FirstOrDefault();
+            run.Check(debugBackup is not null, "[C] Positive control: the DEBUG build contains PhotoLibrary.Backup.dll (the engine the Debug page runs)");
+
+            foreach (var (what, typeName, text) in DebugOnlyThings)
+            {
+                // The backup engine's own type lives in PhotoLibrary.Backup.dll, not in the app's assembly.
+                var file = what == "backup engine" && debugBackup is not null ? debugBackup : debugMobile;
+                var hits = AssemblyScan.Inspect(file, typeName, text);
+                run.Note($"{what}: {hits}");
+                run.Check(hits.TypeNames.Count == 1, $"[C] Positive control: the DEBUG build has the type {typeName} ({what}; in {Path.GetFileName(file)}; found {string.Join(", ", hits.TypeNames)})");
+                run.Check(hits.UserStrings.Any(s => s.Contains(text, StringComparison.Ordinal)) || hits.HeapNames.Any(s => s.Contains(text, StringComparison.Ordinal)), $"[C] Positive control: the DEBUG build has the text \"{text}\" ({what}; in {Path.GetFileName(file)})");
+                run.Check(hits.RawBytesHits > 0, $"[C] Positive control: the raw bytes of the DEBUG build hold the name too ({what}; the second way of looking works)");
+            }
         }
         else
         {
@@ -60,23 +75,35 @@ public sealed partial class PairingCheck
         run.Check(releaseFiles.Any(file => Path.GetFileName(file) == "PhotoLibrary.Mobile.dll" && file.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal)),
             "[C] The Release build's PhotoLibrary.Mobile.dll is among the files read");
         run.Check(releaseFiles.Any(file => file.Contains($"{Path.DirectorySeparatorChar}linked{Path.DirectorySeparatorChar}", StringComparison.Ordinal) && Path.GetFileName(file) == "PhotoLibrary.Mobile.dll"),
-            "[C] The trimmed copy that goes into the APK (obj\\Release\\...\\linked) is among the files read");
+            "[C] The trimmed copy that goes into the APK (obj/Release/.../linked) is among the files read");
 
-        var withTrace = new List<AssemblyHits>();
+        var withTrace = new List<(string What, AssemblyHits Hits)>();
         foreach (var file in releaseFiles)
         {
-            var hits = AssemblyScan.Inspect(file, DebugOnlyType, DebugOnlyText);
-            if (hits.FoundAnything)
+            foreach (var (what, typeName, text) in DebugOnlyThings)
             {
-                withTrace.Add(hits);
+                var hits = AssemblyScan.Inspect(file, typeName, text);
+                if (hits.FoundAnything)
+                {
+                    withTrace.Add((what, hits));
+                }
             }
         }
 
-        run.Check(withTrace.Count == 0, $"[C] None of the {releaseFiles.Count} compiled Release assemblies has the type {DebugOnlyType} or the text \"{DebugOnlyText}\"");
-        foreach (var hits in withTrace)
+        run.Check(withTrace.Count == 0, $"[C] None of the {releaseFiles.Count} compiled Release assemblies has any of the {DebugOnlyThings.Length} Debug-only things ({string.Join("; ", DebugOnlyThings.Select(t => $"{t.TypeName} / \"{t.Text}\""))})");
+        foreach (var (what, hits) in withTrace)
         {
-            run.Note($"TRACE FOUND: {hits} (types: {string.Join(", ", hits.TypeNames)}; strings: {string.Join(", ", hits.UserStrings)})");
+            run.Note($"TRACE FOUND ({what}): {hits} (types: {string.Join(", ", hits.TypeNames)}; strings: {string.Join(", ", hits.UserStrings)})");
         }
+
+        // The Release app has no backup engine at all (task 3.7d): no PhotoLibrary.Backup.dll in the build, in the trimmed copies or in the APK's folder.
+        var backupFiles = Directory.Exists(Path.Combine(mobileFolder, "bin", "Release")) || Directory.Exists(Path.Combine(mobileFolder, "obj", "Release"))
+            ? new[] { Path.Combine(mobileFolder, "bin", "Release"), Path.Combine(mobileFolder, "obj", "Release") }
+                .Where(Directory.Exists)
+                .SelectMany(folder => Directory.EnumerateFiles(folder, "PhotoLibrary.Backup*", SearchOption.AllDirectories))
+                .ToList()
+            : [];
+        run.Check(backupFiles.Count == 0, $"[C] The Release app does not contain PhotoLibrary.Backup at all ({backupFiles.Count} file(s) named like it{(backupFiles.Count > 0 ? ": " + string.Join(", ", backupFiles.Take(3)) : "")})");
     }
 
     private static async Task<(bool Ok, string Tail, double Seconds)> BuildAsync(string repoRoot, IEnumerable<string> arguments, CancellationToken token)

@@ -35,7 +35,7 @@ public sealed partial class PairingCheck : IVisualCheck
         "Pairing with a QR code. Part A (web): top bar link, QR read back with ZXing, no secrets or localhost in it, new code cancels the old, "
         + "a phone is named, \"That was not me\", leaving cancels, expired, /pair page sends nothing, calm \"too many tries\" on the login page. "
         + "Part B (the phone): scanner + Back, pair, used / expired / cancelled / other server / public http / not a code, already logged in, "
-        + "\"too many tries\". Part C: the Release app has no scan-file code";
+        + "\"too many tries\". Part C: the Release app has no Debug-only code (scan file, engine page, backup engine)";
 
     public bool NeedsLogin => false;
 

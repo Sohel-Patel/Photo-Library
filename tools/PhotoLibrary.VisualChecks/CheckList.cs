@@ -26,5 +26,6 @@ public static class CheckList
         new ScreenFitRestoreCheck(),
         new ScreenFitWebCheck(),
         new PairingCheck(),
+        new PhoneBackupEngineCheck(),
     ];
 }

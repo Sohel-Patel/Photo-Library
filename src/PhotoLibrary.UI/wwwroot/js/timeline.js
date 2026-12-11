@@ -7,6 +7,11 @@
 
 // Starts watching. dotNet = the TimelineGrid component, root = the grid element. Returns an object with dispose().
 export function start(dotNet, root) {
+    // The page can be left before the grid is ready: the element is gone then, and there is nothing to watch.
+    if (!(root instanceof Node)) {
+        return { dispose() {} };
+    }
+
     const tracked = new Set();
     let scanFrame = 0;
     let widthFrame = 0;

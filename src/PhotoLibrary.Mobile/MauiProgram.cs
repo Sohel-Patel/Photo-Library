@@ -107,6 +107,12 @@ public static class MauiProgram
         services.AddSingleton<IQrScanner, GoogleQrScanner>();
 #endif
         services.AddSingleton<PhonePairing>();
+
+#if DEBUG
+        // The Debug-only engine page of task 3.7d (check 3.7): the real backup engine on a folder of test files, through the same guarded chain.
+        services.AddSingleton(services => new DebugEngine.DebugEngineHost(
+            services.GetRequiredService<ServerConnection>(), services.GetRequiredService<ApiClient>(), NewPageClient(services)));
+#endif
     }
 
     private static HttpMessageHandler NewChain(IServiceProvider services) =>

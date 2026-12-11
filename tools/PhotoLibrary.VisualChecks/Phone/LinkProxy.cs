@@ -1,0 +1,213 @@
+using System.Net;
+using System.Net.Sockets;
+
+namespace PhotoLibrary.VisualChecks.Phone;
+
+/// <summary>
+/// A small go-between on this computer: the phone's <c>adb reverse</c> link points at the proxy, the proxy passes every connection on to
+/// the server. It exists because <c>adb reverse --remove</c> alone does NOT cut a connection that is already open (task 3.4 learned that
+/// the app keeps its HTTP connection): a real "the link broke in the middle of an upload" needs the connection itself to break.
+/// <list type="bullet">
+/// <item><see cref="Cut"/>: every open connection is reset (a TCP RST, like a cable pulled) and nothing listens any more.</item>
+/// <item><see cref="Restore"/>: it listens again on the same port, so the same <c>adb reverse</c> link works again.</item>
+/// <item><see cref="Target"/>: the server's port; a restarted server has a new one and the phone's link does not change.</item>
+/// </list>
+/// Bytes are counted so the check can tell "something moved" from "nothing moved" (a paused upload sends nothing).
+/// </summary>
+public sealed class LinkProxy : IAsyncDisposable
+{
+    private readonly object _lock = new();
+    private readonly List<(Socket Phone, Socket Server)> _pairs = [];
+    private readonly CancellationTokenSource _stop = new();
+    private Socket? _listener;
+    private long _toServer;
+    private long _fromServer;
+
+    public LinkProxy(int port)
+    {
+        Port = port;
+    }
+
+    /// <summary>The port the proxy listens on (the phone's reverse link points here).</summary>
+    public int Port { get; }
+
+    /// <summary>The server's port. Change it after the server was started again.</summary>
+    public int Target { get; set; }
+
+    /// <summary>Bytes passed from the phone to the server so far.</summary>
+    public long BytesToServer => Interlocked.Read(ref _toServer);
+
+    /// <summary>Bytes passed from the server to the phone so far.</summary>
+    public long BytesFromServer => Interlocked.Read(ref _fromServer);
+
+    public bool IsListening
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _listener is not null;
+            }
+        }
+    }
+
+    /// <summary>Picks a free port the proxy can have.</summary>
+    public static int FindFreePort()
+    {
+        using var probe = new TcpListener(IPAddress.Loopback, 0);
+        probe.Start();
+        return ((IPEndPoint)probe.LocalEndpoint).Port;
+    }
+
+    public void Start()
+    {
+        lock (_lock)
+        {
+            if (_listener is not null)
+            {
+                return;
+            }
+
+            // Both IPv4 and IPv6: adb's PC end may connect to "localhost" either way.
+            var listener = new Socket(AddressFamily.InterNetworkV6, SocketType.Stream, ProtocolType.Tcp) { DualMode = true };
+            listener.Bind(new IPEndPoint(IPAddress.IPv6Any, Port));
+            listener.Listen(64);
+            _listener = listener;
+            _ = Task.Run(() => AcceptLoopAsync(listener));
+        }
+    }
+
+    /// <summary>The link breaks: every open connection is reset and no new one is taken.</summary>
+    public void Cut()
+    {
+        Socket? listener;
+        List<(Socket Phone, Socket Server)> open;
+        lock (_lock)
+        {
+            listener = _listener;
+            _listener = null;
+            open = [.. _pairs];
+            _pairs.Clear();
+        }
+
+        listener?.Close();
+        foreach (var (phone, server) in open)
+        {
+            Reset(phone);
+            Reset(server);
+        }
+    }
+
+    /// <summary>The link is back (a new listener on the same port).</summary>
+    public void Restore() => Start();
+
+    private async Task AcceptLoopAsync(Socket listener)
+    {
+        while (!_stop.IsCancellationRequested)
+        {
+            Socket phone;
+            try
+            {
+                phone = await listener.AcceptAsync(_stop.Token);
+            }
+            catch (Exception ex) when (ex is SocketException or ObjectDisposedException or OperationCanceledException)
+            {
+                return;
+            }
+
+            _ = Task.Run(() => ServeAsync(phone));
+        }
+    }
+
+    private async Task ServeAsync(Socket phone)
+    {
+        var server = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+        try
+        {
+            phone.NoDelay = true;
+            await server.ConnectAsync(new IPEndPoint(IPAddress.Loopback, Target), _stop.Token);
+        }
+        catch (Exception ex) when (ex is SocketException or ObjectDisposedException or OperationCanceledException)
+        {
+            // The server is off: the phone's connection ends at once, as it would with a dead server.
+            Reset(phone);
+            server.Dispose();
+            return;
+        }
+
+        lock (_lock)
+        {
+            _pairs.Add((phone, server));
+        }
+
+        try
+        {
+            await Task.WhenAny(Pump(phone, server, toServer: true), Pump(server, phone, toServer: false));
+        }
+        finally
+        {
+            lock (_lock)
+            {
+                _pairs.RemoveAll(pair => pair.Phone == phone);
+            }
+
+            Close(phone);
+            Close(server);
+        }
+    }
+
+    private async Task Pump(Socket from, Socket to, bool toServer)
+    {
+        var buffer = new byte[64 * 1024];
+        try
+        {
+            while (true)
+            {
+                var read = await from.ReceiveAsync(buffer, SocketFlags.None, _stop.Token);
+                if (read == 0)
+                {
+                    return;
+                }
+
+                await to.SendAsync(buffer.AsMemory(0, read), SocketFlags.None, _stop.Token);
+                Interlocked.Add(ref (toServer ? ref _toServer : ref _fromServer), read);
+            }
+        }
+        catch (Exception ex) when (ex is SocketException or ObjectDisposedException or OperationCanceledException)
+        {
+            // One side ended or was reset: the other side is closed by ServeAsync.
+        }
+    }
+
+    private static void Reset(Socket socket)
+    {
+        try
+        {
+            socket.LingerState = new LingerOption(true, 0); // closing sends a RST, not a polite end
+        }
+        catch (Exception ex) when (ex is SocketException or ObjectDisposedException)
+        {
+        }
+
+        Close(socket);
+    }
+
+    private static void Close(Socket socket)
+    {
+        try
+        {
+            socket.Close();
+        }
+        catch (Exception ex) when (ex is SocketException or ObjectDisposedException)
+        {
+        }
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        _stop.Cancel();
+        Cut();
+        _stop.Dispose();
+        return ValueTask.CompletedTask;
+    }
+}
