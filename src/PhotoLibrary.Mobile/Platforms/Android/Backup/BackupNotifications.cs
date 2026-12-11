@@ -1,0 +1,104 @@
+using Android.App;
+using Android.Content;
+using AndroidX.Core.App;
+using PhotoLibrary.Backup.App;
+
+namespace PhotoLibrary.Mobile.PhoneBackup;
+
+/// <summary>
+/// The backup notification (task 3.8c). All words come from <see cref="BackupNotice"/> (plain C#, tested). Channel "Backup" with low
+/// importance (no sound); a bar; a Stop button while it runs; a tap opens the app; and a PUBLIC version for the lock screen that
+/// shows one plain title (no file names, counts or sizes).
+/// </summary>
+public sealed class BackupNotifications
+{
+    public const string ChannelId = "backup";
+    public const int NotificationId = 3801;
+
+    private readonly Context _context = Android.App.Application.Context;
+
+    public void EnsureChannel()
+    {
+        var channel = new NotificationChannel(ChannelId, "Backup", NotificationImportance.Low)
+        {
+            Description = "Progress of the photo backup",
+        };
+        channel.SetShowBadge(false);
+        (_context.GetSystemService(Context.NotificationService) as NotificationManager)?.CreateNotificationChannel(channel);
+    }
+
+    /// <summary>The notification of a running backup: a bar and a Stop button.</summary>
+    public Notification BuildRunning(BackupNotice notice) => Build(notice, running: true);
+
+    /// <summary>The notification after the run: no bar, no Stop, can be swiped away.</summary>
+    public Notification BuildEnded(BackupNotice notice) => Build(notice, running: false);
+
+    public void Show(Notification notification)
+    {
+        try
+        {
+            (_context.GetSystemService(Context.NotificationService) as NotificationManager)?.Notify(NotificationId, notification);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            Android.Util.Log.Warn("PhotoLibrary", $"notification not shown: {exception.Message}");
+        }
+    }
+
+    private Notification Build(BackupNotice notice, bool running)
+    {
+        var builder = NewBuilder(notice, running);
+
+        // The lock screen shows this one instead: one plain title.
+        var publicNotice = notice.Public;
+        var publicVersion = NewBuilder(publicNotice, running).SetVisibility(NotificationCompat.VisibilityPublic)!.Build()!;
+        builder.SetPublicVersion(publicVersion);
+        builder.SetVisibility(NotificationCompat.VisibilityPrivate);
+
+        if (running)
+        {
+            if (notice.Percent is { } percent)
+            {
+                builder.SetProgress(100, (int)Math.Round(percent), false);
+            }
+            else
+            {
+                builder.SetProgress(0, 0, true);
+            }
+
+            var stop = new Intent(_context, typeof(BackupForegroundService)).SetAction(BackupForegroundService.ActionStop);
+            var stopIntent = PendingIntent.GetService(_context, 1, stop, PendingIntentFlags.Immutable | PendingIntentFlags.UpdateCurrent);
+            builder.AddAction(0, BackupTexts.NotificationStop, stopIntent);
+        }
+
+        return builder.Build()!;
+    }
+
+    private NotificationCompat.Builder NewBuilder(BackupNotice notice, bool running)
+    {
+        var open = _context.PackageManager?.GetLaunchIntentForPackage(_context.PackageName ?? "");
+        var openIntent = open is null ? null : PendingIntent.GetActivity(_context, 0, open, PendingIntentFlags.Immutable | PendingIntentFlags.UpdateCurrent);
+
+        var builder = new NotificationCompat.Builder(_context, ChannelId)
+            .SetSmallIcon(Resource.Drawable.ic_backup_notification)!
+            .SetContentTitle(notice.Title)!
+            .SetContentText(notice.Text)!
+            .SetOnlyAlertOnce(true)!
+            .SetOngoing(running)!
+            .SetAutoCancel(!running)!
+            .SetCategory(running ? NotificationCompat.CategoryProgress : NotificationCompat.CategoryStatus)!
+            .SetForegroundServiceBehavior(NotificationCompat.ForegroundServiceImmediate)!;
+
+        if (notice.Text.Length > 0)
+        {
+            builder.SetStyle(new NotificationCompat.BigTextStyle().BigText(notice.Text));
+        }
+
+        if (openIntent is not null)
+        {
+            builder.SetContentIntent(openIntent);
+        }
+
+        return builder;
+    }
+}

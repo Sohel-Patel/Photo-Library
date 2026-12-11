@@ -264,6 +264,8 @@ Generated_Code/
 # because we have git ;-)
 _UpgradeReport_Files/
 Backup*/
+# The phone app's backup service lives in a folder with this name (task 3.8c): keep it.
+!src/PhotoLibrary.Mobile/Platforms/Android/Backup/
 UpgradeLog*.XML
 UpgradeLog*.htm
 ServiceFabricBackup/

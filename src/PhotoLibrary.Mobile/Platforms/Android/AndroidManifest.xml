@@ -15,4 +15,10 @@
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
     <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Backup service (task 3.8c): a foreground service of type dataSync (decision D6), and the wake lock + Wi-Fi lock that keep an
+         active backup going with the screen off. The app never asks to be taken off the battery-optimisation list by itself, so
+         REQUEST_IGNORE_BATTERY_OPTIMIZATIONS is not declared. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 </manifest>

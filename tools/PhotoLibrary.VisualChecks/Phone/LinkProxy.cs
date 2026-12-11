@@ -34,6 +34,19 @@ public sealed class LinkProxy : IAsyncDisposable
     /// <summary>The server's port. Change it after the server was started again.</summary>
     public int Target { get; set; }
 
+    /// <summary>
+    /// A speed limit for what goes from the phone to the server, in bytes per second (0 = no limit). Task 3.8c: a check that has to
+    /// act while an upload is going on (tap the notification's Stop button) needs an upload that lasts long enough on any phone.
+    /// May be changed at any time; it is read again for every piece.
+    /// </summary>
+    public long MaxBytesPerSecondToServer
+    {
+        get => Interlocked.Read(ref _limit);
+        set => Interlocked.Exchange(ref _limit, value);
+    }
+
+    private long _limit;
+
     /// <summary>Bytes passed from the phone to the server so far.</summary>
     public long BytesToServer => Interlocked.Read(ref _toServer);
 
@@ -159,6 +172,9 @@ public sealed class LinkProxy : IAsyncDisposable
     private async Task Pump(Socket from, Socket to, bool toServer)
     {
         var buffer = new byte[64 * 1024];
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        long sinceLimitChanged = 0;
+        long lastLimit = 0;
         try
         {
             while (true)
@@ -171,6 +187,25 @@ public sealed class LinkProxy : IAsyncDisposable
 
                 await to.SendAsync(buffer.AsMemory(0, read), SocketFlags.None, _stop.Token);
                 Interlocked.Add(ref (toServer ? ref _toServer : ref _fromServer), read);
+
+                // The speed limit (phone to server only): keep the average at the limit by waiting when ahead of it.
+                var limit = toServer ? Interlocked.Read(ref _limit) : 0;
+                if (limit != lastLimit)
+                {
+                    lastLimit = limit;
+                    sinceLimitChanged = 0;
+                    clock.Restart();
+                }
+
+                if (limit > 0)
+                {
+                    sinceLimitChanged += read;
+                    var ahead = TimeSpan.FromSeconds((double)sinceLimitChanged / limit) - clock.Elapsed;
+                    if (ahead > TimeSpan.FromMilliseconds(20))
+                    {
+                        await Task.Delay(ahead, _stop.Token);
+                    }
+                }
             }
         }
         catch (Exception ex) when (ex is SocketException or ObjectDisposedException or OperationCanceledException)

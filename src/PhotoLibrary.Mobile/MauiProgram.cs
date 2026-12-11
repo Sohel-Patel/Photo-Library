@@ -1,6 +1,9 @@
 using Microsoft.Extensions.Logging;
 using PhotoLibrary.Backup.App;
+using PhotoLibrary.Backup.Engine;
 using PhotoLibrary.Backup.Phone;
+using PhotoLibrary.Backup.Storage;
+using PhotoLibrary.Mobile.PhoneBackup;
 using PhotoLibrary.Mobile.Auth;
 using PhotoLibrary.Mobile.Connect;
 using PhotoLibrary.Mobile.Media;
@@ -119,7 +122,43 @@ public static class MauiProgram
         services.AddSingleton<IPhoneMedia>(services => new MediaStorePhoneMedia(
             Android.App.Application.Context, services.GetRequiredService<IBackupPermissions>()));
 
+        // The backup itself (task 3.8c): the controller of 3.8a with its real parts. The foreground service (BackupForegroundService) calls
+        // RunAsync; the locks, the network and battery watchers, the account and the settings are the Android versions of its ports.
+        services.AddSingleton<AndroidDeviceConditions>();
+        services.AddSingleton<IDeviceConditions>(services => services.GetRequiredService<AndroidDeviceConditions>());
+        services.AddSingleton<AndroidBackupLocks>();
+        services.AddSingleton<IBackupLocks>(services => services.GetRequiredService<AndroidBackupLocks>());
+        services.AddSingleton<IBackupHost, AndroidBackupHost>();
+        services.AddSingleton<IBackupSettings, PreferencesBackupSettings>();
+        services.AddSingleton<IServerOnline>(services => new ServerOnlineFromWatch(services.GetRequiredService<ServerStatusWatch>()));
+        services.AddSingleton<AppBackupAccount>();
+        services.AddSingleton<IBackupAccount>(services => services.GetRequiredService<AppBackupAccount>());
+        services.AddSingleton(services =>
+        {
+            var media = services.GetRequiredService<IPhoneMedia>();
+            var http = NewPageClient(services);
+            return new BackupController(
+                async (pause, cancellationToken) =>
+                {
+                    var folder = Path.Combine(FileSystem.AppDataDirectory, "backup");
+                    Directory.CreateDirectory(folder);
+                    var store = await BackupStore.OpenAsync(Path.Combine(folder, "list.db"), TimeProvider.System, cancellationToken);
+                    return new BackupEngine(media, store, http, new BackupEngineOptions(), pause);
+                },
+                services.GetRequiredService<IBackupAccount>(),
+                services.GetRequiredService<IServerOnline>(),
+                services.GetRequiredService<IBackupPermissions>(),
+                services.GetRequiredService<IDeviceConditions>(),
+                services.GetRequiredService<IBackupSettings>(),
+                services.GetRequiredService<IBackupHost>(),
+                services.GetRequiredService<IBackupLocks>());
+        });
+
 #if DEBUG
+        // The Debug-only commands of check 3.8 parts B and C (task 3.8c): start, stop and read the backup without the Backup tab (3.8d).
+        services.AddSingleton(services => new DebugBackup.DebugBackupHost(
+            services.GetRequiredService<BackupController>(), services.GetRequiredService<AndroidBackupLocks>(), services.GetRequiredService<AndroidDeviceConditions>()));
+
         // The Debug-only engine page of task 3.7d (check 3.7): the real backup engine on a folder of test files, through the same guarded chain.
         services.AddSingleton(services => new DebugEngine.DebugEngineHost(
             services.GetRequiredService<ServerConnection>(), services.GetRequiredService<ApiClient>(), NewPageClient(services)));

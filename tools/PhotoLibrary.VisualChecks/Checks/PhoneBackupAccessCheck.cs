@@ -34,7 +34,7 @@ public sealed partial class PhoneBackupAccessCheck : IVisualCheck
     public string Name => "3.8";
 
     public string Description =>
-        "Backup on the phone (task 3.8): Part A permissions + the real photo list (MediaStore): the Set up backup screen, refusing and allowing, originals read byte for byte, pending items, the size audit";
+        "Backup on the phone (task 3.8): Part A permissions + the real photo list (MediaStore); Part B the real backup run (foreground service, notification, locks, watchers, Stop, resume); Part C screen off + Doze, swiped away, Android's time limit";
 
     public bool NeedsLogin => false;
 
@@ -52,6 +52,7 @@ public sealed partial class PhoneBackupAccessCheck : IVisualCheck
     private LinkProxy? _proxy;
     private string _tempFolder = "";
     private readonly List<string> _phoneFiles = [];
+    private bool _installedNew;
 
     public async Task RunAsync(CheckRun run, DevApi? api, CancellationToken cancellationToken)
     {
@@ -65,17 +66,22 @@ public sealed partial class PhoneBackupAccessCheck : IVisualCheck
         _token = cancellationToken;
         _repoRoot = TempServer.FindRepoRoot(AppContext.BaseDirectory);
 
-        // PL_CHECK_38_PARTS picks parts (for hunting a failure); only part A exists in step 3.8b.
-        var parts = (Environment.GetEnvironmentVariable("PL_CHECK_38_PARTS") ?? "A").ToUpperInvariant().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (parts.Except(["A"]).Any())
+        // PL_CHECK_38_PARTS picks parts (for hunting a failure; a partial run is not a formal run). Parts A, B and C exist after step 3.8c.
+        var parts = (Environment.GetEnvironmentVariable("PL_CHECK_38_PARTS") ?? "A,B,C").ToUpperInvariant().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (parts.Except(["A", "B", "C"]).Any())
         {
-            run.Note($"parts {string.Join(", ", parts.Except(["A"]))} do not exist yet (they come with the next steps of task 3.8); only part A runs");
+            run.Note($"parts {string.Join(", ", parts.Except(["A", "B", "C"]))} do not exist yet (D and R come with the next steps of task 3.8)");
         }
 
-        if (!parts.Contains("A"))
+        if (!parts.Intersect(["A", "B", "C"]).Any())
         {
-            run.Skip("Part A was not asked for (PL_CHECK_38_PARTS)");
+            run.Skip("No part of A, B, C was asked for (PL_CHECK_38_PARTS)");
             return;
+        }
+
+        if (!parts.Contains("A") || !parts.Contains("B") || !parts.Contains("C"))
+        {
+            run.Note($"NOT a formal run: only the parts {string.Join(", ", parts)} were asked for (PL_CHECK_38_PARTS)");
         }
 
         var leftovers = StorageCopy.DeleteLeftovers(StorageCopy.DefaultParent);
@@ -115,7 +121,15 @@ public sealed partial class PhoneBackupAccessCheck : IVisualCheck
 
             try
             {
-                await PartAAsync();
+                if (parts.Contains("A"))
+                {
+                    await PartAAsync();
+                }
+
+                if (parts.Contains("B") || parts.Contains("C"))
+                {
+                    await PartsBCAsync(parts.Contains("B"), parts.Contains("C"));
+                }
             }
             catch (Exception ex) when (ex is VisualCheckException or PlaywrightException or TimeoutException)
             {
@@ -202,6 +216,7 @@ public sealed partial class PhoneBackupAccessCheck : IVisualCheck
             _run.Note(tail);
         }
 
+        _installedNew = installed;
         return installed;
     }
 
@@ -236,6 +251,9 @@ public sealed partial class PhoneBackupAccessCheck : IVisualCheck
             }
 
             await _app.StopAsync(CancellationToken.None);
+
+            // Battery simulation, Doze, Wi-Fi and the time-limit setting (parts B and C): always put back first.
+            await RestoreServicePartsAsync();
 
             // The test pictures on the phone: the files go, and so do their rows in Android's photo list.
             await RemoveTestMediaAsync(CancellationToken.None);
