@@ -267,3 +267,33 @@ button:disabled {
 .bottom-tab.active {
     color: var(--primary);
 }
+
+/* "Set up backup" (task 3.8b): one calm box per permission. Nothing is red: a missing permission is a thing to do, not an error. */
+.setup-headline {
+    font-weight: 600;
+}
+
+.setup-row {
+    margin: 12px 0;
+    padding: 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+}
+
+.setup-row h2 {
+    margin: 0 0 4px;
+    font-size: 1rem;
+}
+
+.setup-row p {
+    margin: 0 0 8px;
+}
+
+.setup-row[data-ok="true"] .setup-state::before {
+    content: "\2713\00a0";
+}
+
+.setup-row button {
+    width: 100%;
+    min-height: 44px;
+}

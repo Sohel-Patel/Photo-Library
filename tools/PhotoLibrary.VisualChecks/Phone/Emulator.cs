@@ -10,8 +10,16 @@ namespace PhotoLibrary.VisualChecks.Phone;
 /// </summary>
 public static class Emulator
 {
-    /// <summary>The one virtual phone this project uses. Its disk is in the folder ANDROID_AVD_HOME (D:\Android\avd).</summary>
-    public const string AvdName = "PL_Pixel9_API36";
+    /// <summary>The Android 16 virtual phone (the default). Its disk is in the folder ANDROID_AVD_HOME (D:\Android\avd).</summary>
+    public const string DefaultAvdName = "PL_Pixel9_API36";
+
+    /// <summary>The Android 10 virtual phone (task 3.8b): start it with the variable <c>PL_EMULATOR_AVD=PL_Pixel5_API29</c>.</summary>
+    public const string Android10AvdName = "PL_Pixel5_API29";
+
+    /// <summary>The virtual phone to use: the variable <c>PL_EMULATOR_AVD</c> when set, else the Android 16 one. Only one emulator runs at a time.</summary>
+    public static string AvdName => ChooseAvd(Environment.GetEnvironmentVariable("PL_EMULATOR_AVD"));
+
+    public static string ChooseAvd(string? fromVariable) => string.IsNullOrWhiteSpace(fromVariable) ? DefaultAvdName : fromVariable.Trim();
 
     /// <summary>
     /// The address of THIS computer as the emulator sees it (Android emulator's fixed alias). The emulator is on its own

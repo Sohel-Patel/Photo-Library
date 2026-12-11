@@ -1,0 +1,87 @@
+@page "/backup-setup"
+@layout TabsLayout
+@implements IDisposable
+@inject AndroidBackupPermissions Permissions
+
+<PageTitle>Set up backup - PhotoLibrary</PageTitle>
+
+@* The "Set up backup" screen (task 3.8b): what backup needs from Android, one line per permission. All the words and rules are in
+   PhotoLibrary.Backup.App.BackupSetup (plain C#, tested); the page only draws them. It reads the permissions again every time the app
+   comes back to the screen (the person may have changed something in the Settings app). *@
+<div class="app-page" data-testid="setup-page">
+    <h1 data-testid="setup-title">@BackupSetup.TitleText</h1>
+    <p class="hint" data-testid="setup-intro">@BackupSetup.Intro</p>
+
+    <p class="setup-headline" data-testid="setup-headline" data-ready="@(_setup.Ready ? "true" : "false")">@_setup.Headline</p>
+
+    @foreach (var row in _setup.Rows)
+    {
+        <section class="setup-row" data-testid="@($"setup-row-{row.Key}")" data-ok="@(row.Ok ? "true" : "false")" data-required="@(row.Required ? "true" : "false")">
+            <h2>@row.Title</h2>
+            <p class="setup-state" data-testid="@($"setup-state-{row.Key}")">@row.State</p>
+            @if (row.Explain is not null)
+            {
+                <p class="hint" data-testid="@($"setup-explain-{row.Key}")">@row.Explain</p>
+            }
+
+            @if (row.Action != SetupAction.None)
+            {
+                <button type="button" class="button-secondary" data-testid="@($"setup-button-{row.Key}")" data-action="@row.Action" disabled="@_busy" @onclick="() => DoAsync(row)">@row.ButtonText</button>
+            }
+        </section>
+    }
+</div>
+
+@code {
+    private BackupSetup _setup = BackupSetup.From(new PermissionSnapshot(PhotoAccess.None, false, false));
+    private bool _busy;
+    private bool _disposed;
+
+    protected override void OnInitialized()
+    {
+        _setup = BackupSetup.From(Permissions.Read());
+        Permissions.Changed += OnChanged;
+    }
+
+    private async Task DoAsync(SetupRow row)
+    {
+        _busy = true;
+        try
+        {
+            if (row.Action == SetupAction.OpenSettings)
+            {
+                Permissions.OpenAppSettings();
+            }
+            else
+            {
+                await Permissions.RequestAsync(row.Action);
+            }
+        }
+        finally
+        {
+            _busy = false;
+            _setup = BackupSetup.From(Permissions.Read());
+        }
+    }
+
+    // A permission changed, or the app came back to the screen.
+    private void OnChanged()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _ = InvokeAsync(() =>
+        {
+            _setup = BackupSetup.From(Permissions.Read());
+            StateHasChanged();
+        });
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        Permissions.Changed -= OnChanged;
+    }
+}

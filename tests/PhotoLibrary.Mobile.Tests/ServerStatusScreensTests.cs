@@ -40,7 +40,8 @@ public class ServerStatusScreensTests
     public void App_MakesTheWatchBeforeAnythingAsksTheServer()
     {
         // The watch must hear the answer of the app start (AppGate / AppStart), so the chip is right from the first frame.
-        Assert.Matches(@"public App\(ServerTrust trust, AppFileRequests files, ServerStatusWatch status\)", MobileProjectFiles.Read("App.xaml.cs"));
+        // The watch comes right after the trust and the file requests (task 3.8b added the backup permissions after it).
+        Assert.Matches(@"public App\(ServerTrust trust, AppFileRequests files, ServerStatusWatch status, ", MobileProjectFiles.Read("App.xaml.cs"));
     }
 
     [Fact]

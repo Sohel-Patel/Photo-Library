@@ -1,6 +1,8 @@
 using Android.App;
 using Android.Content.PM;
 using Android.OS;
+using Android.Runtime;
+using PhotoLibrary.Mobile.PhoneAccess;
 using PhotoLibrary.UI.Connect;
 
 namespace PhotoLibrary.Mobile;
@@ -34,6 +36,13 @@ public class MainActivity : MauiAppCompatActivity
             // The colour of the screen edges: the page colour, black while the viewer is open (see ScreenEdges).
             _stopEdges = ScreenEdges.Follow(this, controller);
         }
+    }
+
+    // Android's permission question was answered: tell the backup permissions (task 3.8b), which wait for it.
+    public override void OnRequestPermissionsResult(int requestCode, string[] permissions, [GeneratedEnum] Permission[] grantResults)
+    {
+        base.OnRequestPermissionsResult(requestCode, permissions, grantResults);
+        IPlatformApplication.Current?.Services.GetService<AndroidBackupPermissions>()?.OnRequestResult(requestCode);
     }
 
     protected override void OnResume()

@@ -233,4 +233,12 @@ public sealed class DeviceChoiceTests
     {
         Assert.DoesNotContain("-no-window", Emulator.Arguments(showWindow: true));
     }
+
+    [Fact]
+    public void VirtualPhone_IsTheAndroid16One_UnlessAnotherIsNamed()
+    {
+        Assert.Equal("PL_Pixel9_API36", Emulator.ChooseAvd(null));
+        Assert.Equal("PL_Pixel9_API36", Emulator.ChooseAvd("  "));
+        Assert.Equal("PL_Pixel5_API29", Emulator.ChooseAvd(" PL_Pixel5_API29 "));
+    }
 }

@@ -5,4 +5,14 @@
     <application android:allowBackup="false" android:networkSecurityConfig="@xml/network_security_config" android:icon="@mipmap/appicon" android:roundIcon="@mipmap/appicon_round" android:supportsRtl="true"></application>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Backup (task 3.8b). Photos and videos: one permission up to Android 12L (API 32), two from Android 13, and from Android 14
+         READ_MEDIA_VISUAL_USER_SELECTED too, so the app can tell "all photos" from "only the ones the person picked".
+         ACCESS_MEDIA_LOCATION: without it Android removes the place from every photo it gives the app (decision D4: originals only).
+         POST_NOTIFICATIONS (Android 13+): progress outside the app; a backup also runs without it. -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+    <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 </manifest>

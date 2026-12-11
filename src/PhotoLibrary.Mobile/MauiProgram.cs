@@ -1,6 +1,10 @@
 using Microsoft.Extensions.Logging;
+using PhotoLibrary.Backup.App;
+using PhotoLibrary.Backup.Phone;
 using PhotoLibrary.Mobile.Auth;
 using PhotoLibrary.Mobile.Connect;
+using PhotoLibrary.Mobile.Media;
+using PhotoLibrary.Mobile.PhoneAccess;
 using PhotoLibrary.UI.Auth;
 using PhotoLibrary.UI.Connect;
 using PhotoLibrary.UI.Timeline;
@@ -108,10 +112,21 @@ public static class MauiProgram
 #endif
         services.AddSingleton<PhonePairing>();
 
+        // Backup on the phone (task 3.8b): the permissions (Android's questions and the "Set up backup" screen) and the phone's real photo
+        // list (MediaStore) for the backup engine. The Backup tab and the foreground service come in the next steps of task 3.8.
+        services.AddSingleton<AndroidBackupPermissions>();
+        services.AddSingleton<IBackupPermissions>(services => services.GetRequiredService<AndroidBackupPermissions>());
+        services.AddSingleton<IPhoneMedia>(services => new MediaStorePhoneMedia(
+            Android.App.Application.Context, services.GetRequiredService<IBackupPermissions>()));
+
 #if DEBUG
         // The Debug-only engine page of task 3.7d (check 3.7): the real backup engine on a folder of test files, through the same guarded chain.
         services.AddSingleton(services => new DebugEngine.DebugEngineHost(
             services.GetRequiredService<ServerConnection>(), services.GetRequiredService<ApiClient>(), NewPageClient(services)));
+
+        // The Debug-only media test page of task 3.8b (check 3.8 part A): scan, pending item, read with and without the original, media audit.
+        services.AddSingleton(services => new DebugMedia.DebugMediaHost(
+            Android.App.Application.Context, services.GetRequiredService<AndroidBackupPermissions>()));
 #endif
     }
 

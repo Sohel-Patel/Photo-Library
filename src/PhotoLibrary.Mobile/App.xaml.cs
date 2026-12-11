@@ -1,4 +1,5 @@
 using PhotoLibrary.Mobile.Connect;
+using PhotoLibrary.Mobile.PhoneAccess;
 using PhotoLibrary.UI.Connect;
 
 namespace PhotoLibrary.Mobile;
@@ -8,14 +9,16 @@ public partial class App : Application
     private readonly ServerTrust _trust;
     private readonly AppFileRequests _files;
     private readonly ServerStatusWatch _status;
+    private readonly AndroidBackupPermissions _permissions;
 
     // The watch is asked for here, before anything else asks the server a question: it must hear the answer of the app start,
     // so the chip is right from the first screen.
-    public App(ServerTrust trust, AppFileRequests files, ServerStatusWatch status)
+    public App(ServerTrust trust, AppFileRequests files, ServerStatusWatch status, AndroidBackupPermissions permissions)
     {
         _trust = trust;
         _files = files;
         _status = status;
+        _permissions = permissions;
         InitializeComponent();
 
         // The network changed (Wi-Fi to mobile data, home to a café, ...): the server at the saved address may be another one now.
@@ -38,6 +41,9 @@ public partial class App : Application
         {
             _trust.Reset();
             _ = _status.Resume();
+
+            // The person may have changed a permission in the Settings app: the "Set up backup" screen reads it again.
+            _permissions.Refresh();
         };
 
         // Off the screen: no checks in the background (battery). The next Resumed asks at once.

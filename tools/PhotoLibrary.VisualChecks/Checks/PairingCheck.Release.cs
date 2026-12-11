@@ -4,7 +4,7 @@ using PhotoLibrary.VisualChecks.Phone;
 namespace PhotoLibrary.VisualChecks.Checks;
 
 /// <summary>
-/// Part C of check 3.5 (decision Q6; extended in task 3.7d): the Release app must have NO trace of the Debug-only scan file, the Debug-only engine page and its host, or the backup engine (the Release app does not even contain PhotoLibrary.Backup). The text test of <c>dotnet test</c> reads
+/// Part C of check 3.5 (decision Q6; extended in tasks 3.7d and 3.8b): the Release app must have NO trace of the Debug-only scan file, the Debug-only engine page and its host, or the Debug-only media test page and its host (scan, pending item, read without the original, media audit). Since task 3.8b the Release app DOES contain the backup project (the real Backup screens use it): that is now a positive check. The text test of <c>dotnet test</c> reads
 /// the source files; it cannot see what the compiler made. So this part builds the app with <c>-c Release</c> (build only, nothing is installed on
 /// any phone, so no uninstall is needed) and reads the compiled assemblies with <c>System.Reflection.Metadata</c>
 /// (<see cref="AssemblyScan"/>): no type <c>DebugScanFile</c>, no string literal and no name <c>pairing-scan</c>, in every app assembly
@@ -13,19 +13,22 @@ namespace PhotoLibrary.VisualChecks.Checks;
 /// </summary>
 public sealed partial class PairingCheck
 {
-    // Everything that exists in the Debug app only (the three-part list: what it is, its type name, a text that is in its code). Task 3.7d added the engine page.
+    // Everything that exists in the Debug app only (the three-part list: what it is, its type name, a text that is in its code). Task 3.7d added the engine page,
+    // task 3.8b the media test page. The backup engine itself is NOT in this list any more: since 3.8b the real app uses it (the Backup project is in every build).
     private static readonly (string What, string TypeName, string Text)[] DebugOnlyThings =
     [
         ("scan file", "DebugScanFile", "pairing-scan"),
         ("engine page", "DebugEnginePage", "engine-test"),
         ("engine host", "DebugEngineHost", "engine-test"),
-        ("backup engine", "BackupEngine", "BackupStore"),
+        ("media page", "DebugMediaPage", "media-command-result"),
+        ("media host", "DebugMediaHost", "pending-create"),
+        ("media receiver", "DebugMediaReceiver", "PLMEDIA"),
     ];
 
     private async Task PartCAsync(string repoRoot, CancellationToken token)
     {
         var run = _run;
-        run.Note("Part C: the Release build has no Debug-only code (scan file, engine page, backup engine)");
+        run.Note("Part C: the Release build has no Debug-only code (scan file, engine page, media test page) and does contain the real backup project");
         var mobile = Path.Combine("src", "PhotoLibrary.Mobile");
         var mobileFolder = Path.Combine(repoRoot, mobile);
 
@@ -49,14 +52,13 @@ public sealed partial class PairingCheck
         var debugMobile = Path.Combine(mobileFolder, "bin", "Debug", "net10.0-android", "PhotoLibrary.Mobile.dll");
         if (File.Exists(debugMobile))
         {
-            // Task 3.7d: the Debug-only page needs the backup project, and the Debug app has it. The Release app must not even contain it.
+            // Since task 3.8b the backup project is in every build (the real Backup screens use it); only the Debug-only pages are Debug-only.
             var debugBackup = Directory.EnumerateFiles(Path.Combine(mobileFolder, "bin", "Debug"), "PhotoLibrary.Backup.dll", SearchOption.AllDirectories).FirstOrDefault();
-            run.Check(debugBackup is not null, "[C] Positive control: the DEBUG build contains PhotoLibrary.Backup.dll (the engine the Debug page runs)");
+            run.Check(debugBackup is not null, "[C] The DEBUG build contains PhotoLibrary.Backup.dll (the backup project)");
 
             foreach (var (what, typeName, text) in DebugOnlyThings)
             {
-                // The backup engine's own type lives in PhotoLibrary.Backup.dll, not in the app's assembly.
-                var file = what == "backup engine" && debugBackup is not null ? debugBackup : debugMobile;
+                var file = debugMobile; // every Debug-only thing lives in the app's own assembly
                 var hits = AssemblyScan.Inspect(file, typeName, text);
                 run.Note($"{what}: {hits}");
                 run.Check(hits.TypeNames.Count == 1, $"[C] Positive control: the DEBUG build has the type {typeName} ({what}; in {Path.GetFileName(file)}; found {string.Join(", ", hits.TypeNames)})");
@@ -96,14 +98,14 @@ public sealed partial class PairingCheck
             run.Note($"TRACE FOUND ({what}): {hits} (types: {string.Join(", ", hits.TypeNames)}; strings: {string.Join(", ", hits.UserStrings)})");
         }
 
-        // The Release app has no backup engine at all (task 3.7d): no PhotoLibrary.Backup.dll in the build, in the trimmed copies or in the APK's folder.
+        // The Release app DOES contain the backup project (task 3.8b: the real Backup screens use it), in the build and in the trimmed copies that go into the APK.
         var backupFiles = Directory.Exists(Path.Combine(mobileFolder, "bin", "Release")) || Directory.Exists(Path.Combine(mobileFolder, "obj", "Release"))
             ? new[] { Path.Combine(mobileFolder, "bin", "Release"), Path.Combine(mobileFolder, "obj", "Release") }
                 .Where(Directory.Exists)
                 .SelectMany(folder => Directory.EnumerateFiles(folder, "PhotoLibrary.Backup*", SearchOption.AllDirectories))
                 .ToList()
             : [];
-        run.Check(backupFiles.Count == 0, $"[C] The Release app does not contain PhotoLibrary.Backup at all ({backupFiles.Count} file(s) named like it{(backupFiles.Count > 0 ? ": " + string.Join(", ", backupFiles.Take(3)) : "")})");
+        run.Check(backupFiles.Any(file => Path.GetFileName(file) == "PhotoLibrary.Backup.dll"), $"[C] The Release app contains PhotoLibrary.Backup.dll (the real backup; {backupFiles.Count(file => Path.GetFileName(file) == "PhotoLibrary.Backup.dll")} copy/copies: {string.Join(", ", backupFiles.Where(file => Path.GetFileName(file) == "PhotoLibrary.Backup.dll").Select(file => Path.GetRelativePath(mobileFolder, file)).Take(3))})");
     }
 
     private static async Task<(bool Ok, string Tail, double Seconds)> BuildAsync(string repoRoot, IEnumerable<string> arguments, CancellationToken token)

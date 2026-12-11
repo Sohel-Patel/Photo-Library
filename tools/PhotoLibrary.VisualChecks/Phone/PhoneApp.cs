@@ -175,11 +175,35 @@ public sealed class PhoneApp(Adb adb)
     /// would take a real finger tap meant for the app and open another app. Pass the old mode to
     /// <see cref="RestoreDoNotDisturbAsync"/> at the end.
     /// </summary>
-    public Task BlockNotificationsAsync(CancellationToken cancellationToken) =>
-        adb.RunAsync(["shell", "cmd", "notification", "set_dnd", "none"], cancellationToken);
+    public async Task BlockNotificationsAsync(CancellationToken cancellationToken) => await SetDoNotDisturbAsync("2", cancellationToken);
 
-    public Task RestoreDoNotDisturbAsync(string oldMode, CancellationToken cancellationToken) =>
-        adb.RunAsync(["shell", "cmd", "notification", "set_dnd", oldMode switch { "1" => "priority", "2" => "none", "3" => "alarms", _ => "off" }], cancellationToken);
+    public Task RestoreDoNotDisturbAsync(string oldMode, CancellationToken cancellationToken) => SetDoNotDisturbAsync(oldMode, cancellationToken);
+
+    /// <summary>
+    /// Sets the zen mode (0 off, 1 priority, 2 none, 3 alarms). Android 11+ has <c>cmd notification set_dnd</c>; Android 10 does not know it
+    /// (the emulator then allows the shell to write the setting itself).
+    /// </summary>
+    private async Task SetDoNotDisturbAsync(string zenMode, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await adb.RunAsync(["shell", "cmd", "notification", "set_dnd", zenMode switch { "1" => "priority", "2" => "none", "3" => "alarms", _ => "off" }], cancellationToken);
+        }
+        catch (VisualCheckException ex) when (ex.Message.Contains("Unknown command", StringComparison.Ordinal))
+        {
+            await adb.RunAsync(["shell", "settings", "put", "global", "zen_mode", zenMode is "1" or "2" or "3" ? zenMode : "0"], cancellationToken);
+        }
+    }
+
+    /// <summary>Uninstalls the app when it is installed (Android 10 answers DELETE_FAILED_INTERNAL_ERROR for an app that is not there).</summary>
+    public async Task UninstallIfInstalledAsync(CancellationToken cancellationToken)
+    {
+        var packages = await adb.RunAsync(["shell", "pm", "list", "packages", PackageId], cancellationToken);
+        if (packages.Contains($"package:{PackageId}", StringComparison.Ordinal))
+        {
+            await adb.RunAsync(["uninstall", PackageId], cancellationToken);
+        }
+    }
 
     /// <summary>Makes the phone's port lead to a port on this computer (over the USB cable). Replaces an older link for the same phone port.</summary>
     public async Task ReverseAsync(int phonePort, int pcPort, CancellationToken cancellationToken)

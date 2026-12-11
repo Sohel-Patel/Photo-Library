@@ -106,6 +106,13 @@ public class BackButtonTests
     }
 
     [Fact]
+    public void Back_OnSetUpBackup_GoesBackToSettings()
+    {
+        Assert.Equal(BackAction.GoToSettings, Decide("backup-setup"));
+        Assert.Equal(BackAction.CancelQuestion, Decide("backup-setup", questionOpen: true));
+    }
+
+    [Fact]
     public void Back_OnConnectOpenedFromSettings_GoesBackToSettings()
     {
         Assert.Equal(BackAction.GoToSettings, Decide("connect", connectFrom: "settings"));

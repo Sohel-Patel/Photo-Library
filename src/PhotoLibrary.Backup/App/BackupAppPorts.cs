@@ -22,12 +22,15 @@ public enum PhotoAccess
 /// <param name="Notifications">POST_NOTIFICATIONS (Android 13+; true on older Android, which needs no permission). Backup runs without it.</param>
 /// <param name="CanAskPhotos">False when Android no longer shows its question (refused twice): only the Settings app can give it now.</param>
 /// <param name="CanAskLocation">The same for the photo location.</param>
+/// <param name="CanAskNotifications">The same for notifications (Android 13+; before that the Settings app is the only way).</param>
 public sealed record PermissionSnapshot(
     PhotoAccess Photos,
     bool PhotoLocation,
     bool Notifications,
     bool CanAskPhotos = true,
-    bool CanAskLocation = true)
+    bool CanAskLocation = true,
+    bool CanAskNotifications = true,
+    bool LocationNeedsPhotosFirst = false)
 {
     /// <summary>Everything a backup needs (notifications are not needed).</summary>
     public bool AllowsBackup => Photos == PhotoAccess.All && PhotoLocation;

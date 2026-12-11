@@ -72,8 +72,10 @@ public sealed class DebugEngineTests
     }
 
     [Fact]
-    public void TheBackupProject_IsReferencedOnlyInDebugBuilds()
+    public void TheBackupProject_IsReferencedInEveryBuild_SinceTheRealBackupScreensUseIt()
     {
+        // Task 3.8b: before this the Backup project was Debug only (only the engine page used it). Now the real app needs it (the photo
+        // list, the permissions, later the Backup tab), so the reference has no condition. The Debug-only PAGES stay Debug-only.
         var project = MobileProjectFiles.Project();
 
         var references = project.Descendants("ProjectReference")
@@ -83,7 +85,8 @@ public sealed class DebugEngineTests
         var reference = Assert.Single(references);
         var group = reference.Parent!;
         Assert.Equal("ItemGroup", group.Name.LocalName);
-        Assert.Contains("'$(Configuration)' == 'Debug'", group.Attribute("Condition")?.Value ?? "");
+        Assert.Null(group.Attribute("Condition"));
+        Assert.Null(reference.Attribute("Condition"));
     }
 
     [Fact]

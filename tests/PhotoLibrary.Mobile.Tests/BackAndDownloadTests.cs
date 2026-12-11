@@ -126,10 +126,11 @@ public class BackAndDownloadTests
     [Fact]
     public void Downloads_NeedNoStoragePermission()
     {
-        // From Android 10 on the DownloadManager saves into Downloads by itself. The app asks for no access to the phone's files.
+        // From Android 10 on the DownloadManager saves into Downloads by itself. The app asks for no permission to WRITE the phone's files.
+        // (Task 3.8b added READ permissions for the photos and videos that backup copies; they do not help downloads.)
         var manifest = MobileProjectFiles.Read("Platforms", "Android", "AndroidManifest.xml");
 
-        Assert.DoesNotContain("STORAGE", manifest);
+        Assert.DoesNotContain("WRITE_EXTERNAL_STORAGE", manifest);
         Assert.DoesNotContain("MANAGE_EXTERNAL", manifest);
     }
 
