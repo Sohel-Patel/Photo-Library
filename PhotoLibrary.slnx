@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/PhotoLibrary.Backup/PhotoLibrary.Backup.csproj" />
     <Project Path="src/PhotoLibrary.Contracts/PhotoLibrary.Contracts.csproj" />
     <Project Path="src/PhotoLibrary.Core/PhotoLibrary.Core.csproj" />
     <Project Path="src/PhotoLibrary.Data/PhotoLibrary.Data.csproj" />
@@ -9,6 +10,7 @@
     <Project Path="src/PhotoLibrary.Web/PhotoLibrary.Web.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/PhotoLibrary.Backup.Tests/PhotoLibrary.Backup.Tests.csproj" />
     <Project Path="tests/PhotoLibrary.Core.Tests/PhotoLibrary.Core.Tests.csproj" />
     <Project Path="tests/PhotoLibrary.Mobile.Tests/PhotoLibrary.Mobile.Tests.csproj" />
     <Project Path="tests/PhotoLibrary.Server.Tests/PhotoLibrary.Server.Tests.csproj" />

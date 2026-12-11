@@ -28,6 +28,7 @@ If you change the project structure, update the map.
 - src/PhotoLibrary.UI: Razor Class Library with shared components
 - src/PhotoLibrary.Web: Blazor WebAssembly client
 - src/PhotoLibrary.Mobile: .NET MAUI Blazor Hybrid, Android only (Phase 3). `dotnet build` of the whole solution needs the `maui-android` workload, the Android SDK and a JDK (`ANDROID_HOME`, `JAVA_HOME`)
+- src/PhotoLibrary.Backup: the backup rules of the phone app in plain C# (the phone's own list in SQLite, scan, fingerprints, later the server talk and the engine; task 3.7). No MAUI or Android references: the Android parts plug in through interfaces
 - tests/: xUnit projects; server tests use WebApplicationFactory and a temp storage root
 
 ## Commands

@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The backup rules of the phone app, in plain C#: the list of phone items (SQLite), the scan of the phone, fingerprints,
+    and (later steps of task 3.7) the server talk and the engine. No MAUI, no Android, no UI and no ASP.NET Core here:
+    the phone-only parts (the Android photo list, the foreground service) plug in through the interfaces of this project.
+    Tests: tests/PhotoLibrary.Backup.Tests (it guards the references).
+  -->
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PhotoLibrary.Contracts\PhotoLibrary.Contracts.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="PhotoLibrary.Backup.Tests" />
+  </ItemGroup>
+
+</Project>
