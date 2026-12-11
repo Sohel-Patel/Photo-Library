@@ -7,6 +7,7 @@ using PhotoLibrary.Backup.Storage;
 
 namespace PhotoLibrary.Backup.Tests.Fingerprints;
 
+[Collection(MemoryMeasuredCollection.Name)]
 public class FingerprinterTests
 {
     private const int Megabyte = 1024 * 1024;

@@ -6,6 +6,7 @@
 
   <ItemGroup>
     <PackageReference Include="coverlet.collector" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />
@@ -14,10 +15,23 @@
 
   <ItemGroup>
     <Using Include="Xunit" />
+    <Using Include="System.Net" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\PhotoLibrary.Backup\PhotoLibrary.Backup.csproj" />
+    <!-- The server talk (task 3.7b) is tested against the REAL server (in memory), the same one the Server tests use. -->
+    <ProjectReference Include="..\..\src\PhotoLibrary.Server\PhotoLibrary.Server.csproj" />
+  </ItemGroup>
+
+  <!-- The helpers that start a real test server, shared with the Server tests (linked, not copied). -->
+  <ItemGroup>
+    <Compile Include="..\PhotoLibrary.Server.Tests\TestServerFactory.cs" Link="Shared\TestServerFactory.cs" />
+    <Compile Include="..\PhotoLibrary.Server.Tests\RealConfigFileGuard.cs" Link="Shared\RealConfigFileGuard.cs" />
+    <Compile Include="..\PhotoLibrary.Server.Tests\Auth\ApiTestServer.cs" Link="Shared\ApiTestServer.cs" />
+    <Compile Include="..\PhotoLibrary.Core.Tests\TestFiles.cs" Link="Shared\TestFiles.cs" />
+    <Compile Include="..\PhotoLibrary.Core.Tests\TempFolder.cs" Link="Shared\CoreTempFolder.cs" />
+    <Compile Include="..\PhotoLibrary.Core.Tests\Video\FakeVideoFrameReader.cs" Link="Shared\FakeVideoFrameReader.cs" />
   </ItemGroup>
 
 </Project>
