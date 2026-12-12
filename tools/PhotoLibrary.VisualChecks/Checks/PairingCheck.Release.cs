@@ -25,6 +25,7 @@ public sealed partial class PairingCheck
         ("media receiver", "DebugMediaReceiver", "PLMEDIA"),
         ("backup host", "DebugBackupHost", "stop-time-limit"),
         ("backup receiver", "DebugBackupReceiver", "PLBACKUP"),
+        ("web view pretend", "DebugWebViewPretend", "webview-pretend"),
     ];
 
     private async Task PartCAsync(string repoRoot, CancellationToken token)

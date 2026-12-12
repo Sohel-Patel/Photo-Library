@@ -4,6 +4,7 @@ namespace PhotoLibrary.Backup.App;
 public enum StartBlock
 {
     AlreadyRunning,
+    CheckingAccount,
     NotLoggedIn,
     PhotosNotAllowed,
     OnlySomePhotos,
@@ -15,13 +16,19 @@ public enum StartBlock
 public static class StartRules
 {
     /// <summary>Null when a backup may start; otherwise the first reason why not.</summary>
-    public static StartBlock? Check(bool running, bool loggedIn, PermissionSnapshot permissions, bool serverOn)
+    public static StartBlock? Check(bool running, bool loggedIn, PermissionSnapshot permissions, bool serverOn, bool accountChecking = false)
     {
         ArgumentNullException.ThrowIfNull(permissions);
 
         if (running)
         {
             return StartBlock.AlreadyRunning;
+        }
+
+        if (!loggedIn && accountChecking)
+        {
+            // Not known yet who is logged in. With the server off the answer cannot come, so that is the more useful word.
+            return serverOn ? StartBlock.CheckingAccount : StartBlock.ServerOff;
         }
 
         if (!loggedIn)

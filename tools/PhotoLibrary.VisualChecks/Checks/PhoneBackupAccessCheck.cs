@@ -34,7 +34,7 @@ public sealed partial class PhoneBackupAccessCheck : IVisualCheck
     public string Name => "3.8";
 
     public string Description =>
-        "Backup on the phone (task 3.8): Part A permissions + the real photo list (MediaStore); Part B the real backup run (foreground service, notification, locks, watchers, Stop, resume); Part C screen off + Doze, swiped away, Android's time limit";
+        "Backup on the phone (task 3.8): Part A permissions + the real photo list (MediaStore) + the old-WebView message; Part B the real backup run (foreground service, notification, locks, watchers, Stop, resume) and the Backup tab (progress, Stop, the three lists, Wi-Fi setting, battery card, log out and change server); Part C screen off + Doze, swiped away, Android's time limit";
 
     public bool NeedsLogin => false;
 
@@ -173,6 +173,8 @@ public sealed partial class PhoneBackupAccessCheck : IVisualCheck
             {
                 await StepA5LocationTakenAwayAsync();
             }
+
+            await StepA6OldWebViewAsync();
         }
     }
 
@@ -300,6 +302,11 @@ public sealed partial class PhoneBackupAccessCheck : IVisualCheck
         {
             await _server.DisposeAsync();
             run.Check(_server.ProcessGone && _server.PortFree && _server.FolderDeleted, "The server is stopped, its port is free and its temp folder is deleted");
+        }
+
+        foreach (var stopped in _stoppedServers)
+        {
+            run.Check(stopped.ProcessGone && stopped.PortFree, "A server that was restarted during the check is stopped and its port is free");
         }
 
         try

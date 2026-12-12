@@ -308,6 +308,9 @@ public sealed partial class PhoneBackupAccessCheck
 
     private const long Megabyte = 1024 * 1024;
 
+    /// <summary>More than one upload piece (8 MB) plus some: after this many bytes were handed over, at least one whole piece is on the server.</summary>
+    private const long WholePieceMegabytes = 12;
+
     // =====================================================================================================================
     // parts B and C
     // =====================================================================================================================
@@ -321,7 +324,24 @@ public sealed partial class PhoneBackupAccessCheck
             return;
         }
 
-        if (partB)
+        // PL_CHECK_38_ONLY_TAB=1 runs only the steps of the Backup tab (B5 to B10), for hunting a failure (not a formal run).
+        var onlyTab = Environment.GetEnvironmentVariable("PL_CHECK_38_ONLY_TAB") == "1";
+        if (onlyTab)
+        {
+            run.Note("NOT a formal run: only the steps of the Backup tab (B5 to B10) were asked for (PL_CHECK_38_ONLY_TAB)");
+        }
+
+        // PL_CHECK_38_ONLY_STEPS=B3,C2 runs only those old steps (for hunting a failure; not a formal run).
+        var only = (Environment.GetEnvironmentVariable("PL_CHECK_38_ONLY_STEPS") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (only.Length > 0)
+        {
+            run.Note("NOT a formal run: only the steps " + string.Join(", ", only) + " were asked for (PL_CHECK_38_ONLY_STEPS)");
+            if (only.Contains("B3")) { await StepB3StopFromTheNotificationAsync(); }
+            if (only.Contains("C2")) { await StepC2SwipedAwayAsync(); }
+            return;
+        }
+
+        if (partB && !onlyTab)
         {
             await StepB1RunAndCompleteAsync();
             await StepB2SecondRunAsync();
@@ -329,7 +349,13 @@ public sealed partial class PhoneBackupAccessCheck
             await StepB4BatteryAndWifiAsync();
         }
 
-        if (partC)
+        if (partB)
+        {
+            // B5 to B10: the real Backup tab, with real taps (task 3.8d).
+            await StepsBackupTabAsync();
+        }
+
+        if (partC && !onlyTab)
         {
             await StepC1ScreenOffAndDozeAsync();
             await StepC2SwipedAwayAsync();

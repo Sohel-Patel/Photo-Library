@@ -286,6 +286,7 @@ public sealed class PhoneDriver(CheckRun run, Adb adb, PhoneApp app, DevCredenti
         {
             "photos" => ("tab-photos", "document.querySelector('[data-testid=timeline]') !== null"),
             "trash" => ("tab-trash", "document.querySelector('[data-testid=trash-grid]') !== null || document.querySelector('[data-testid=trash-is-empty]') !== null"),
+            "backup" => ("tab-backup", "document.querySelector('[data-testid=backup-page]') !== null"),
             _ => ("tab-settings", "document.querySelector('[data-testid=home-title]') !== null"),
         };
         await TapAsync($"[data-testid={testId}]");

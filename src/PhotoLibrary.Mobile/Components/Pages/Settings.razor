@@ -7,6 +7,7 @@
 @inject ServerStatusWatch Watch
 @inject AuthSession Session
 @inject BackController Back
+@inject BackupController Backup
 @inject NavigationManager Navigation
 
 <PageTitle>Settings - PhotoLibrary</PageTitle>
@@ -43,11 +44,6 @@
         }
 
         <button type="button" class="button-secondary" data-testid="home-try-again" disabled="@_busy" @onclick="CheckNowAsync">Check now</button>
-    </div>
-
-    @* The way to the permissions of backup until the Backup tab (task 3.8d) is there. The page replaces the history entry like every page; Back on it goes back to Settings (BackButtonRules). *@
-    <div class="button-row">
-        <button type="button" class="button-secondary" data-testid="setup-backup-link" @onclick="OpenBackupSetup">Set up backup</button>
     </div>
 
     <div class="button-row">
@@ -162,11 +158,10 @@
     private async Task LogOutAsync()
     {
         _busy = true;
+        await Backup.StopAndWaitAsync(StopReason.LoggingOut, CancellationToken.None); // a running backup ends first (task 3.8d)
         await Session.LogoutAsync(CancellationToken.None); // tells the server if it can; the tokens are deleted here in any case
         Navigation.NavigateTo("login", replace: true);
     }
-
-    private void OpenBackupSetup() => Navigation.NavigateTo("backup-setup", replace: true);
 
     // Back on the Connect page comes back here (BackController); replace: so the history stays one entry long and Back on Photos still leaves the app.
     private void ChangeServer()

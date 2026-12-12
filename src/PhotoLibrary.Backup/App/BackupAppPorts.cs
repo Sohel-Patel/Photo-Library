@@ -80,6 +80,9 @@ public interface IServerOnline
 public interface IBackupAccount
 {
     BackupTarget? Current { get; }
+
+    /// <summary>True while the app does not yet know who is logged in (the app just started and the user name is still being looked up, or the server did not answer yet). "Backup now" waits then; it is NOT the same as "not logged in".</summary>
+    bool IsChecking { get; }
 }
 
 /// <summary>The person's backup settings, kept on the phone (Android Preferences).</summary>

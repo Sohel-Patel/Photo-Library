@@ -30,6 +30,17 @@ public sealed class BackupScreenTests
         BackupScreen.From(status, block, permissions ?? AllAllowed, room, Time, Culture);
 
     [Fact]
+    public void WhileTheAccountIsChecked_TheCardSaysOnlyChecking_AndBackupNowIsOff()
+    {
+        var screen = Screen(Idle(Summary(backedUp: 0, waiting: 7)), StartBlock.CheckingAccount);
+
+        Assert.Equal("Checking…", screen.Headline);
+        Assert.Null(screen.Detail);
+        Assert.Null(screen.StartNote); // not the same words twice, and no "No backup yet" next to it
+        Assert.False(screen.CanStart);
+    }
+
+    [Fact]
     public void CompleteRun_SaysBackupComplete_WithTheTime()
     {
         var screen = Screen(Idle(Summary(lastRun: Run("Complete", At1420))));

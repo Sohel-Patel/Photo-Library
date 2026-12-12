@@ -1,4 +1,5 @@
 using Android.App;
+using Android.Content;
 using Android.Content.PM;
 using Android.OS;
 using Android.Runtime;
@@ -23,6 +24,9 @@ public class MainActivity : MauiAppCompatActivity
     {
         base.OnCreate(savedInstanceState);
 
+        // Started by a tap on the backup notification (the app was not running).
+        OpenFromNotification(Intent);
+
         // The web view ends above an open keyboard (see KeyboardRoom).
         KeyboardRoom.Attach(this);
 
@@ -36,6 +40,24 @@ public class MainActivity : MauiAppCompatActivity
             // The colour of the screen edges: the page colour, black while the viewer is open (see ScreenEdges).
             _stopEdges = ScreenEdges.Follow(this, controller);
         }
+    }
+
+    // The app was running and the person tapped the backup notification: the same activity gets the new intent (SingleTop).
+    protected override void OnNewIntent(Intent? intent)
+    {
+        base.OnNewIntent(intent);
+        OpenFromNotification(intent);
+    }
+
+    private static void OpenFromNotification(Intent? intent)
+    {
+        if (intent?.GetStringExtra(PhotoLibrary.Mobile.PhoneBackup.MainActivityExtras.Open) != PhotoLibrary.UI.Connect.NotificationRules.OpenBackupValue)
+        {
+            return;
+        }
+
+        intent.RemoveExtra(PhotoLibrary.Mobile.PhoneBackup.MainActivityExtras.Open); // one tap, one opening (a recreated activity must not open it again)
+        IPlatformApplication.Current?.Services.GetService<PhotoLibrary.Mobile.PhoneBackup.NotificationOpen>()?.Request();
     }
 
     // Android's permission question was answered: tell the backup permissions (task 3.8b), which wait for it.

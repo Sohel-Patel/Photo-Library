@@ -7,6 +7,8 @@ namespace PhotoLibrary.Backup.Tests.App;
 internal sealed class FakeAccount(BackupTarget? target) : IBackupAccount
 {
     public BackupTarget? Current { get; set; } = target;
+
+    public bool IsChecking { get; set; }
 }
 
 internal sealed class FakeServerOnline : IServerOnline

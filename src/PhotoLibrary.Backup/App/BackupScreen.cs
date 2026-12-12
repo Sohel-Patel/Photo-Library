@@ -82,12 +82,13 @@ public sealed record BackupScreen(
         var tooMuch = showEstimate && roomBytes is { } room && summary!.WaitingBytes > room;
 
         var block = busy ? null : whyNotStart;
+        var checking = block == StartBlock.CheckingAccount; // the account is still looked up: the card says only that (no "No backup yet" next to it)
         return new BackupScreen(
-            Headline: headline,
-            Detail: detail,
+            Headline: checking ? BackupTexts.CheckingAccount : headline,
+            Detail: checking ? null : detail,
             Percent: percent,
             CanStart: !busy && whyNotStart is null,
-            StartNote: block is null ? null : BackupTexts.For(block.Value),
+            StartNote: block is null || checking ? null : BackupTexts.For(block.Value),
             NeedsPermissions: !permissions.AllowsBackup,
             ShowStop: busy,
             StopEnabled: status.Phase == BackupPhase.Running,

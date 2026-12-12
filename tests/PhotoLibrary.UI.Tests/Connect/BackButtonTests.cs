@@ -106,10 +106,40 @@ public class BackButtonTests
     }
 
     [Fact]
-    public void Back_OnSetUpBackup_GoesBackToSettings()
+    public void Back_OnSetUpBackup_GoesBackToTheBackupTab()
     {
-        Assert.Equal(BackAction.GoToSettings, Decide("backup-setup"));
+        Assert.Equal(BackAction.GoToBackup, Decide("backup-setup"));
         Assert.Equal(BackAction.CancelQuestion, Decide("backup-setup", questionOpen: true));
+    }
+
+    [Theory]
+    [InlineData("backup/deleted")]
+    [InlineData("backup/not-accepted")]
+    [InlineData("backup/too-big")]
+    [InlineData("/Backup/Deleted/")]
+    public void Back_OnOneOfTheBackupLists_GoesBackToTheBackupTab(string page)
+    {
+        Assert.Equal(BackAction.GoToBackup, Decide(page));
+        Assert.Equal(BackAction.CancelQuestion, Decide(page, questionOpen: true)); // "Back up again?" is open: Back means Cancel
+    }
+
+    [Fact]
+    public void Back_OnTheBackupTab_GoesToPhotos()
+    {
+        Assert.Equal(BackAction.GoToPhotos, Decide("backup"));
+    }
+
+    [Fact]
+    public async Task BackOnABackupList_GoesToTheBackupTab_ThenToPhotos()
+    {
+        var pages = new Pages();
+        pages.Controller.PageChanged("backup/deleted");
+        await pages.Controller.HandleBackAsync();
+        Assert.Equal(["backup"], pages.Visited);
+
+        pages.Controller.PageChanged("backup");
+        await pages.Controller.HandleBackAsync();
+        Assert.Equal(["backup", ""], pages.Visited);
     }
 
     [Fact]

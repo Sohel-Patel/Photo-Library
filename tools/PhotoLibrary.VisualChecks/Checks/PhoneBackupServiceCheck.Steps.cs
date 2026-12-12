@@ -163,7 +163,7 @@ public sealed partial class PhoneBackupAccessCheck
             return;
         }
 
-        var uploading = await WaitUploadingAsync(6 * Megabyte);
+        var uploading = await WaitUploadingAsync(WholePieceMegabytes * Megabyte); // a Stop inside the first 8 MB piece may lose that piece: wait until one whole piece is surely on the server
         run.Check(uploading is not null, $"B3. The backup is uploading ({uploading?.Sent / Megabyte} MB sent)");
 
         if (!_isEmulator)
@@ -202,6 +202,13 @@ public sealed partial class PhoneBackupAccessCheck
         if (!await StartBackupAsync("B3 resume"))
         {
             return;
+        }
+
+        for (var sample = 0; sample < 12; sample++)
+        {
+            var s = await StatusAsync();
+            run.Note($"B3 resume sample {sample}: stage {s.Stage}, done {s.Done / 1024.0 / 1024:0.0} MB, sent {s.Sent / 1024.0 / 1024:0.0} MB, total {s.Total / 1024.0 / 1024:0.0} MB");
+            await Task.Delay(400, _token);
         }
 
         var resumed = await WaitStatusAsync(s => s.Stage == "Uploading" && s.Total > 0, TimeSpan.FromSeconds(90));
@@ -393,13 +400,13 @@ public sealed partial class PhoneBackupAccessCheck
         run.Note("---- C2. The app is swiped away from the recent apps during a backup ----");
         var big = MakeBigPicture("PL38c-big-2.jpg", 461, BigMegabytes);
         await PushAsync(big);
-        _proxy!.MaxBytesPerSecondToServer = 3 * Megabyte;
+        _proxy!.MaxBytesPerSecondToServer = (_isEmulator ? 1 : 3) * Megabyte; // the emulator keeps the service alive on a swipe: the upload must not end before the check has looked
         if (!await StartBackupAsync("C2"))
         {
             return;
         }
 
-        var uploading = await WaitUploadingAsync(4 * Megabyte);
+        var uploading = await WaitUploadingAsync(WholePieceMegabytes * Megabyte);
         run.Check(uploading is not null, "C2. The backup is uploading");
         var pidBefore = await _app.ProcessIdAsync(_token);
 
@@ -436,9 +443,10 @@ public sealed partial class PhoneBackupAccessCheck
         var growing = _proxy.BytesToServer - before > Megabyte;
         run.Note($"C2. process before {pidBefore}, after {pidAfter}; upload still growing: {growing}");
 
-        if (pidAfter == pidBefore && growing)
+        if (pidBefore is not null && pidAfter == pidBefore)
         {
-            run.Check(true, "C2. Stock Android behaviour: the foreground service survived the swipe, the upload went on");
+            // The same process is still there: the app was NOT killed. Then the upload must still be going (never "it ended by itself").
+            run.Check(growing, "C2. Stock Android behaviour: the foreground service survived the swipe, the upload went on");
             await _app.OpenFromLauncherAsync(_token);
             await Task.Delay(2000, _token);
             await WaitEndedAsync("C2", "Complete");

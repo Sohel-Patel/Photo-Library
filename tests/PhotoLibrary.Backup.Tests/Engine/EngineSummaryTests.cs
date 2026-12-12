@@ -45,6 +45,41 @@ public sealed class EngineSummaryTests
     }
 
     [Fact]
+    public async Task NewPhotosOnThePhone_CountAsWaitingAtOnce_WithoutChangingTheBackupList()
+    {
+        await using var h = await EngineHarness.StartAsync();
+        h.AddPhoto("a.jpg", seed: 1, size: 3_000);
+        Assert.Equal(BackupRunKind.Complete, (await h.RunAsync()).Kind);
+
+        h.AddPhoto("b.jpg", seed: 2, size: 5_000); // taken after the last backup; no run has met it yet
+
+        var plain = await h.Engine.GetSummaryAsync(CancellationToken.None);
+        var withPhone = await h.Engine.GetSummaryWithPhoneAsync(CancellationToken.None);
+
+        Assert.Equal(0, plain.Waiting);
+        Assert.Equal(1, withPhone.Waiting);
+        Assert.Equal(5_000, withPhone.WaitingBytes);
+        Assert.Equal(1, withPhone.BackedUp);
+
+        // Reading the counts did not put the photo into the backup list: the plain count still does not know it.
+        Assert.Equal(0, (await h.Engine.GetSummaryAsync(CancellationToken.None)).Waiting);
+    }
+
+    [Fact]
+    public async Task CountsWithThePhone_AfterTheNextBackup_SayNothingIsWaiting()
+    {
+        await using var h = await EngineHarness.StartAsync();
+        h.AddPhoto("a.jpg", seed: 1);
+        h.AddPhoto("b.jpg", seed: 2);
+
+        Assert.Equal(BackupRunKind.Complete, (await h.RunAsync()).Kind);
+
+        var summary = await h.Engine.GetSummaryWithPhoneAsync(CancellationToken.None);
+        Assert.Equal(0, summary.Waiting);
+        Assert.Equal(2, summary.BackedUp);
+    }
+
+    [Fact]
     public async Task RunThePhoneKilled_IsInterrupted_UntilTheNextRunEnds()
     {
         await using var h = await EngineHarness.StartAsync();

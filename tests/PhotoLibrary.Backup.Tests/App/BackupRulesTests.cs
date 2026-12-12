@@ -27,6 +27,34 @@ public sealed class BackupRulesTests
     }
 
     [Fact]
+    public void AccountStillBeingLookedUp_SaysChecking_NotLogInFirst()
+    {
+        var block = StartRules.Check(false, loggedIn: false, AllAllowed, serverOn: true, accountChecking: true);
+
+        Assert.Equal(StartBlock.CheckingAccount, block);
+        Assert.Equal("Checking…", BackupTexts.For(block!.Value));
+        Assert.NotEqual(BackupTexts.NotLoggedIn, BackupTexts.For(block.Value));
+    }
+
+    [Fact]
+    public void AccountStillBeingLookedUp_WithTheServerOff_SaysServerOff()
+    {
+        Assert.Equal(StartBlock.ServerOff, StartRules.Check(false, loggedIn: false, AllAllowed, serverOn: false, accountChecking: true));
+    }
+
+    [Fact]
+    public void AccountKnownToBeLoggedOut_StillSaysLogInFirst()
+    {
+        Assert.Equal(StartBlock.NotLoggedIn, StartRules.Check(false, loggedIn: false, AllAllowed, serverOn: true, accountChecking: false));
+    }
+
+    [Fact]
+    public void AccountFound_BackupMayStartEvenIfTheCheckFlagIsStillSet()
+    {
+        Assert.Null(StartRules.Check(false, loggedIn: true, AllAllowed, serverOn: true, accountChecking: true));
+    }
+
+    [Fact]
     public void NotificationsOff_DoNotStopABackup()
     {
         Assert.Null(StartRules.Check(false, true, AllAllowed with { Notifications = false }, serverOn: true));

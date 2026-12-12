@@ -102,6 +102,7 @@ public static class MauiProgram
 
         // The Android Back button: our rules (question open, Trash / Settings, Connect from Settings); MAUI keeps the rest.
         services.AddSingleton<BackController>();
+        services.AddSingleton<PhotoLibrary.Mobile.PhoneBackup.NotificationOpen>();
 
         services.AddSingleton<ServerSwitcher>();
         services.AddSingleton<AppStart>();

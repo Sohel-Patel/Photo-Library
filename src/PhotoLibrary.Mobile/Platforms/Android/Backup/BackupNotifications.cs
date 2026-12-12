@@ -77,6 +77,9 @@ public sealed class BackupNotifications
     private NotificationCompat.Builder NewBuilder(BackupNotice notice, bool running)
     {
         var open = _context.PackageManager?.GetLaunchIntentForPackage(_context.PackageName ?? "");
+        // A tap opens the app on the Backup tab. SingleTop: an app that is already open gets OnNewIntent instead of a second screen.
+        open?.PutExtra(MainActivityExtras.Open, PhotoLibrary.UI.Connect.NotificationRules.OpenBackupValue);
+        open?.AddFlags(ActivityFlags.NewTask | ActivityFlags.SingleTop);
         var openIntent = open is null ? null : PendingIntent.GetActivity(_context, 0, open, PendingIntentFlags.Immutable | PendingIntentFlags.UpdateCurrent);
 
         var builder = new NotificationCompat.Builder(_context, ChannelId)
@@ -101,4 +104,10 @@ public sealed class BackupNotifications
 
         return builder;
     }
+}
+
+/// <summary>The name of the extra that the backup notification puts in the intent that opens the app.</summary>
+public static class MainActivityExtras
+{
+    public const string Open = "com.suhel.photos.OPEN";
 }

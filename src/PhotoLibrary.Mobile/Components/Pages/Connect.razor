@@ -7,6 +7,7 @@
 @inject NavigationManager Navigation
 @inject IQrScanner Scanner
 @inject PhonePairing Pairing
+@inject BackupController Backup
 
 <PageTitle>Connect to your server</PageTitle>
 
@@ -160,11 +161,16 @@
     {
         var found = _askingAbout!;
         _askingAbout = null;
+        await StopBackupFirstAsync(); // a running backup ends before the login does (task 3.8d)
         await Switcher.SwitchAsync(found, CancellationToken.None);
         Navigation.NavigateTo("login", replace: true);
     }
 
     private void StopAsking() => _askingAbout = null;
+
+    // "Log out and connect" and a confirmed pairing end the old login. A running backup is stopped first and waited for (the list stays
+    // right; the next backup goes on where this one stopped).
+    private Task StopBackupFirstAsync() => Backup.StopAndWaitAsync(StopReason.LoggingOut, CancellationToken.None);
 
     private async Task ScanAsync()
     {
@@ -207,6 +213,7 @@
         _scanning = true;
         try
         {
+            await StopBackupFirstAsync(); // the old login ends when the new one is saved: no backup may still run on it (task 3.8d)
             await PairAsync(confirmed: true);
         }
         finally

@@ -297,3 +297,179 @@ button:disabled {
     width: 100%;
     min-height: 44px;
 }
+
+/* ---- The Backup tab (task 3.8d) ---- */
+/* Nothing here is red: a backup that waits, pauses or cannot start is normal. */
+.backup-card {
+    margin: 0 0 16px;
+    padding: 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+}
+
+.backup-headline {
+    margin: 0 0 8px;
+    font-size: 1.0625rem;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.backup-detail,
+.backup-note {
+    overflow-wrap: anywhere;
+}
+
+.backup-button {
+    width: 100%;
+    min-height: 44px;
+}
+
+.backup-note {
+    margin: 8px 0 0;
+}
+
+.backup-bar {
+    height: 8px;
+    margin: 4px 0 12px;
+    overflow: hidden;
+    border-radius: 4px;
+    background: var(--border);
+}
+
+.backup-bar-fill {
+    height: 100%;
+    background: var(--primary);
+    transition: width 0.3s linear;
+}
+
+/* A bar with no number (looking for photos, asking the server): a short bar that moves, still when the person asked for less motion. */
+.backup-bar.indeterminate .backup-bar-fill {
+    width: 35%;
+    animation: backup-bar-move 1.4s ease-in-out infinite;
+}
+
+@keyframes backup-bar-move {
+    0% { transform: translateX(-100%); }
+    100% { transform: translateX(300%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .backup-bar.indeterminate .backup-bar-fill {
+        width: 100%;
+        animation: none;
+        opacity: 0.4;
+    }
+
+    .backup-bar-fill {
+        transition: none;
+    }
+}
+
+.backup-setup-card,
+.backup-battery-card {
+    margin: 0 0 16px;
+}
+
+.backup-setup-card button,
+.backup-battery-card button {
+    width: 100%;
+    min-height: 44px;
+}
+
+.backup-setup-card h2,
+.backup-battery-card h2,
+.backup-counts-section h2 {
+    margin: 0 0 8px;
+    font-size: 1rem;
+}
+
+.backup-counts {
+    margin: 0 0 16px;
+    padding: 0;
+    list-style: none;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+}
+
+.backup-counts li + li {
+    border-top: 1px solid var(--border);
+}
+
+.backup-count {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 48px;
+    padding: 8px 12px;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+}
+
+.backup-count span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.backup-count-link {
+    cursor: pointer;
+}
+
+.backup-wifi {
+    margin: 0 0 16px;
+    padding: 8px 12px 4px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+}
+
+.backup-wifi legend {
+    padding: 0 4px;
+    font-weight: 600;
+}
+
+.backup-radio {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 44px;
+}
+
+.backup-radio input {
+    flex: none;
+    width: 22px;
+    height: 22px;
+    margin: 0;
+}
+
+.backup-list {
+    margin: 0 0 16px;
+    padding: 0;
+    list-style: none;
+}
+
+.backup-row {
+    margin: 0 0 12px;
+    padding: 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+}
+
+.backup-row p {
+    margin: 0 0 4px;
+    overflow-wrap: anywhere;
+}
+
+.backup-row-name {
+    font-weight: 600;
+}
+
+.backup-row button {
+    width: 100%;
+    min-height: 44px;
+    margin-top: 8px;
+}

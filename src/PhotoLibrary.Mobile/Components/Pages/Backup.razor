@@ -1,0 +1,285 @@
+@page "/backup"
+@layout TabsLayout
+@implements IDisposable
+@using System.Globalization
+@using PhotoLibrary.Mobile.PhoneBackup
+@inject BackupController Controller
+@inject AndroidBackupPermissions Permissions
+@inject PhotoLibrary.Mobile.PhoneBackup.AppBackupAccount Account
+@inject ServerStatusWatch Watch
+@inject ServerStatusClient StatusApi
+@inject NavigationManager Navigation
+@inject TimeProvider Time
+
+<PageTitle>Backup - PhotoLibrary</PageTitle>
+
+@* The Backup tab (task 3.8d). Every rule and every word is in PhotoLibrary.Backup.App (BackupScreen, BackupTexts, BackupLists: plain C#,
+   tested on the PC); this page only draws the fields of BackupScreen and calls the controller. It is drawn again at every change of the
+   controller (at most 4 progress reports a second), of the server watch and of the permissions. A missing permission, a waiting backup and a
+   server that is off are things to do or to wait for, so nothing here is red. *@
+<div class="tab-content backup-page" data-testid="backup-page">
+    <div class="title-row">
+        <h1 data-testid="backup-title">@BackupTexts.PageTitle</h1>
+        <ServerStatusChip />
+    </div>
+
+    @if (_screen is { } screen)
+    {
+        if (screen.NeedsPermissions)
+        {
+            <section class="calm-box backup-setup-card" data-testid="backup-setup-card">
+                <h2>@BackupTexts.SetUpCardTitle</h2>
+                <p class="hint">@BackupSetup.NotReadyHeadline</p>
+                <button type="button" data-testid="backup-setup-button" @onclick="OpenSetup">@BackupTexts.SetUpBackupButton</button>
+            </section>
+        }
+
+        <section class="backup-card" data-testid="backup-card" data-busy="@(screen.ShowStop ? "true" : "false")">
+            <p class="backup-headline" data-testid="backup-headline">@screen.Headline</p>
+
+            @if (screen.Detail is not null)
+            {
+                <p class="hint backup-detail" data-testid="backup-detail">@screen.Detail</p>
+            }
+
+            @if (screen.ShowStop)
+            {
+                <div class="backup-bar @(screen.Percent is null ? "indeterminate" : "")" role="progressbar" aria-valuemin="0" aria-valuemax="100"
+                     aria-valuenow="@(screen.Percent is { } p ? Math.Round(p).ToString(CultureInfo.InvariantCulture) : null)"
+                     aria-label="Backup progress" data-testid="backup-bar">
+                    <div class="backup-bar-fill" style="@(screen.Percent is { } fill ? $"width:{fill.ToString("0.#", CultureInfo.InvariantCulture)}%" : null)"></div>
+                </div>
+                <button type="button" class="button-secondary backup-button" data-testid="backup-stop" disabled="@(!screen.StopEnabled)" @onclick="StopBackup">@BackupTexts.StopButton</button>
+            }
+            else
+            {
+                <button type="button" class="backup-button" data-testid="backup-start" disabled="@(!screen.CanStart)" @onclick="StartBackup">@BackupTexts.BackupNowButton</button>
+                @if (screen.StartNote is not null)
+                {
+                    <p class="hint backup-note" data-testid="backup-start-note">@screen.StartNote</p>
+                }
+            }
+
+            @if (screen.SendEstimate is not null)
+            {
+                <p class="hint backup-note" data-testid="backup-estimate">@screen.SendEstimate</p>
+            }
+
+            @if (screen.RoomWarning is not null)
+            {
+                <p class="hint backup-note" data-testid="backup-room-warning">@screen.RoomWarning</p>
+            }
+
+            @if (screen.NotificationsNote is not null)
+            {
+                <p class="hint backup-note" data-testid="backup-notifications-note">@screen.NotificationsNote</p>
+            }
+        </section>
+
+        if (screen.ShowBatteryHelp)
+        {
+            <section class="calm-box backup-battery-card" data-testid="backup-battery-card">
+                <h2>@BackupTexts.BatteryHelpTitle</h2>
+                <p class="hint">@BackupTexts.BatteryHelpText</p>
+                <button type="button" class="button-secondary" data-testid="backup-battery-button" @onclick="OpenBatterySettings">@BackupTexts.BatteryHelpButton</button>
+                @if (_batteryNote is not null)
+                {
+                    <p class="hint" data-testid="backup-battery-note">@_batteryNote</p>
+                }
+            </section>
+        }
+
+        if (screen.Counts.Count > 0)
+        {
+            <section class="backup-counts-section">
+                <h2>@BackupTexts.CountsTitle</h2>
+                <ul class="backup-counts" data-testid="backup-counts">
+                    @foreach (var count in screen.Counts)
+                    {
+                        var id = CountId(count);
+                        <li>
+                            @if (count.Opens == BackupListKind.None)
+                            {
+                                <div class="backup-count" data-testid="@($"count-{id}")" data-count="@count.Count">
+                                    <span>@count.Label</span>
+                                    <strong>@Number(count.Count)</strong>
+                                </div>
+                            }
+                            else
+                            {
+                                <button type="button" class="backup-count backup-count-link" data-testid="@($"count-{id}")" data-count="@count.Count" @onclick="() => OpenList(count.Opens)">
+                                    <span>@count.Label</span>
+                                    <strong>@Number(count.Count) ›</strong>
+                                </button>
+                            }
+                        </li>
+                    }
+                </ul>
+            </section>
+        }
+    }
+    else
+    {
+        <p class="status-text" data-testid="backup-loading">@BackupTexts.ReadingList</p>
+    }
+
+    <fieldset class="backup-wifi" data-testid="backup-wifi">
+        <legend>@BackupTexts.WifiTitle</legend>
+        <label class="backup-radio">
+            <input type="radio" name="backup-network" data-testid="backup-wifi-only" checked="@Controller.WifiOnly" @onchange="() => SetWifiOnly(true)" />
+            <span>@BackupTexts.WifiOnlyOption</span>
+        </label>
+        <label class="backup-radio">
+            <input type="radio" name="backup-network" data-testid="backup-wifi-and-mobile" checked="@(!Controller.WifiOnly)" @onchange="() => SetWifiOnly(false)" />
+            <span>@BackupTexts.WifiAndMobileOption</span>
+        </label>
+        <p class="hint" data-testid="backup-wifi-hint">@(Controller.WifiOnly ? BackupTexts.WifiOnlyHint : BackupTexts.WifiAndMobileHint)</p>
+    </fieldset>
+
+    @* With everything allowed the "Set up backup" card is gone; this is the way back to the permissions (for example to turn notifications on). *@
+    @if (_screen is { NeedsPermissions: false })
+    {
+        <button type="button" class="button-secondary backup-button" data-testid="backup-permissions-link" @onclick="OpenSetup">@BackupTexts.PermissionsButton</button>
+    }
+</div>
+
+@code {
+    private BackupScreen? _screen;
+    private long? _room;
+    private string? _batteryNote;
+    private bool _disposed;
+    private bool _wasBusy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _wasBusy = Controller.Status.IsBusy;
+        Controller.Changed += OnChanged;
+        Permissions.Changed += OnChanged;
+        Account.Changed += OnChanged; // the user name is looked up after the page is drawn: "Backup now" can start only then
+        Watch.Changed += OnChanged;
+        Watch.CameBackOnline += OnCameBackOnline;
+        Build();
+
+        // The counts come from the phone's own list (no request to the server); the room needs the server.
+        await ReadCountsAsync();
+        await LoadRoomAsync();
+    }
+
+    private async Task ReadCountsAsync()
+    {
+        try
+        {
+            await Controller.RefreshFromPhoneAsync(CancellationToken.None);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            // The list of the phone could not be opened now: the screen says "Reading the backup list…"; the next change draws it again.
+        }
+
+        Build();
+    }
+
+    // "The server has room for ..." (server/status). Only asked while the server is on; a failure just means no room is shown.
+    private async Task LoadRoomAsync()
+    {
+        if (Watch.Status != ServerStatus.On)
+        {
+            return;
+        }
+
+        try
+        {
+            var status = await StatusApi.GetAsync(CancellationToken.None);
+            _room = status.Ok && status.Value is { } value ? value.RoomBytes : null;
+        }
+        catch (Exception exception) when (exception is HttpRequestException or OperationCanceledException or DifferentServerException)
+        {
+            _room = null;
+        }
+
+        Build();
+        if (!_disposed)
+        {
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void Build()
+    {
+        _screen = BackupScreen.From(Controller.Status, Controller.WhyNotStart(), Permissions.Read(), _room, Time, CultureInfo.CurrentCulture);
+    }
+
+    // Any thread: the controller, the permissions and the server watch ring from wherever they happen to run.
+    private void OnChanged()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _ = InvokeAsync(() =>
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            var busy = Controller.Status.IsBusy;
+            Build();
+            StateHasChanged();
+            if (_wasBusy && !busy)
+            {
+                _ = LoadRoomAsync(); // a run just ended: the room has changed
+            }
+
+            _wasBusy = busy;
+        });
+    }
+
+    private void OnCameBackOnline()
+    {
+        if (!_disposed)
+        {
+            _ = InvokeAsync(LoadRoomAsync);
+        }
+    }
+
+    private void StartBackup()
+    {
+        _batteryNote = null;
+        Controller.Start(); // the rules say why not when it cannot start: Build() shows it
+        Build();
+    }
+
+    private void StopBackup() => Controller.Stop(StopReason.Person);
+
+    private void SetWifiOnly(bool value)
+    {
+        Controller.WifiOnly = value; // acts at once, also during a run
+        Build();
+    }
+
+    private void OpenSetup() => Navigation.NavigateTo("backup-setup", replace: true);
+
+    private void OpenList(BackupListKind kind) => Navigation.NavigateTo(BackupLists.Route(kind), replace: true);
+
+    private void OpenBatterySettings()
+    {
+        _batteryNote = BatteryHelp.Open(Android.App.Application.Context) ? null : BackupTexts.BatterySettingsNotFound;
+    }
+
+    // "Deleted on the server" -> "deleted-on-the-server" (the test id of its line).
+    private static string CountId(BackupCount count) => count.Label.ToLowerInvariant().Replace(' ', '-');
+
+    private static string Number(int value) => value.ToString("N0", CultureInfo.InvariantCulture);
+
+    public void Dispose()
+    {
+        _disposed = true;
+        Controller.Changed -= OnChanged;
+        Permissions.Changed -= OnChanged;
+        Account.Changed -= OnChanged;
+        Watch.Changed -= OnChanged;
+        Watch.CameBackOnline -= OnCameBackOnline;
+    }
+}

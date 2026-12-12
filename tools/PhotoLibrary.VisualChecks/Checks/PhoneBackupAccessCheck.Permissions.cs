@@ -82,19 +82,20 @@ public sealed partial class PhoneBackupAccessCheck
         }
     }
 
-    /// <summary>Settings tab, then the "Set up backup" button, with real taps. The address must then be <c>backup-setup</c>.</summary>
+    /// <summary>Backup tab, then the "Set up backup" button of its card, with real taps (task 3.8d). The address must then be <c>backup-setup</c>.</summary>
     private async Task OpenSetupScreenAsync()
     {
         var d = _d;
-        if (!await d.OpenTabAsync("settings"))
+        if (!await d.OpenTabAsync("backup"))
         {
-            throw new VisualCheckException("The Settings tab did not open.");
+            throw new VisualCheckException("The Backup tab did not open.");
         }
 
-        await d.TapAsync("[data-testid=setup-backup-link]");
+        // The card is there while a permission is missing; with everything allowed a quiet "Permissions" button takes its place.
+        await d.TapAsync(await d.ExistsAsync("backup-setup-button") ? "[data-testid=backup-setup-button]" : "[data-testid=backup-permissions-link]");
         if (!await d.WaitAsync("setup-title"))
         {
-            throw new VisualCheckException("The Set up backup screen did not open from Settings.");
+            throw new VisualCheckException("The Set up backup screen did not open from the Backup tab.");
         }
     }
 
@@ -196,7 +197,7 @@ public sealed partial class PhoneBackupAccessCheck
         var d = _d;
         run.Note("---- A1. Set up backup, nothing allowed yet ----");
         await OpenSetupScreenAsync();
-        run.Check(await d.RelativeAddressAsync() == "backup-setup", "A1. Settings opens the Set up backup screen (the address is backup-setup)");
+        run.Check(await d.RelativeAddressAsync() == "backup-setup", "A1. The Backup tab's \"Set up backup\" card opens the Set up backup screen (the address is backup-setup)");
         await d.ShotAsync("A1-setup-nothing");
 
         var view = await ReadSetupAsync();
@@ -216,9 +217,9 @@ public sealed partial class PhoneBackupAccessCheck
         run.Check(await d.ExistsAsync("setup-intro"), "A1. The screen explains what backup does");
         run.Check(await d.Page.EvaluateAsync<bool>("() => !document.querySelector('.error-box') && !document.querySelector('[role=alert]')"), "A1. No red error box (a missing permission is a thing to do, not an error)");
 
-        // Back goes back to Settings.
+        // Back goes back to the Backup tab.
         await d.BackAsync();
-        run.Check(await d.WaitAsync("home-title") && await d.RelativeAddressAsync() == "settings", "A1. Back goes back to Settings");
+        run.Check(await d.WaitAsync("backup-page") && await d.RelativeAddressAsync() == "backup", "A1. Back goes back to the Backup tab");
         await OpenSetupScreenAsync();
     }
 
@@ -404,7 +405,7 @@ public sealed partial class PhoneBackupAccessCheck
         run.Check(again.Ready, "A3. After Home and back, the screen still says backup is ready");
 
         await d.BackAsync();
-        run.Check(await d.WaitAsync("home-title"), "A3. Back goes back to Settings");
+        run.Check(await d.WaitAsync("backup-page"), "A3. Back goes back to the Backup tab");
     }
 
     /// <summary>

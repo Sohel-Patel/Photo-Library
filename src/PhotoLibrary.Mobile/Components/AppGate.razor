@@ -4,6 +4,7 @@
 @inject ServerTrust Trust
 @inject ConnectNotice Notice
 @inject NavigationManager Navigation
+@inject PhotoLibrary.Mobile.PhoneBackup.NotificationOpen OpenRequests
 
 @* The first thing the app does: decides the first screen (rules in AppStart): Connect, Login or Home. The pages are not drawn
    before that, so the router never shows the wrong page for a moment.
@@ -36,6 +37,8 @@ else
 
         Trust.DifferentServerFound += OnDifferentServerFound; // after the decision: it has its own way to say the same
         Session.LoginStateChanged += OnLoginStateChanged;
+        OpenRequests.Requested += OnOpenRequested;
+        await OpenBackupIfAskedAsync(); // the app was started by a tap on the backup notification
         _decided = true;
     }
 
@@ -51,6 +54,23 @@ else
             }
         });
 
+    // A tap on the backup notification while the app runs (any thread).
+    private void OnOpenRequested() => _ = InvokeAsync(OpenBackupIfAskedAsync);
+
+    private async Task OpenBackupIfAskedAsync()
+    {
+        if (!OpenRequests.TryTake())
+        {
+            return;
+        }
+
+        var loggedIn = await Session.IsLoggedInAsync(CancellationToken.None);
+        if (NotificationRules.ShouldOpenBackup(Navigation.ToBaseRelativePath(Navigation.Uri), loggedIn))
+        {
+            Navigation.NavigateTo(NotificationRules.BackupPage, replace: true);
+        }
+    }
+
     private void OnDifferentServerFound(string message) =>
         _ = InvokeAsync(() =>
         {
@@ -62,5 +82,6 @@ else
     {
         Trust.DifferentServerFound -= OnDifferentServerFound;
         Session.LoginStateChanged -= OnLoginStateChanged;
+        OpenRequests.Requested -= OnOpenRequested;
     }
 }

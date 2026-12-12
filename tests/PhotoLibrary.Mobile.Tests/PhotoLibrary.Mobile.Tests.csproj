@@ -17,6 +17,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- plain C# with no MAUI in it: the hand-over of a tap on the backup notification -->
+    <Compile Include="..\..\src\PhotoLibrary.Mobile\NotificationOpen.cs" Link="NotificationOpen.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
 

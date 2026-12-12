@@ -146,7 +146,7 @@ public sealed class BackupController : IDisposable
 
     /// <summary>Null when "Backup now" may start; otherwise why not. The permissions are read fresh every time.</summary>
     public StartBlock? WhyNotStart() =>
-        StartRules.Check(Status.IsBusy, _account.Current is not null, _permissions.Read(), _server.IsOnline);
+        StartRules.Check(Status.IsBusy, _account.Current is not null, _permissions.Read(), _server.IsOnline, _account.IsChecking);
 
     /// <summary>
     /// "Backup now": checks the rules, then starts the foreground service (which calls <see cref="RunAsync"/>). Returns null when it
@@ -157,7 +157,7 @@ public sealed class BackupController : IDisposable
         int attempt;
         lock (_lock)
         {
-            var block = StartRules.Check(_status.IsBusy, _account.Current is not null, _permissions.Read(), _server.IsOnline);
+            var block = StartRules.Check(_status.IsBusy, _account.Current is not null, _permissions.Read(), _server.IsOnline, _account.IsChecking);
             if (block is not null)
             {
                 return block;
@@ -323,6 +323,23 @@ public sealed class BackupController : IDisposable
     {
         var engine = await GetEngineAsync(cancellationToken);
         var summary = await engine.GetSummaryAsync(cancellationToken);
+        lock (_lock)
+        {
+            _status = _status with { Summary = summary };
+        }
+
+        RaiseChanged();
+        return summary;
+    }
+
+    /// <summary>
+    /// Reads the counts again, also counting the new photos on the phone that no run has met yet (no request to the server, the backup list
+    /// is not changed). The Backup tab asks this every time it opens.
+    /// </summary>
+    public async Task<BackupSummary> RefreshFromPhoneAsync(CancellationToken cancellationToken)
+    {
+        var engine = await GetEngineAsync(cancellationToken);
+        var summary = await engine.GetSummaryWithPhoneAsync(cancellationToken);
         lock (_lock)
         {
             _status = _status with { Summary = summary };

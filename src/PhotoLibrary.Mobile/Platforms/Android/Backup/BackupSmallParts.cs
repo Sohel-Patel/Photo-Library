@@ -57,6 +57,7 @@ public sealed class AppBackupAccount : IBackupAccount, IDisposable
     private readonly SemaphoreSlim _one = new(1, 1);
     private BackupTarget? _target;
     private long _lastTry;
+    private volatile bool _knownLoggedOut;
 
     public AppBackupAccount(ServerConnection connection, AuthSession session, ApiClient api, ServerStatusWatch watch)
     {
@@ -69,6 +70,12 @@ public sealed class AppBackupAccount : IBackupAccount, IDisposable
         _watch.CameBackOnline += OnChanged;
         _ = RefreshAsync();
     }
+
+    /// <summary>Rings when the answer of <see cref="Current"/> may have changed (the user name was looked up, or the login ended). The Backup tab draws again.</summary>
+    public event Action? Changed;
+
+    /// <summary>True while a server is saved but it is not yet known who is logged in (the lookup runs, or the server did not answer yet).</summary>
+    public bool IsChecking => _connection.Current is not null && Volatile.Read(ref _target) is null && !_knownLoggedOut;
 
     public BackupTarget? Current
     {
@@ -94,6 +101,8 @@ public sealed class AppBackupAccount : IBackupAccount, IDisposable
     private void OnChanged()
     {
         Volatile.Write(ref _target, null); // login, logout or another server: the old answer may be wrong
+        _knownLoggedOut = false;
+        Changed?.Invoke();
         _ = RefreshAsync();
     }
 
@@ -111,11 +120,14 @@ public sealed class AppBackupAccount : IBackupAccount, IDisposable
             if (server is null || !await _session.IsLoggedInAsync(CancellationToken.None))
             {
                 Volatile.Write(ref _target, null);
+                _knownLoggedOut = server is not null; // the answer is known: nobody is logged in
+                Changed?.Invoke();
                 return;
             }
 
             var user = await _api.GetCurrentUserAsync(CancellationToken.None);
             Volatile.Write(ref _target, user is null ? null : new BackupTarget(server.ServerId.ToString("N"), user.UserName));
+            Changed?.Invoke();
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {

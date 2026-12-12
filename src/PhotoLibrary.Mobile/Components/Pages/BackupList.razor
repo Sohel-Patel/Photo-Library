@@ -1,0 +1,244 @@
+@page "/backup/{Kind}"
+@layout TabsLayout
+@implements IDisposable
+@using System.Globalization
+@inject BackupController Controller
+@inject ServerStatusWatch Watch
+@inject ServerStatusClient StatusApi
+@inject NavigationManager Navigation
+@inject TimeProvider Time
+
+<PageTitle>@_title - PhotoLibrary</PageTitle>
+
+@* One of the three lists of the Backup tab (task 3.8d): "Deleted on the server", "Not accepted", "Too big". A file name, a date and a size per
+   row, no pictures (owner answer 8). The rows, the words and the rules are in BackupLists (plain C#, tested); the buttons call the
+   controller, which refuses them while a backup runs. "Back up again" asks first: it tells the server to forget that the photo was deleted. *@
+<div class="tab-content backup-page" data-testid="backup-list-page" data-kind="@Kind">
+    <div class="title-row">
+        <h1 data-testid="backup-list-title">@_title</h1>
+        <ServerStatusChip />
+    </div>
+
+    <p class="hint" data-testid="backup-list-intro">@BackupLists.Intro(_kind)</p>
+
+    <div class="button-row">
+        <button type="button" class="button-secondary" data-testid="backup-list-back" @onclick="GoBack">@BackupLists.BackToBackup</button>
+    </div>
+
+    @if (_message is not null)
+    {
+        <div class="calm-box" data-testid="backup-list-message" role="status"><p>@_message</p></div>
+    }
+
+    @if (_busy)
+    {
+        <p class="hint" data-testid="backup-list-busy">@BackupTexts.WaitUntilTheBackupEnds</p>
+    }
+
+    @if (_rows is null)
+    {
+        <p class="status-text" data-testid="backup-list-loading">@(_failed ? BackupLists.CouldNotRead : "Reading the list…")</p>
+    }
+    else if (_rows.Count == 0)
+    {
+        <p class="status-text" data-testid="backup-list-empty">@BackupLists.Empty(_kind)</p>
+    }
+    else
+    {
+        <p class="hint" data-testid="backup-list-count">@BackupTexts.Items(_rows.Count)</p>
+
+        @if (_all is { } all)
+        {
+            <div class="button-row">
+                <button type="button" class="button-secondary" data-testid="backup-list-all" disabled="@_busy" @onclick="() => Ask(all)">
+                    @(_kind == BackupListKind.DeletedOnServer ? BackupLists.BackUpAllAgainButton : BackupLists.TryAllAgainButton)
+                </button>
+            </div>
+        }
+
+        <ul class="backup-list" data-testid="backup-list">
+            @foreach (var row in _rows.Take(_shown))
+            {
+                <li class="backup-row" data-testid="backup-row" data-name="@row.Name">
+                    <p class="backup-row-name" data-testid="backup-row-name">@row.Name</p>
+                    <p class="hint" data-testid="backup-row-detail">@row.Detail</p>
+                    @if (row.Explain is not null)
+                    {
+                        <p class="hint" data-testid="backup-row-explain">@row.Explain</p>
+                    }
+
+                    @if (row.CanBackUpAgain || row.CanTryAgain)
+                    {
+                        <button type="button" class="button-secondary" data-testid="backup-row-button" disabled="@_busy" @onclick="() => Ask([row])">
+                            @(row.CanBackUpAgain ? BackupLists.BackUpAgainButton : BackupLists.TryAgainButton)
+                        </button>
+                    }
+                </li>
+            }
+        </ul>
+
+        @if (_rows.Count > _shown)
+        {
+            <div class="button-row">
+                <button type="button" class="button-secondary" data-testid="backup-list-more" @onclick="ShowMore">@BackupLists.ShowMore(_rows.Count - _shown)</button>
+            </div>
+        }
+    }
+
+    @if (_asking is { } asking)
+    {
+        <ConfirmDialog Title="@BackupLists.BackUpAgainTitle(asking.Count)"
+                       Message="@BackupTexts.BackUpAgainQuestion(asking.Count)"
+                       ConfirmText="@BackupLists.BackUpAgainButton"
+                       Danger="false"
+                       OnConfirm="ConfirmAsync"
+                       OnCancel="StopAsking" />
+    }
+</div>
+
+@code {
+    [Parameter]
+    public string? Kind { get; set; }
+
+    private BackupListKind _kind;
+    private string _title = BackupTexts.PageTitle;
+    private List<BackupListRow>? _rows;
+    private IReadOnlyList<BackupListRow>? _asking; // the rows "Back up again" waits to be confirmed for
+    private int _shown = BackupLists.PageSize;
+    private string? _message;
+    private bool _failed;
+    private bool _busy; // a backup is running (the buttons would be refused) or a button is working
+    private bool _working;
+    private bool _disposed;
+    private long? _maxUpload;
+    private bool _subscribed;
+
+    // "Back up all again" / "Try all again": the rows the list's button works on; null when none of them has a button.
+    private IReadOnlyList<BackupListRow>? _all => _rows?.Where(r => r.CanBackUpAgain || r.CanTryAgain).ToList() is { Count: > 0 } list ? list : null;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _kind = BackupLists.KindFor(Kind);
+        if (_kind == BackupListKind.None)
+        {
+            Navigation.NavigateTo("backup", replace: true);
+            return;
+        }
+
+        _title = BackupLists.Title(_kind);
+        if (!_subscribed)
+        {
+            _subscribed = true;
+            Controller.Changed += OnChanged;
+        }
+
+        _busy = Controller.Status.IsBusy;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            if (_kind == BackupListKind.TooBig && _maxUpload is null && Watch.Status == ServerStatus.On)
+            {
+                try
+                {
+                    var status = await StatusApi.GetAsync(CancellationToken.None);
+                    _maxUpload = status.Ok && status.Value is { } value ? value.MaxUploadSizeBytes : null;
+                }
+                catch (Exception exception) when (exception is HttpRequestException or OperationCanceledException or DifferentServerException)
+                {
+                    _maxUpload = null; // the rows then say "Bigger than your server accepts."
+                }
+            }
+
+            var items = await Controller.ListAsync(BackupLists.StateOf(_kind), CancellationToken.None);
+            _rows = items.Select(item => BackupLists.Row(item, _maxUpload, Time, CultureInfo.CurrentCulture)).ToList();
+            _failed = false;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            _rows = null;
+            _failed = true;
+        }
+    }
+
+    // A backup started or ended (any thread): the buttons are on or off, and a list that changed is read again.
+    private void OnChanged()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _ = InvokeAsync(async () =>
+        {
+            var wasBusy = _busy;
+            _busy = Controller.Status.IsBusy || _working;
+            if (wasBusy && !_busy && !_working)
+            {
+                await LoadAsync();
+            }
+
+            StateHasChanged();
+        });
+    }
+
+    private void Ask(IReadOnlyList<BackupListRow> rows)
+    {
+        _message = null;
+        if (_kind == BackupListKind.DeletedOnServer)
+        {
+            _asking = rows; // "Back up again" asks first
+            return;
+        }
+
+        _ = DoAsync(rows); // "Try again" changes nothing that cannot be undone: no question
+    }
+
+    private Task ConfirmAsync()
+    {
+        var rows = _asking ?? [];
+        _asking = null;
+        return DoAsync(rows);
+    }
+
+    private void StopAsking() => _asking = null;
+
+    private async Task DoAsync(IReadOnlyList<BackupListRow> rows)
+    {
+        _working = true;
+        _busy = true;
+        try
+        {
+            var answer = _kind == BackupListKind.DeletedOnServer
+                ? await Controller.BackUpAgainAsync(rows.Where(r => r.Sha256 is not null).Select(r => r.Sha256!).ToList(), CancellationToken.None)
+                : await Controller.TryAgainAsync(rows.Select(r => r.ItemId).ToList(), CancellationToken.None);
+            _message = answer.Message;
+            await LoadAsync();
+        }
+        catch (Exception exception) when (exception is HttpRequestException or OperationCanceledException or DifferentServerException)
+        {
+            _message = BackupTexts.NeedsTheServer;
+        }
+        finally
+        {
+            _working = false;
+            _busy = Controller.Status.IsBusy;
+        }
+    }
+
+    private void ShowMore() => _shown += BackupLists.PageSize;
+
+    private void GoBack() => Navigation.NavigateTo("backup", replace: true);
+
+    public void Dispose()
+    {
+        _disposed = true;
+        if (_subscribed)
+        {
+            Controller.Changed -= OnChanged;
+        }
+    }
+}

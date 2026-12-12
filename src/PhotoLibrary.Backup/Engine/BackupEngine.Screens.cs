@@ -37,6 +37,34 @@ public sealed partial class BackupEngine
             LastRunInterrupted: interrupted);
     }
 
+    /// <summary>
+    /// <see cref="GetSummaryAsync"/> plus the photos the phone has taken since the last scan: they count as "Waiting" now, not only after the next
+    /// "Backup now". The phone's list is only READ here; the backup list is not changed (a scan can end uploads, so only a run does it).
+    /// While a run goes on, or when the phone does not give the photos yet, it is the same as <see cref="GetSummaryAsync"/>.
+    /// </summary>
+    public async Task<BackupSummary> GetSummaryWithPhoneAsync(CancellationToken cancellationToken)
+    {
+        var summary = await GetSummaryAsync(cancellationToken);
+        if (IsRunning || !_media.ReadsOriginals)
+        {
+            return summary;
+        }
+
+        var known = (await _store.ListAsync(null, includeGone: true, cancellationToken)).Select(i => i.ItemId).ToHashSet(StringComparer.Ordinal);
+        int newItems = 0;
+        long newBytes = 0;
+        await foreach (var item in _media.ListAsync(cancellationToken).WithCancellation(cancellationToken))
+        {
+            if (!item.IsPending && !known.Contains(item.Id))
+            {
+                newItems++;
+                newBytes += item.SizeBytes;
+            }
+        }
+
+        return summary with { Waiting = summary.Waiting + newItems, WaitingBytes = summary.WaitingBytes + newBytes };
+    }
+
     /// <summary>The items of one state, newest first (items gone from the phone are not listed).</summary>
     public Task<IReadOnlyList<BackupItemInfo>> ListAsync(BackupItemState state, CancellationToken cancellationToken) =>
         _store.ListAsync(state, includeGone: false, cancellationToken);

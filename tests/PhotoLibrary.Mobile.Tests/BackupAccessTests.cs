@@ -104,17 +104,17 @@ public sealed class BackupAccessTests
     }
 
     [Fact]
-    public void TheSetUpBackupPage_DrawsTheRulesOfBackupSetup_AndIsReachedFromSettings()
+    public void TheSetUpBackupPage_DrawsTheRulesOfBackupSetup_AndIsReachedFromTheBackupTab()
     {
         var page = MobileProjectFiles.Read("Components", "Pages", "BackupSetupPage.razor");
-        var settings = MobileProjectFiles.Read("Components", "Pages", "Settings.razor");
+        var backup = MobileProjectFiles.Read("Components", "Pages", "Backup.razor");
 
         Assert.Contains("@page \"/backup-setup\"", page);
         Assert.Contains("BackupSetup.From(", page);
         Assert.Contains("Permissions.Changed", page); // reads the state again when the app comes back
-        Assert.Contains("data-testid=\"setup-backup-link\"", settings);
-        Assert.Contains("NavigateTo(\"backup-setup\", replace: true)", settings);
-        Assert.Contains("replace: true", Regex.Match(settings, "private void OpenBackupSetup.*").Value); // like every page: no history entry is left behind
+        Assert.Contains("data-testid=\"backup-setup-button\"", backup);
+        Assert.Contains("NavigateTo(\"backup-setup\", replace: true)", backup); // like every page: no history entry is left behind
+        Assert.DoesNotContain("backup-setup", MobileProjectFiles.Read("Components", "Pages", "Settings.razor")); // the way in is the Backup tab now
     }
 
     [Fact]
@@ -127,10 +127,4 @@ public sealed class BackupAccessTests
         Assert.DoesNotContain("alert", page);
     }
 
-    [Fact]
-    public void TheBackupTab_IsNotThereYet()
-    {
-        // The bottom bar gets its fourth tab in task 3.8d, not before.
-        Assert.DoesNotContain("tab-backup", MobileProjectFiles.Read("Components", "Layout", "BottomBar.razor"));
-    }
 }

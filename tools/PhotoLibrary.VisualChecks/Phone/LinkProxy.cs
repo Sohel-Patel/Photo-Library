@@ -47,6 +47,15 @@ public sealed class LinkProxy : IAsyncDisposable
 
     private long _limit;
 
+    /// <summary>Every answer of the server reaches the phone this many milliseconds late (0 = off). Makes a slow lookup that a screenshot can catch. May be changed at any time.</summary>
+    public int ResponseDelayMs
+    {
+        get => Volatile.Read(ref _responseDelayMs);
+        set => Volatile.Write(ref _responseDelayMs, value);
+    }
+
+    private int _responseDelayMs;
+
     /// <summary>Bytes passed from the phone to the server so far.</summary>
     public long BytesToServer => Interlocked.Read(ref _toServer);
 
@@ -183,6 +192,11 @@ public sealed class LinkProxy : IAsyncDisposable
                 if (read == 0)
                 {
                     return;
+                }
+
+                if (!toServer && Volatile.Read(ref _responseDelayMs) is var late and > 0)
+                {
+                    await Task.Delay(late, _stop.Token);
                 }
 
                 await to.SendAsync(buffer.AsMemory(0, read), SocketFlags.None, _stop.Token);

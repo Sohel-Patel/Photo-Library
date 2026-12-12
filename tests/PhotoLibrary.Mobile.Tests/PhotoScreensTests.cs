@@ -110,12 +110,12 @@ public class PhotoScreensTests
     // ----- Layout and pages -----
 
     [Fact]
-    public void BottomBar_HasPhotosTrashAndSettings()
+    public void BottomBar_HasPhotosBackupTrashAndSettings()
     {
         var bar = MobileProjectFiles.Read("Components", "Layout", "BottomBar.razor");
 
         var tabs = Regex.Matches(bar, @"new\(""(?<path>[^""]*)"", ""(?<label>[^""]+)"", ""(?<id>[^""]+)""").Select(m => (m.Groups["path"].Value, m.Groups["label"].Value)).ToList();
-        Assert.Equal([("", "Photos"), ("trash", "Trash"), ("settings", "Settings")], tabs); // no Backup tab before task 3.8
+        Assert.Equal([("", "Photos"), ("backup", "Backup"), ("trash", "Trash"), ("settings", "Settings")], tabs); // the Backup tab came with task 3.8d
         Assert.Contains("Navigation.NavigateTo(tab.Path, replace: true)", bar); // tapping around does not pile up history
     }
 

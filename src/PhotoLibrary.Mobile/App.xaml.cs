@@ -33,7 +33,9 @@ public partial class App : Application
 
     protected override Window CreateWindow(IActivationState? activationState)
     {
-        var window = new Window(new MainPage(_files)) { Title = "PhotoLibrary" };
+        // An Android System WebView that is too old cannot run the web pages: a plain native message takes their place (task 3.8d).
+        Page first = WebViewCheck.State() == WebViewState.TooOld ? new OldWebViewPage() : new MainPage(_files);
+        var window = new Window(first) { Title = "PhotoLibrary" };
 
         // Back on the screen after a while (the phone may have changed network without telling an app that was not running):
         // ask the server who it is, and start the regular "is the server on?" checks again.

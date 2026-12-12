@@ -14,6 +14,8 @@ public static class BackupTexts
 
     public const string AlreadyRunning = "A backup is already running.";
 
+    public const string CheckingAccount = "Checking…";
+
     public const string NotLoggedIn = "Log in to your server first.";
 
     public const string PhotosNotAllowed = "Backup needs access to your photos and videos.";
@@ -31,6 +33,7 @@ public static class BackupTexts
     public static string For(StartBlock block) => block switch
     {
         StartBlock.AlreadyRunning => AlreadyRunning,
+        StartBlock.CheckingAccount => CheckingAccount,
         StartBlock.NotLoggedIn => NotLoggedIn,
         StartBlock.PhotosNotAllowed => PhotosNotAllowed,
         StartBlock.OnlySomePhotos => OnlySomePhotos,
@@ -147,6 +150,24 @@ public static class BackupTexts
 
     public const string NotificationsOff = "Notifications are off, so you will not see the progress outside the app.";
 
+    // ---------------------------------------------------------------- the page's buttons and the Wi-Fi setting (task 3.8d)
+
+    public const string PageTitle = "Backup";
+    public const string BackupNowButton = "Backup now";
+    public const string StopButton = "Stop";
+    public const string SetUpBackupButton = "Set up backup";
+    public const string PermissionsButton = "Permissions";
+
+    public const string SetUpCardTitle = "Backup needs your permission";
+    public const string CountsTitle = "Your photos and videos";
+
+    public const string WifiTitle = "Back up over";
+    public const string WifiOnlyOption = "Wi-Fi only";
+    public const string WifiAndMobileOption = "Wi-Fi and mobile data";
+
+    public const string WifiOnlyHint = "Nothing is sent over mobile data. Your phone's hotspot counts as mobile data.";
+    public const string WifiAndMobileHint = "The backup also uses mobile data. Photos and videos are big: this can cost money.";
+
     // ---------------------------------------------------------------- counts
 
     public const string CountBackedUp = "Backed up";
@@ -166,6 +187,8 @@ public static class BackupTexts
         "\"Allow background activity\". It also helps to lock the app in the recent apps.";
 
     public const string BatteryHelpButton = "Open battery settings";
+
+    public const string BatterySettingsNotFound = "This phone has no page for that. Open Settings › Apps › PhotoLibrary yourself.";
 
     // ---------------------------------------------------------------- the notification
 

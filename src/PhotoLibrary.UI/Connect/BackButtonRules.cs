@@ -24,6 +24,9 @@ public enum BackAction
     /// <summary>The Connect page was opened from Settings ("Change server"): Back returns to Settings.</summary>
     GoToSettings,
 
+    /// <summary>A page under the Backup tab (Set up backup, the three lists): Back returns to the Backup tab (task 3.8d).</summary>
+    GoToBackup,
+
     /// <summary>The Connect page was opened from the Login page ("Change server"): Back returns to Login.</summary>
     GoToLogin,
 }
@@ -45,9 +48,9 @@ public sealed record BackSituation(string RelativePath, bool QuestionOpen, strin
 /// The rules of the Android Back button that are OURS (task 3.3c). Plain C#, tested without a phone.
 /// <list type="table">
 /// <item><term>A question is open</term><description>Cancel it (also inside the viewer: the question comes first)</description></item>
-/// <item><term>Trash, Settings</term><description>go to Photos</description></item>
+/// <item><term>Trash, Settings, Backup</term><description>go to Photos</description></item>
 /// <item><term>Connect, opened from Settings (or from Login)</term><description>go back to Settings (or Login)</description></item>
-/// <item><term>Set up backup (task 3.8b)</term><description>goes back to Settings</description></item>
+/// <item><term>Set up backup, the Backup lists (task 3.8d)</term><description>go back to the Backup tab</description></item>
 /// <item><term>The viewer is open</term><description>left to MAUI: it goes back in the history, which closes the viewer</description></item>
 /// <item><term>Photos, Login, first Connect</term><description>move the app to the background (like Google Photos)</description></item>
 /// <item><term>anything else</term><description>left to MAUI and Android</description></item>
@@ -69,8 +72,9 @@ public static class BackButtonRules
 
         return NormalPath(situation.RelativePath) switch
         {
-            "trash" or "settings" => BackAction.GoToPhotos,
-            "backup-setup" => BackAction.GoToSettings, // task 3.8b: the "Set up backup" page is opened from Settings
+            "trash" or "settings" or "backup" => BackAction.GoToPhotos,
+            "backup-setup" => BackAction.GoToBackup, // task 3.8d: the "Set up backup" page is opened from the Backup tab
+            var list when list.StartsWith("backup/", StringComparison.Ordinal) => BackAction.GoToBackup, // its three lists
             "connect" when situation.ConnectOpenedFrom == "settings" => BackAction.GoToSettings,
             "connect" when situation.ConnectOpenedFrom == "login" => BackAction.GoToLogin,
             "" or "login" or "connect" => BackAction.MoveToBackground,
