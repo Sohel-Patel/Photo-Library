@@ -24,6 +24,10 @@ public class MainActivity : MauiAppCompatActivity
     {
         base.OnCreate(savedInstanceState);
 
+        // The page of an earlier activity may still listen (the process lives on after a swipe from the recent apps).
+        // It is dead: it must not take this tap. The new page subscribes later, when it starts.
+        IPlatformApplication.Current?.Services.GetService<PhotoLibrary.Mobile.PhoneBackup.NotificationOpen>()?.ForgetListeners();
+
         // Started by a tap on the backup notification (the app was not running).
         OpenFromNotification(Intent);
 
@@ -108,6 +112,7 @@ public class MainActivity : MauiAppCompatActivity
 
     protected override void OnDestroy()
     {
+        IPlatformApplication.Current?.Services.GetService<PhotoLibrary.Mobile.PhoneBackup.NotificationOpen>()?.ForgetListeners();
         _stopEdges?.Invoke();
         _stopEdges = null;
         _backCallback?.Detach();

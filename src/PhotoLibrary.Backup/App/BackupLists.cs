@@ -102,7 +102,7 @@ public static class BackupLists
         return new BackupListRow(
             item.ItemId,
             item.FileName,
-            Detail(item, time, culture),
+            Detail(item, time, culture, maxUploadBytes),
             Explain(item, maxUploadBytes),
             item.Sha256,
             CanTryAgain: refused,
@@ -110,7 +110,7 @@ public static class BackupLists
     }
 
     /// <summary>"5 Dec 2025 · 3.2 MB".</summary>
-    public static string Detail(BackupItemInfo item, TimeProvider time, CultureInfo culture)
+    public static string Detail(BackupItemInfo item, TimeProvider time, CultureInfo culture, long? maxUploadBytes = null)
     {
         ArgumentNullException.ThrowIfNull(item);
         ArgumentNullException.ThrowIfNull(time);
@@ -121,7 +121,10 @@ public static class BackupLists
             parts.Add(moment.ToString("d MMM yyyy", culture));
         }
 
-        parts.Add(BackupTexts.Size(item.SizeBytes));
+        // A too big file next to the limit: never "4 GB" beside "4 GB" when the two differ (exact MB then).
+        parts.Add(item.State == BackupItemState.TooBig && maxUploadBytes is { } max
+            ? BackupTexts.SizeNextTo(item.SizeBytes, max)
+            : BackupTexts.Size(item.SizeBytes));
         return string.Join(" · ", parts);
     }
 
@@ -133,7 +136,7 @@ public static class BackupLists
         {
             case BackupItemState.TooBig:
                 return maxUploadBytes is { } max
-                    ? $"Your server accepts files up to {BackupTexts.Size(max)}."
+                    ? $"Your server accepts files up to {BackupTexts.SizeNextTo(max, item.SizeBytes)}."
                     : "Bigger than your server accepts.";
             case BackupItemState.NotAccepted when item.NotAcceptedReason == NotAcceptedReason.Type:
                 return string.IsNullOrWhiteSpace(item.MimeType)

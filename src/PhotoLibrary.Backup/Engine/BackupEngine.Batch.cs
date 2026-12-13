@@ -167,6 +167,11 @@ public sealed partial class BackupEngine
         // 3. Uploads, one at a time. The same fingerprint twice (a camera photo and its copy) is sent ONCE: the other one is confirmed with it.
         var changed = new List<string>();
         var groups = toUpload.GroupBy(i => i.Sha256!, StringComparer.OrdinalIgnoreCase).ToList();
+
+        // "Sending 5 of 669": the place among ALL the items of the run, not among this batch of 500 (the owner's note of task 3.9b).
+        // The items of earlier batches and the ones this batch needs no upload for count as done. The small second pass keeps its own count.
+        var doneBefore = allowSecondPass ? run.WorkBefore + (ids.Count - toUpload.Count) : 0;
+        var sentInBatch = 0;
         for (var n = 0; n < groups.Count; n++)
         {
             ct.ThrowIfCancellationRequested();
@@ -176,8 +181,9 @@ public sealed partial class BackupEngine
             }
 
             var group = groups[n].ToList();
-            var number = n + 1;
-            run.Progress.Update(p => p with { ItemNumber = number, ItemCount = groups.Count });
+            var number = SendingNumber.Of(doneBefore + sentInBatch + 1, allowSecondPass ? run.WorkTotal : groups.Count);
+            sentInBatch += group.Count;
+            run.Progress.Update(p => p with { ItemNumber = number.Number, ItemCount = number.Total });
 
             var outcome = await UploadItemAsync(run, group[0], ct);
             await ApplyToTwinsAsync(run, outcome, group.Skip(1), ct);

@@ -153,10 +153,12 @@ public sealed partial class BackupEngine
         var work = items.Where(i => TakesPart(run, i)).Select(i => i.ItemId).ToList();
         var batchSize = Math.Max(1, run.Status.MaxHashesPerCheck);
         var batches = work.Chunk(batchSize).ToList();
+        run.WorkTotal = work.Count;
 
         for (var number = 0; number < batches.Count; number++)
         {
             ct.ThrowIfCancellationRequested();
+            run.WorkBefore = number * batchSize;
             run.Progress.Update(p => p with { ItemNumber = number + 1, ItemCount = batches.Count });
             await ProcessBatchAsync(run, batches[number], allowSecondPass: true, ct);
         }

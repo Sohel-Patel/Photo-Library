@@ -136,6 +136,10 @@ public sealed class GateSeedCheck : IVisualCheck
         var pushed = (await adb.RunAsync(["shell", $"ls {GateRules.PhotosFolder} | wc -l"], cancellationToken)).Trim();
         run.Check(pushed == files.Count.ToString(CultureInfo.InvariantCulture), $"All {files.Count} files of the test library are on the phone (it has {pushed})");
 
+        // The count below must be the REAL one: wait until Android's media scan has listed every gate file and the numbers stopped changing
+        // (the first gate run printed 626 while the scan was still running; the phone really had 669).
+        await WaitForMediaScanAsync(run, adb, files.Count + 1 + plan.BigVideos, cancellationToken);
+
         var after = GateRules.FreeBytes(await adb.RunAsync(["shell", "df", "-k", "/sdcard"], cancellationToken));
         run.Note($"free space on the phone after: {after / 1073741824.0:0.0} GB (at least {GateSettings.KeepFreeBytes / 1073741824.0:0.#} GB wanted)");
         run.Check(after >= GateSettings.KeepFreeBytes, "At least the wanted free space is left");
@@ -143,6 +147,43 @@ public sealed class GateSeedCheck : IVisualCheck
         run.Note($"WRITE THIS DOWN, the phone's own count now (photos + videos, all of the phone, not only the gate folders): {count.Photos} photos, {count.Videos} videos, {count.Bytes / 1048576.0:0} MB");
         run.Note($"the gate library: {files.Count} test files + 1 too-big video + {plan.BigVideos} big videos; 'Too big' must show {GateSettings.TooBigBytes / 1048576} MB video");
     }
+
+    /// <summary>
+    /// Waits (at most <see cref="ScanWaitLimit"/>) until every gate file is in the phone's media list and the numbers are the same for
+    /// three readings in a row. A copy of a file may stay "being written" for good: it is listed as such and does not hold the wait.
+    /// </summary>
+    internal static async Task WaitForMediaScanAsync(CheckRun run, Adb adb, int expectedFiles, CancellationToken cancellationToken)
+    {
+        var sdk = int.Parse((await adb.RunAsync(["shell", "getprop", "ro.build.version.sdk"], cancellationToken)).Trim(), CultureInfo.InvariantCulture);
+        var readings = new List<GateRules.GateMediaCount>();
+        var started = DateTime.UtcNow;
+        while (true)
+        {
+            var count = GateRules.GateMediaCount.Empty;
+            foreach (var kind in new[] { "images", "video" })
+            {
+                var answer = await adb.RunAsync(["shell", "content", "query", "--uri", $"content://media/external/{kind}/media", "--projection", "_size:is_pending:relative_path", .. sdk >= 30 ? new[] { "--where", "'is_trashed=0'" } : []], cancellationToken);
+                count += GateRules.GateFolderRows(answer);
+            }
+
+            readings.Add(count);
+            if (GateRules.MediaScanFinished(readings, expectedFiles))
+            {
+                run.Note($"Android's media scan has finished: {count.Listed} gate files listed, {count.Pending} still marked as being written (of {expectedFiles})");
+                return;
+            }
+
+            if (DateTime.UtcNow - started > ScanWaitLimit)
+            {
+                run.Check(false, $"Android's media scan finished within {ScanWaitLimit.TotalMinutes:0} minutes (listed {count.Listed}, being written {count.Pending}, expected {expectedFiles}): the count below may be too low");
+                return;
+            }
+
+            await Task.Delay(TimeSpan.FromSeconds(5), cancellationToken);
+        }
+    }
+
+    private static readonly TimeSpan ScanWaitLimit = TimeSpan.FromMinutes(15);
 }
 
 /// <summary>
@@ -261,9 +302,11 @@ public sealed class GateProofCheck : IVisualCheck
 
         var log = GateRules.UploadLog(lines);
         run.Note($"LOG: {log.Starts} uploads started (POST), {log.Heads} HEAD, {log.Patches} PATCH, {log.Saved} files saved, {log.NotSaved} not saved (already there / deleted forever)");
+        // Only REAL resumes: a HEAD after the upload was quiet for at least GateRules.ResumeQuietSeconds. The routine HEAD after the first chunk is left out.
+        run.Note($"LOG: {log.Resumed.Count} real resumes (an upload quiet for {GateRules.ResumeQuietSeconds:0}+ seconds, then asked where it stood)");
         foreach (var resumed in log.Resumed)
         {
-            run.Note($"LOG: upload {resumed.UploadId} went on from byte {resumed.Offset:N0} after a HEAD");
+            run.Note($"LOG: upload {resumed.UploadId} went on from byte {resumed.Offset:N0} after {resumed.QuietSeconds:0} s of quiet");
         }
 
         run.Note("LOG: an upload that started again from 0 shows as an extra start: starts minus saved minus not saved should be only the uploads still open or refused (too big, not accepted)");

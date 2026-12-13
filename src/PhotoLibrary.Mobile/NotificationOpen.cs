@@ -17,6 +17,13 @@ public sealed class NotificationOpen
         Requested?.Invoke();
     }
 
+    /// <summary>
+    /// Drops every page that still listens. The activity calls this when it is created and when it is destroyed: after a swipe
+    /// from the recent apps the process (and this object) lives on, but the old page is dead and was never disposed. Without
+    /// this, the dead page took the tap and the new page opened on Photos (found by the hand test T10(c), task 3.9b).
+    /// </summary>
+    public void ForgetListeners() => Requested = null;
+
     /// <summary>True once for each tap: the one who takes it must act on it.</summary>
     public bool TryTake() => Interlocked.Exchange(ref _pending, 0) == 1;
 }

@@ -238,6 +238,92 @@ public sealed class GateRulesTests
         Assert.Equal(1, summary.NotSaved);
     }
 
+    [Fact]
+    public void UploadLog_TheRoutineHeadAfterTheFirstChunk_IsNotAResume()
+    {
+        string[] log =
+        [
+            "2026-12-14 10:00:00.000 +05:30 [INF] HTTP POST /api/v1/uploads responded 201 in 5.0000 ms [Upload-Length 3221225472]",
+            "2026-12-14 10:00:00.300 +05:30 [INF] HTTP HEAD /api/v1/uploads/aaa responded 200 in 1.0000 ms [Upload-Offset 0]",
+            "2026-12-14 10:00:01.000 +05:30 [INF] HTTP PATCH /api/v1/uploads/aaa responded 204 in 900.0000 ms [Upload-Offset 0]",
+            "2026-12-14 10:00:02.000 +05:30 [INF] HTTP PATCH /api/v1/uploads/aaa responded 204 in 900.0000 ms [Upload-Offset 8388608]",
+            "2026-12-14 10:00:02.500 +05:30 [INF] HTTP HEAD /api/v1/uploads/aaa responded 200 in 1.0000 ms [Upload-Offset 16777216]",
+        ];
+
+        var summary = GateRules.UploadLog(log);
+
+        Assert.Equal(2, summary.Heads);
+        Assert.Empty(summary.Resumed);
+    }
+
+    [Fact]
+    public void UploadLog_ARealResume_ReportsWhereTheServerSaidItStood_AndTheQuietTime()
+    {
+        string[] log =
+        [
+            "2026-12-14 10:00:00.000 +05:30 [INF] HTTP POST /api/v1/uploads responded 201 in 5.0000 ms [Upload-Length 3221225472]",
+            "2026-12-14 10:00:01.000 +05:30 [INF] HTTP PATCH /api/v1/uploads/aaa responded 204 in 900.0000 ms [Upload-Offset 2877292544]",
+            "2026-12-14 10:03:01.000 +05:30 [INF] HTTP HEAD /api/v1/uploads/aaa responded 200 in 1.0000 ms [Upload-Offset 2885681152]",
+            "2026-12-14 10:03:02.000 +05:30 [INF] HTTP PATCH /api/v1/uploads/aaa responded 204 in 900.0000 ms [Upload-Offset 2885681152]",
+            "2026-12-14 10:03:03.000 +05:30 [INF] HTTP HEAD /api/v1/uploads/aaa responded 200 in 1.0000 ms [Upload-Offset 2894069760]",
+        ];
+
+        var resumed = Assert.Single(GateRules.UploadLog(log).Resumed);
+
+        Assert.Equal("aaa", resumed.UploadId);
+        Assert.Equal(2885681152, resumed.Offset);
+        Assert.Equal(180, resumed.QuietSeconds);
+    }
+
+    [Fact]
+    public void UploadLog_TwoStopsOfTheSameUpload_AreTwoResumes()
+    {
+        string[] log =
+        [
+            "2026-12-14 10:00:01.000 +05:30 [INF] HTTP PATCH /api/v1/uploads/aaa responded 204 in 900.0000 ms [Upload-Offset 100]",
+            "2026-12-14 10:01:00.000 +05:30 [INF] HTTP HEAD /api/v1/uploads/aaa responded 200 in 1.0000 ms [Upload-Offset 200]",
+            "2026-12-14 10:01:01.000 +05:30 [INF] HTTP PATCH /api/v1/uploads/aaa responded 204 in 900.0000 ms [Upload-Offset 200]",
+            "2026-12-14 10:05:00.000 +05:30 [INF] HTTP HEAD /api/v1/uploads/aaa responded 200 in 1.0000 ms [Upload-Offset 300]",
+        ];
+
+        Assert.Equal([200L, 300L], GateRules.UploadLog(log).Resumed.Select(r => r.Offset).ToArray());
+    }
+
+    // ----- 3.9-seed: waiting for Android's media scan -----
+
+    [Fact]
+    public void GateFolderRows_CountOnlyTheGateFolders_AndKeepPendingItemsApart()
+    {
+        const string answer =
+            "Row: 0 _size=100, is_pending=0, relative_path=DCIM/PL-gate/\n" +
+            "Row: 1 _size=200, is_pending=0, relative_path=DCIM/PL-gate-big/\n" +
+            "Row: 2 _size=NULL, is_pending=1, relative_path=DCIM/PL-gate/\n" +
+            "Row: 3 _size=300, is_pending=0, relative_path=DCIM/Camera/\n" +
+            "Row: 4 _size=400, is_pending=0, relative_path=Download/\n";
+
+        var count = GateRules.GateFolderRows(answer);
+
+        Assert.Equal(2, count.Listed);
+        Assert.Equal(1, count.Pending);
+        Assert.Equal(3, count.Total);
+    }
+
+    [Fact]
+    public void MediaScan_IsNotFinished_WhileTheCountStillGrows()
+    {
+        var readings = new[] { new GateRules.GateMediaCount(300, 0), new GateRules.GateMediaCount(500, 0), new GateRules.GateMediaCount(626, 0) };
+
+        Assert.False(GateRules.MediaScanFinished(readings, expectedFiles: 663)); // too few files listed yet
+        Assert.False(GateRules.MediaScanFinished([new(663, 0), new(663, 0)], expectedFiles: 663)); // not three readings yet
+        Assert.False(GateRules.MediaScanFinished([new(600, 0), new(663, 0), new(663, 0)], expectedFiles: 663)); // still changing
+    }
+
+    [Fact]
+    public void MediaScan_IsFinished_WhenEveryFileIsInTheListAndTheNumbersStayTheSame()
+    {
+        Assert.True(GateRules.MediaScanFinished([new(500, 0), new(662, 1), new(662, 1), new(662, 1)], expectedFiles: 663)); // one copy stays "being written" for good
+    }
+
     // ----- the check list -----
 
     [Fact]

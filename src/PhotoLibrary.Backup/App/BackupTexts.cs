@@ -208,6 +208,21 @@ public static class BackupTexts
     public static string Items(int count) => count == 1 ? "1 item" : $"{Number(count)} items";
 
     /// <summary>120 GB, 12.3 GB, 800 MB, 2.4 MB (1 GB = 1024 MB, like the rest of the app).</summary>
+    /// <summary>
+    /// Like <see cref="Size"/>, but when <paramref name="other"/> would read the SAME (a 4,097 MB file and a 4,096 MB limit are both
+    /// "4 GB") it gives exact megabytes ("4,097 MB"), so two different sizes never look equal.
+    /// </summary>
+    public static string SizeNextTo(long bytes, long other)
+    {
+        var plain = Size(bytes);
+        if (bytes == other || plain != Size(other))
+        {
+            return plain;
+        }
+
+        return string.Create(CultureInfo.InvariantCulture, $"{Math.Max(0, bytes) / (1024.0 * 1024):N0} MB");
+    }
+
     public static string Size(long bytes)
     {
         const double Mb = 1024.0 * 1024;

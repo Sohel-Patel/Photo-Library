@@ -36,6 +36,12 @@ internal sealed class RunState
 
     public Fingerprinter Fingerprinter { get; set; } = null!;
 
+    /// <summary>How many items this run works on in all (every batch): the "of N" in "Sending 5 of 669".</summary>
+    public int WorkTotal { get; set; }
+
+    /// <summary>How many items the batches before the current one hold: they are counted as done in "Sending 5 of 669".</summary>
+    public int WorkBefore { get; set; }
+
     /// <summary>The room the server has for this user now: the status minus what was sent since. May go below 0 (bytes in a cut piece count too).</summary>
     public long RoomLeft;
 

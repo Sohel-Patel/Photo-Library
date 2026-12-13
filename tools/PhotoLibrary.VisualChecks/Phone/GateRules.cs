@@ -7,8 +7,11 @@ namespace PhotoLibrary.VisualChecks.Phone;
 /// <summary>What <c>3.9-seed</c> puts on the phone: how many big made-up videos, and how much room is left after everything.</summary>
 public sealed record GateSeedPlan(int BigVideos, long BytesPutOnPhone, long FreeAfterBytes);
 
-/// <summary>One upload that went on after a stop: the upload id and the offset of the PATCH that followed a HEAD.</summary>
-public sealed record ResumedUpload(string UploadId, long Offset);
+/// <summary>
+/// One upload that went on after a stop: the upload id, the offset the server's HEAD answered (where it went on) and how many seconds
+/// the upload had been quiet before that HEAD.
+/// </summary>
+public sealed record ResumedUpload(string UploadId, long Offset, double QuietSeconds = 0);
 
 /// <summary>What the server's log says about the uploads (task 3.9a, the proof of "resumed, not new").</summary>
 public sealed record UploadLogSummary(int Starts, int Heads, int Patches, IReadOnlyList<ResumedUpload> Resumed, int Saved, int NotSaved);
@@ -138,9 +141,8 @@ public static partial class GateRules
     public static UploadLogSummary UploadLog(IEnumerable<string> logLines)
     {
         int starts = 0, heads = 0, patches = 0, saved = 0, notSaved = 0;
-        var headed = new HashSet<string>(StringComparer.Ordinal);
+        var lastSeen = new Dictionary<string, DateTime>(StringComparer.Ordinal);
         var resumed = new List<ResumedUpload>();
-        var resumedIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var line in logLines)
         {
             var request = UploadRequestRegex().Match(line);
@@ -149,6 +151,7 @@ public static partial class GateRules
                 var method = request.Groups["m"].Value;
                 var id = request.Groups["id"].Value;
                 var status = int.Parse(request.Groups["s"].Value, CultureInfo.InvariantCulture);
+                var moment = LineTime(line);
                 if (method == "POST" && id.Length == 0 && status == 201)
                 {
                     starts++;
@@ -156,15 +159,22 @@ public static partial class GateRules
                 else if (method == "HEAD" && id.Length > 0)
                 {
                     heads++;
-                    headed.Add(id);
+
+                    // The app asks "where are you?" (HEAD) after EVERY first chunk too: that is routine. A real resume is a HEAD after the
+                    // upload was quiet for a while (a stop, a cut link, a restart); the HEAD's own answer is the place it goes on from.
+                    if (moment is { } now && lastSeen.TryGetValue(id, out var before) && (now - before).TotalSeconds >= ResumeQuietSeconds && request.Groups["n"].Success)
+                    {
+                        resumed.Add(new ResumedUpload(id, long.Parse(request.Groups["n"].Value, CultureInfo.InvariantCulture), Math.Round((now - before).TotalSeconds, 1)));
+                    }
                 }
                 else if (method == "PATCH" && id.Length > 0)
                 {
                     patches++;
-                    if (headed.Contains(id) && request.Groups["n"].Success && long.Parse(request.Groups["n"].Value, CultureInfo.InvariantCulture) > 0 && resumedIds.Add(id))
-                    {
-                        resumed.Add(new ResumedUpload(id, long.Parse(request.Groups["n"].Value, CultureInfo.InvariantCulture)));
-                    }
+                }
+
+                if (moment is { } seen && id.Length > 0)
+                {
+                    lastSeen[id] = seen;
                 }
 
                 continue;
@@ -182,6 +192,72 @@ public static partial class GateRules
 
         return new UploadLogSummary(starts, heads, patches, resumed, saved, notSaved);
     }
+
+    /// <summary>An upload that was quiet for at least this long and then asked "where are you?" (HEAD) has been stopped and goes on.</summary>
+    public const double ResumeQuietSeconds = 5;
+
+    /// <summary>The time at the start of a log line ("2026-12-13 17:44:29.123 ..."), or null when the line has none.</summary>
+    private static DateTime? LineTime(string line) =>
+        line.Length >= 23 && DateTime.TryParseExact(line.AsSpan(0, 23), "yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture, DateTimeStyles.None, out var time)
+            ? time
+            : null;
+
+    /// <summary>One photo or video of the phone's list inside the gate folders (<c>DCIM/PL-gate</c> and <c>DCIM/PL-gate-big</c>).</summary>
+    public sealed record GateMediaCount(int Listed, int Pending)
+    {
+        public static GateMediaCount Empty { get; } = new(0, 0);
+
+        public int Total => Listed + Pending;
+
+        public static GateMediaCount operator +(GateMediaCount left, GateMediaCount right) => new(left.Listed + right.Listed, left.Pending + right.Pending);
+    }
+
+    /// <summary>
+    /// Reads the answer of <c>content query --projection _size:is_pending:relative_path</c> and counts the rows whose folder is one of the
+    /// gate folders: how many are listed and how many are still marked as "being written".
+    /// </summary>
+    public static GateMediaCount GateFolderRows(string contentQueryOutput)
+    {
+        int listed = 0, pending = 0;
+        foreach (Match row in GateRowRegex().Matches(contentQueryOutput))
+        {
+            var folder = row.Groups["path"].Value.Trim().Trim('/');
+            if (folder is not ("DCIM/PL-gate" or "DCIM/PL-gate-big"))
+            {
+                continue;
+            }
+
+            if (row.Groups["pending"].Value == "0")
+            {
+                listed++;
+            }
+            else
+            {
+                pending++;
+            }
+        }
+
+        return new GateMediaCount(listed, pending);
+    }
+
+    /// <summary>
+    /// Android's media scan has finished when every gate file is in the phone's list (listed or still marked "being written", which a
+    /// copy of a file can stay for good) and the numbers did not change in the last <paramref name="stableReadings"/> readings.
+    /// </summary>
+    public static bool MediaScanFinished(IReadOnlyList<GateMediaCount> readings, int expectedFiles, int stableReadings = 3)
+    {
+        ArgumentNullException.ThrowIfNull(readings);
+        if (readings.Count < stableReadings)
+        {
+            return false;
+        }
+
+        var last = readings[^1];
+        return last.Total >= expectedFiles && readings.Skip(readings.Count - stableReadings).All(reading => reading == last);
+    }
+
+    [GeneratedRegex(@"Row: \d+ .*?is_pending=(?<pending>\w+).*?relative_path=(?<path>[^\r\n,]*)")]
+    private static partial Regex GateRowRegex();
 
     [GeneratedRegex(@"Row: \d+ .*?_size=(?<size>\d+).*?is_pending=(?<pending>\d+)")]
     private static partial Regex MediaRowRegex();

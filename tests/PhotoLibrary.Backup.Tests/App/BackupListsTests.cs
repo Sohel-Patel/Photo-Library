@@ -145,6 +145,34 @@ public sealed class BackupListsTests
     }
 
     [Fact]
+    public void ATooBigItemAndTheLimit_NeverLookEqual_WhenTheyDiffer()
+    {
+        // The gate's file: 4,097 MB against a limit of 4,096 MB. Both would read "4 GB", so the exact megabytes are shown.
+        var row = RowOf(Item(BackupItemState.TooBig, size: 4097L * 1024 * 1024), max: 4096L * 1024 * 1024);
+
+        Assert.EndsWith("4,097 MB", row.Detail);
+        Assert.Equal("Your server accepts files up to 4,096 MB.", row.Explain);
+    }
+
+    [Fact]
+    public void ATooBigItemFarAboveTheLimit_KeepsTheShortGigabyteWords()
+    {
+        var row = RowOf(Item(BackupItemState.TooBig, size: 9L * 1024 * 1024 * 1024), max: 4096L * 1024 * 1024);
+
+        Assert.EndsWith("9 GB", row.Detail);
+        Assert.Equal("Your server accepts files up to 4 GB.", row.Explain);
+    }
+
+    [Theory]
+    [InlineData(4097L * 1024 * 1024, 4096L * 1024 * 1024, "4,097 MB")]
+    [InlineData(4096L * 1024 * 1024, 4097L * 1024 * 1024, "4,096 MB")]
+    [InlineData(9L * 1024 * 1024 * 1024, 4096L * 1024 * 1024, "9 GB")]
+    [InlineData(25L * 1024 * 1024, 20L * 1024 * 1024, "25 MB")]
+    [InlineData(4096L * 1024 * 1024, 4096L * 1024 * 1024, "4 GB")]
+    public void SizeNextTo_ShowsExactMegabytes_OnlyWhenTheTwoWouldLookTheSame(long bytes, long other, string expected) =>
+        Assert.Equal(expected, BackupTexts.SizeNextTo(bytes, other));
+
+    [Fact]
     public void ADeletedItem_NeedsNoExplanationOfItsOwn()
     {
         Assert.Null(RowOf(Item(BackupItemState.DeletedOnServer)).Explain);
