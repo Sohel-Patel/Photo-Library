@@ -65,6 +65,10 @@ public static class ServerHost
         {
             options.Logger = app.Services.GetRequiredService<Serilog.ILogger>();
             options.GetLevel = RequestLogLevel.Choose; // web app files at Debug level, API requests at Information
+
+            // The same line as Serilog's own, plus "{UploadNote}": the offset of an upload request (empty for every other request).
+            options.MessageTemplate = "HTTP {RequestMethod} {RequestPath} responded {StatusCode} in {Elapsed:0.0000} ms{UploadNote}";
+            options.EnrichDiagnosticContext = (diagnosticContext, httpContext) => diagnosticContext.Set("UploadNote", UploadLogNote.For(httpContext));
         });
 
         if (mode.IsSetupMode)

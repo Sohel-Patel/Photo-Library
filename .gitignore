@@ -488,3 +488,7 @@ $RECYCLE.BIN/
 
 # Claude Code worktrees (each is its own checkout)
 .claude/worktrees/
+
+# Release signing keys (task 3.9a): they live outside the repo; this is a safety net
+*.keystore
+*.jks

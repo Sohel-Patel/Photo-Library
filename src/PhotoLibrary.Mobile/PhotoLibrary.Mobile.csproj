@@ -30,6 +30,31 @@
     <SupportedOSPlatformVersion>29.0</SupportedOSPlatformVersion>
   </PropertyGroup>
 
+  <!--
+    The release key (task 3.9a, decision D2). A Release build is signed with the real key ONLY when the variable PL_ANDROID_KEYSTORE names
+    the key file; the key file and its password live outside the repo, in the owner's environment variables:
+      PL_ANDROID_KEYSTORE           the full path of the key file
+      PL_ANDROID_KEYSTORE_PASSWORD  its password (the key has the same one: the file is PKCS12). Only the NAME of this variable is written
+                                    here ("env:"): the signing tool reads the value itself, so it is never in a property, a log or a file.
+      PL_ANDROID_KEY_ALIAS          optional, the key's alias (default: photolibrary)
+    Without PL_ANDROID_KEYSTORE a Release build is signed with the debug key, so `dotnet build` still works on any computer. Debug builds
+    never use the release key.
+  -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release' And '$(PL_ANDROID_KEYSTORE)' != ''">
+    <AndroidKeyStore>true</AndroidKeyStore>    <AndroidSigningKeyStore>$(PL_ANDROID_KEYSTORE)</AndroidSigningKeyStore>
+    <AndroidSigningKeyAlias>$(PL_ANDROID_KEY_ALIAS)</AndroidSigningKeyAlias>
+    <AndroidSigningKeyAlias Condition="'$(AndroidSigningKeyAlias)' == ''">photolibrary</AndroidSigningKeyAlias>
+    <AndroidSigningStorePass>env:PL_ANDROID_KEYSTORE_PASSWORD</AndroidSigningStorePass>
+    <AndroidSigningKeyPass>env:PL_ANDROID_KEYSTORE_PASSWORD</AndroidSigningKeyPass>
+  </PropertyGroup>
+
+  <!-- A half-set key must fail loudly: a silent fall back to the debug key would make an app that can never be updated. -->
+  <Target Name="PhotoLibraryCheckReleaseKey" BeforeTargets="PrepareForBuild" Condition="'$(Configuration)' == 'Release' And '$(PL_ANDROID_KEYSTORE)' != ''">
+    <Error Condition="!Exists('$(PL_ANDROID_KEYSTORE)')" Text="PL_ANDROID_KEYSTORE is set, but there is no file at that path. Fix the variable, or remove it to sign with the debug key." />
+    <Error Condition="'$(PL_ANDROID_KEYSTORE_PASSWORD)' == ''" Text="PL_ANDROID_KEYSTORE is set, but PL_ANDROID_KEYSTORE_PASSWORD is not. Set it (user variable), or remove PL_ANDROID_KEYSTORE to sign with the debug key." />
+    <Message Importance="high" Text="Release build: signed with the release key file named by PL_ANDROID_KEYSTORE (alias $(AndroidSigningKeyAlias))." />
+  </Target>
+
   <ItemGroup>
     <!-- App icon and splash screen: the template's, until the app has a name. -->
     <MauiIcon Include="Resources\AppIcon\appicon.svg" ForegroundFile="Resources\AppIcon\appiconfg.svg" Color="#512BD4" />

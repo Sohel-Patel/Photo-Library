@@ -18,10 +18,8 @@ public sealed class DatabaseStartupTests : IDisposable
         // Close them, or Windows will not let us delete the test folder.
         SqliteConnection.ClearAllPools();
 
-        if (Directory.Exists(_storageRoot))
-        {
-            Directory.Delete(_storageRoot, recursive: true);
-        }
+        // A file can stay "in use" for a moment after the server stopped: delete again a few times (see TempFolder).
+        PhotoLibrary.Core.Tests.TempFolder.DeleteWithRetries(_storageRoot);
     }
 
     [Fact]

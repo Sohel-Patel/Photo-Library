@@ -28,5 +28,8 @@ public static class CheckList
         new PairingCheck(),
         new PhoneBackupEngineCheck(),
         new PhoneBackupAccessCheck(),
+        new GateSeedCheck(),
+        new GateUnseedCheck(),
+        new GateProofCheck(),
     ];
 }
