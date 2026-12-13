@@ -153,6 +153,8 @@ public sealed partial class ScreenFitCheck
             return false;
         }
 
+        // Right after the app starts, Android still re-tints the gesture pill / bar icons for a moment (the first frame): wait until it has settled.
+        await Task.Delay(TimeSpan.FromSeconds(4), _token);
         await MeasureAsync("connect-first-start");
         if (!full)
         {
@@ -271,6 +273,7 @@ public sealed partial class ScreenFitCheck
         if (!full)
         {
             await ViewerScreensAsync(full: false);
+            await BackupScreensAsync(full: false);
             await ReachAsync("settings", () => _d.OpenTabAsync("settings"));
             await MeasureWithEndAsync("settings");
             return;
@@ -283,6 +286,7 @@ public sealed partial class ScreenFitCheck
         await ViewerScreensAsync(full: true);
         await VideoViewerAsync();
         await TrashScreensAsync();
+        await BackupScreensAsync(full: true);
         await SettingsScreensAsync();
 
         if (extras)

@@ -86,6 +86,24 @@ public class QrScannerTests
     }
 
     [Fact]
+    public void TheScanner_ChecksTheModuleBeforeScanning_AndInstallsItWithProgress()
+    {
+        // Task 3.8e: after a Play services update the scanner module was gone on the Oppo and the scan failed.
+        var scanner = MobileProjectFiles.Read("Connect", "GoogleQrScanner.cs");
+        var module = MobileProjectFiles.Read("Connect", "GoogleScannerModule.cs");
+        var page = MobileProjectFiles.Read("Components", "Pages", "Connect.razor");
+
+        Assert.Contains("ScannerPreparation", scanner);
+        Assert.True(scanner.IndexOf("PrepareAsync", StringComparison.Ordinal) < scanner.IndexOf("StartScan", StringComparison.Ordinal),
+            "the module must be checked before the scanner is started");
+        Assert.Contains("AreModulesAvailable", module);
+        Assert.Contains("InstallModules", module);
+        Assert.Contains("OnInstallStatusUpdated", module);
+        Assert.DoesNotContain(".AsAsync", module);
+        Assert.Contains("scan-progress", page);
+    }
+
+    [Fact]
     public void TheScanner_HandlesBackAsACancel_WithItsOwnListener_NotTheAsAsyncHelper()
     {
         // Found on the Oppo in task 3.5e: Back in Google's scanner closed the whole app, because the library helper AsAsync

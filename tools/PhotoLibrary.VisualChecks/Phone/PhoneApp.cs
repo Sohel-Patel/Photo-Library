@@ -43,14 +43,14 @@ public sealed class PhoneApp(Adb adb)
     /// connected device (the phone: arm64), the emulator (x86_64) then got its fast-deployment files in a folder the app never reads, and the app
     /// aborted at start ("No assemblies found in .__override__/arm64-v8a").
     /// </summary>
-    public static IReadOnlyList<string> InstallArguments(string serial) =>
+    public static IReadOnlyList<string> InstallArguments(string serial, bool release = false) =>
     [
-        "build", Path.Combine("src", "PhotoLibrary.Mobile"), "-t:Install", "-nologo",
+        "build", Path.Combine("src", "PhotoLibrary.Mobile"), "-t:Install", "-nologo", .. release ? new[] { "-c", "Release" } : [],
         $"-p:AdbTarget=-s {serial}",
         Emulator.IsEmulator(serial) ? "-p:RuntimeIdentifier=android-x64" : "-p:RuntimeIdentifier=android-arm64",
     ];
 
-    public static async Task<(bool Ok, string Tail)> InstallAsync(string repoRoot, Adb device, CancellationToken cancellationToken)
+    public static async Task<(bool Ok, string Tail)> InstallAsync(string repoRoot, Adb device, CancellationToken cancellationToken, bool release = false)
     {
         var info = new ProcessStartInfo("dotnet")
         {
@@ -61,7 +61,7 @@ public sealed class PhoneApp(Adb adb)
             CreateNoWindow = true,
         };
         // AdbTarget makes the Install target use this device even when a phone and an emulator are both connected.
-        foreach (var argument in InstallArguments(device.Serial))
+        foreach (var argument in InstallArguments(device.Serial, release))
         {
             info.ArgumentList.Add(argument);
         }

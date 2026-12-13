@@ -126,7 +126,7 @@ public sealed partial class PhoneBackupAccessCheck
         BackupServiceProbe.NotificationBlock(await _adb.RunAsync(["shell", "dumpsys", "notification", "--noredact"], _token), PhoneApp.PackageId, NotificationId);
 
     /// <summary>After EVERY ending: no wake lock and no Wi-Fi lock is held (the system's view), the service is gone, and the app agrees.</summary>
-    private async Task AssertNothingHeldAsync(string label)
+    private async Task AssertNothingHeldAsync(string label, bool askTheApp = true)
     {
         // The service ends a moment after the run; give Android a few seconds to say so.
         (bool Wake, bool Wifi) locks = (true, true);
@@ -144,7 +144,7 @@ public sealed partial class PhoneBackupAccessCheck
         _run.Check(!locks.Wake, $"{label}: no wake lock is held (dumpsys power)");
         _run.Check(!locks.Wifi, $"{label}: no Wi-Fi lock is held (dumpsys wifi)");
         _run.Check(!service, $"{label}: the foreground service is gone (dumpsys activity services)");
-        if (await ProcessAliveAsync())
+        if (askTheApp && await ProcessAliveAsync())
         {
             var status = await StatusAsync();
             _run.Check(!status.AppLocksHeld, $"{label}: the app agrees (it holds no lock itself)");
@@ -303,7 +303,8 @@ public sealed partial class PhoneBackupAccessCheck
         }
 
         run.Check(whyNot == "can start", $"The backup rules say \"Backup now\" may start (logged in, all allowed, server on) ({whyNot})");
-        return whyNot == "can start";
+        _backupPrepared = whyNot == "can start";
+        return _backupPrepared;
     }
 
     private const long Megabyte = 1024 * 1024;

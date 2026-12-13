@@ -15,12 +15,12 @@ public sealed class DebugScanFile(IQrScanner realScanner, string folder) : IQrSc
 {
     public const string FileName = "pairing-scan.txt";
 
-    public async Task<ScanResult> ScanAsync(CancellationToken cancellationToken)
+    public async Task<ScanResult> ScanAsync(CancellationToken cancellationToken, IProgress<string>? status = null)
     {
         var path = Path.Combine(folder, FileName);
         if (!File.Exists(path))
         {
-            return await realScanner.ScanAsync(cancellationToken);
+            return await realScanner.ScanAsync(cancellationToken, status);
         }
 
         var text = (await File.ReadAllTextAsync(path, cancellationToken)).Trim();

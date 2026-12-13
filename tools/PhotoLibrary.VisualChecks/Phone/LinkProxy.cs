@@ -56,6 +56,27 @@ public sealed class LinkProxy : IAsyncDisposable
 
     private int _responseDelayMs;
 
+    /// <summary>
+    /// While true, the proxy answers every "start an upload" request (<c>POST /api/v1/uploads</c>) of the phone with a 400 of its own and never
+    /// passes it on. Task 3.8e: it makes the server "refuse" a file (three tries in a row, the file lands in "Not accepted" as Refused) so that
+    /// "Try again" can be driven on the real phone. May be changed at any time.
+    /// </summary>
+    public bool RefuseUploadStarts
+    {
+        get => Volatile.Read(ref _refuseStarts) == 1;
+        set => Volatile.Write(ref _refuseStarts, value ? 1 : 0);
+    }
+
+    private int _refuseStarts;
+    private int _refusedCount;
+
+    /// <summary>How many "start an upload" requests were answered with a 400 by <see cref="RefuseUploadStarts"/>.</summary>
+    public int RefusedStarts => Volatile.Read(ref _refusedCount);
+
+    private static readonly byte[] StartPrefix = "POST /api/v1/uploads "u8.ToArray();
+    private static readonly byte[] RefusalAnswer =
+        "HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\nContent-Length: 38\r\nConnection: keep-alive\r\n\r\nThe check's go-between refuses this.\r\n"u8.ToArray();
+
     /// <summary>Bytes passed from the phone to the server so far.</summary>
     public long BytesToServer => Interlocked.Read(ref _toServer);
 
@@ -192,6 +213,14 @@ public sealed class LinkProxy : IAsyncDisposable
                 if (read == 0)
                 {
                     return;
+                }
+
+                if (toServer && Volatile.Read(ref _refuseStarts) == 1 && buffer.AsSpan(0, read).StartsWith(StartPrefix))
+                {
+                    // Answer for the server: the request never reaches it (nothing to clean up there).
+                    Interlocked.Increment(ref _refusedCount);
+                    await from.SendAsync(RefusalAnswer, SocketFlags.None, _stop.Token);
+                    continue;
                 }
 
                 if (!toServer && Volatile.Read(ref _responseDelayMs) is var late and > 0)

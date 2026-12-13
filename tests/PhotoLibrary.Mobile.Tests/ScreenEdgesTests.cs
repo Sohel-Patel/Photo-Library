@@ -86,6 +86,21 @@ public class ScreenEdgesTests
     }
 
     [Fact]
+    public void TheBarIconColours_AreCheckedAfterEveryLayout_AndPutRightWhenAndroidResetsThem()
+    {
+        // Task 3.8e: on a small tablet on its side the navigation pill came back light on the light page (check 3.R, P9L and P10L).
+        var code = MobileProjectFiles.Read("Platforms", "Android", "ScreenEdges.cs");
+        var activity = MobileProjectFiles.Read("Platforms", "Android", "MainActivity.cs");
+
+        Assert.Contains("GlobalLayout", code);
+        Assert.Contains("IconsAreRight", code);
+        Assert.Contains("AppearanceLightNavigationBars == !viewerOpen", code);
+        Assert.Contains("GlobalLayout -= OnLayout", code); // and it stops when the activity ends
+        Assert.Contains("OnConfigurationChanged", activity);
+        Assert.Contains("OnWindowFocusChanged", activity);
+    }
+
+    [Fact]
     public void MainActivity_GivesTheKeyboardItsRoom_AtStart()
     {
         // Task 3.Rd (R6): on Android 15+ the window does not shrink for the keyboard, so the app does it.

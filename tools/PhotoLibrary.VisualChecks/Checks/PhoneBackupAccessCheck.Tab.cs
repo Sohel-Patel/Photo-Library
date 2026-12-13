@@ -109,6 +109,7 @@ public sealed partial class PhoneBackupAccessCheck
             ("B5a", StepB5aRightAfterARestartAsync),
             ("B6", StepB6RunStopAndCompleteAsync),
             ("B7", StepB7ListsAsync),
+            ("B7b", StepB7bTryAgainAsync),
             ("B8", StepB8WifiSettingAsync),
             ("B9", StepB9BatteryCardAsync),
             ("B10", StepB10LogOutAndChangeServerAsync),

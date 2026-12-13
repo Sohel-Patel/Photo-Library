@@ -31,5 +31,8 @@ public sealed record ScanResult(ScanOutcome Outcome, string? Text = null, string
 /// </summary>
 public interface IQrScanner
 {
-    Task<ScanResult> ScanAsync(CancellationToken cancellationToken);
+    /// <summary>
+    /// <paramref name="status"/> (optional) gets short texts while the scanner is made ready, for example "Downloading the scanner… 40%".
+    /// </summary>
+    Task<ScanResult> ScanAsync(CancellationToken cancellationToken, IProgress<string>? status = null);
 }

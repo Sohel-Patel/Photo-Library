@@ -90,8 +90,40 @@ internal static class ScreenEdges
             });
         }
 
+        // On a tablet that is turned, Android can draw the navigation pill (and the status icons) in its own colour again after the
+        // window was rebuilt, and nothing tells the app (found by check 3.R, task 3.8e). So after every layout pass the icon colours
+        // are compared with what they must be, and put right when they are not. The comparison costs nothing; it sets only on a difference.
+        var decor = activity.Window?.DecorView;
+        void OnLayout(object? sender, EventArgs e)
+        {
+            if (!IconsAreRight(activity, shown))
+            {
+                Apply(activity, shown);
+            }
+        }
+
+        decor?.ViewTreeObserver?.GlobalLayout += OnLayout;
+
         controller.Changed += OnChanged;
-        return () => controller.Changed -= OnChanged;
+        return () =>
+        {
+            controller.Changed -= OnChanged;
+            if (decor?.ViewTreeObserver is { IsAlive: true } observer)
+            {
+                observer.GlobalLayout -= OnLayout;
+            }
+        };
+    }
+
+    /// <summary>Are the status bar and navigation bar icons the colour the screen needs (dark on the page, light on the black viewer)?</summary>
+    private static bool IconsAreRight(Activity activity, bool viewerOpen)
+    {
+        if (activity.Window is not { DecorView: { } decor } window || WindowCompat.GetInsetsController(window, decor) is not { } controller)
+        {
+            return true;
+        }
+
+        return controller.AppearanceLightStatusBars == !viewerOpen && controller.AppearanceLightNavigationBars == !viewerOpen;
     }
 
     /// <summary>The colours are put on again when the app comes back (the system may have changed them while it was away).</summary>

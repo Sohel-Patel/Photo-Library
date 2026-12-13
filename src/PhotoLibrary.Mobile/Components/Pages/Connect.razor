@@ -21,6 +21,10 @@
 
 <div class="scan-block">
     <button type="button" class="scan-button" data-testid="scan-button" disabled="@(_busy || _scanning)" @onclick="ScanAsync">@(_scanning ? "Scanning..." : "Scan QR code")</button>
+    @if (_scanStatus is not null)
+    {
+        <div class="note-box" role="status" data-testid="scan-progress">@_scanStatus</div>
+    }
     @if (_scanNote is not null)
     {
         <div class="note-box" role="status" data-testid="scan-note">@_scanNote</div>
@@ -98,6 +102,7 @@
     private readonly string _deviceName = DeviceNames.FromPhone(DeviceInfo.Current.Name, DeviceInfo.Current.Model);
     private string? _scanNote;
     private string? _scanError;
+    private string? _scanStatus; // "Downloading the scanner… 40%" while Google's scanner module is being installed
     private bool _scanning;
     private string? _scannedText; // the QR text lives only here, only while the question is open, and is never logged or saved
     private PairingResult? _pairQuestion;
@@ -186,7 +191,7 @@
         Notice.Show(null);
         try
         {
-            var scan = await Scanner.ScanAsync(CancellationToken.None);
+            var scan = await Scanner.ScanAsync(CancellationToken.None, new ScanStatusReporter(text => _ = InvokeAsync(() => { _scanStatus = text; StateHasChanged(); })));
             switch (scan.Outcome)
             {
                 case ScanOutcome.Cancelled:
@@ -204,6 +209,7 @@
         finally
         {
             _scanning = false;
+            _scanStatus = null;
         }
     }
 

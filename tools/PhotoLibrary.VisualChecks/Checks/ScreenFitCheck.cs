@@ -174,7 +174,7 @@ public sealed partial class ScreenFitCheck : IVisualCheck
     /// <summary>Puts every setting back, reads it again, and FAILS if anything is different. Then the temp servers, links and folders go.</summary>
     private async Task CleanUpAsync()
     {
-        using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(4));
+        using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(_backupTouched ? 9 : 4)); // the backup clean-up installs the app new
         var cleanup = limit.Token;
         var run = _run;
 
@@ -208,6 +208,11 @@ public sealed partial class ScreenFitCheck : IVisualCheck
             var message = $"THE DEVICE IS NOT BACK AS IT WAS: {string.Join("; ", differences)}. The state is kept in {_tool.StateFile}; run --check 3.R-restore to try again.";
             Console.Error.WriteLine(message);
             run.Note(message);
+        }
+
+        if (_backupTouched)
+        {
+            await CleanUpBackupAsync(cleanup);
         }
 
         // 2. The phone's app, links and this computer's servers.

@@ -15,7 +15,7 @@ namespace PhotoLibrary.Mobile.Connect;
 /// </summary>
 public sealed class GoogleQrScanner : IQrScanner
 {
-    public async Task<ScanResult> ScanAsync(CancellationToken cancellationToken)
+    public async Task<ScanResult> ScanAsync(CancellationToken cancellationToken, IProgress<string>? status = null)
     {
         var context = Platform.CurrentActivity ?? (Android.Content.Context?)Android.App.Application.Context;
         if (context is null)
@@ -28,7 +28,15 @@ public sealed class GoogleQrScanner : IQrScanner
             var options = new GmsBarcodeScannerOptions.Builder()
                 .SetBarcodeFormats(Barcode.FormatQrCode)!
                 .Build()!;
-            var scanner = GmsBarcodeScanning.GetClient(context, options);
+            var scanner = GmsBarcodeScanning.GetClient(context, options)!;
+            // Task 3.8e: the scanner lives in a module of Google Play services that can be missing (found on the Oppo after a Play update).
+            // Check first, install with a progress text if needed, and only then open the scanner.
+            var notReady = await new ScannerPreparation(new GoogleScannerModule(context, scanner)).PrepareAsync(status, cancellationToken);
+            if (notReady is not null)
+            {
+                return notReady;
+            }
+
             // Not AsAsync: when the person presses Back, that helper calls SetException(null), which throws inside Android's callback and closes the app.
             var listener = new ScanListener();
             _ = scanner.StartScan()!.AddOnSuccessListener(listener)!.AddOnFailureListener(listener)!.AddOnCanceledListener(listener);

@@ -77,6 +77,35 @@ public class MainActivity : MauiAppCompatActivity
         }
     }
 
+    // Android may reset the bar icon colours after a change of the navigation style (3 buttons / gestures) while the window is being
+    // rebuilt; when the window has the focus the colours are put on once more (found by check 3.R, task 3.8e).
+    public override void OnWindowFocusChanged(bool hasFocus)
+    {
+        base.OnWindowFocusChanged(hasFocus);
+        if (hasFocus && IPlatformApplication.Current?.Services.GetService<BackController>() is { } controller)
+        {
+            ScreenEdges.Reapply(this, controller);
+        }
+    }
+
+    // A change of the screen (size, density, turning the phone) without a restart of the activity: Android may draw the navigation
+    // pill light again (found by check 3.R on the small tablet on its side, task 3.8e). Put the colours on now and once more a moment
+    // later, after Android has rebuilt the bars.
+    public override void OnConfigurationChanged(Android.Content.Res.Configuration newConfig)
+    {
+        base.OnConfigurationChanged(newConfig);
+        ReapplyEdges();
+        new Handler(Looper.MainLooper!).PostDelayed(ReapplyEdges, 700);
+    }
+
+    private void ReapplyEdges()
+    {
+        if (!IsDestroyed && IPlatformApplication.Current?.Services.GetService<BackController>() is { } controller)
+        {
+            ScreenEdges.Reapply(this, controller);
+        }
+    }
+
     protected override void OnDestroy()
     {
         _stopEdges?.Invoke();

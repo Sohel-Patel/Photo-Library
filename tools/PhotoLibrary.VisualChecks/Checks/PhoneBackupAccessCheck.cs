@@ -34,7 +34,7 @@ public sealed partial class PhoneBackupAccessCheck : IVisualCheck
     public string Name => "3.8";
 
     public string Description =>
-        "Backup on the phone (task 3.8): Part A permissions + the real photo list (MediaStore) + the old-WebView message; Part B the real backup run (foreground service, notification, locks, watchers, Stop, resume) and the Backup tab (progress, Stop, the three lists, Wi-Fi setting, battery card, log out and change server); Part C screen off + Doze, swiped away, Android's time limit";
+        "Backup on the phone (task 3.8): Part A permissions + the real photo list (MediaStore) + the old-WebView message; Part B the real backup run (foreground service, notification, locks, watchers, Stop, resume) and the Backup tab (progress, Stop, the three lists, Wi-Fi setting, battery card, log out and change server); Part C screen off + Doze, swiped away, Android's time limit; Part D (real phone) the real Wi-Fi off and on in the middle of an upload over port 5081; Part R (real phone) the Release app driven with uiautomator and real taps";
 
     public bool NeedsLogin => false;
 
@@ -66,20 +66,23 @@ public sealed partial class PhoneBackupAccessCheck : IVisualCheck
         _token = cancellationToken;
         _repoRoot = TempServer.FindRepoRoot(AppContext.BaseDirectory);
 
-        // PL_CHECK_38_PARTS picks parts (for hunting a failure; a partial run is not a formal run). Parts A, B and C exist after step 3.8c.
-        var parts = (Environment.GetEnvironmentVariable("PL_CHECK_38_PARTS") ?? "A,B,C").ToUpperInvariant().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (parts.Except(["A", "B", "C"]).Any())
+        // PL_CHECK_38_PARTS picks parts (for hunting a failure; a partial run is not a formal run). A formal run is A, B, C on an emulator and
+        // A, B, C, D, R on a real phone (D needs the real Wi-Fi of a phone, R the phone the owner uses).
+        var onEmulator = Emulator.IsEmulator(run.Device ?? "");
+        var formalParts = onEmulator ? new[] { "A", "B", "C" } : ["A", "B", "C", "D", "R"];
+        var parts = (Environment.GetEnvironmentVariable("PL_CHECK_38_PARTS") ?? string.Join(",", formalParts)).ToUpperInvariant().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (parts.Except(["A", "B", "C", "D", "R"]).Any())
         {
-            run.Note($"parts {string.Join(", ", parts.Except(["A", "B", "C"]))} do not exist yet (D and R come with the next steps of task 3.8)");
+            run.Note($"parts {string.Join(", ", parts.Except(["A", "B", "C", "D", "R"]))} do not exist (the parts are A, B, C, D, R)");
         }
 
-        if (!parts.Intersect(["A", "B", "C"]).Any())
+        if (!parts.Intersect(["A", "B", "C", "D", "R"]).Any())
         {
-            run.Skip("No part of A, B, C was asked for (PL_CHECK_38_PARTS)");
+            run.Skip("No part of A, B, C, D, R was asked for (PL_CHECK_38_PARTS)");
             return;
         }
 
-        if (!parts.Contains("A") || !parts.Contains("B") || !parts.Contains("C"))
+        if (formalParts.Except(parts).Any())
         {
             run.Note($"NOT a formal run: only the parts {string.Join(", ", parts)} were asked for (PL_CHECK_38_PARTS)");
         }
@@ -129,6 +132,23 @@ public sealed partial class PhoneBackupAccessCheck : IVisualCheck
                 if (parts.Contains("B") || parts.Contains("C"))
                 {
                     await PartsBCAsync(parts.Contains("B"), parts.Contains("C"));
+                }
+
+                if (parts.Contains("D"))
+                {
+                    if (!_backupPrepared && !_native && !await PrepareBackupAsync())
+                    {
+                        run.Check(false, "D. The backup could not be made ready (see above)");
+                    }
+                    else
+                    {
+                        await PartDAsync();
+                    }
+                }
+
+                if (parts.Contains("R"))
+                {
+                    await PartRAsync();
                 }
             }
             catch (Exception ex) when (ex is VisualCheckException or PlaywrightException or TimeoutException)
@@ -222,14 +242,14 @@ public sealed partial class PhoneBackupAccessCheck : IVisualCheck
         return installed;
     }
 
-    private async Task LogInAsync()
+    private async Task LogInAsync(string? address = null)
     {
         var d = _d;
         var run = _run;
         await d.StopAndClearAsync();
         await d.StartAppAsync();
         run.Check(await d.WaitAsync("connect-title"), "A first start shows Connect");
-        await d.TypeAsync("[data-testid=server-address]", $"127.0.0.1:{_proxy!.Port}");
+        await d.TypeAsync("[data-testid=server-address]", address ?? $"127.0.0.1:{_proxy!.Port}");
         await d.TapAsync("[data-testid=connect-button]");
         run.Check(await d.WaitAsync("server-name"), "Connect leads to Login");
         await d.LogInAsync();

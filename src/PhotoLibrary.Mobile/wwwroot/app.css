@@ -215,6 +215,17 @@ button:disabled {
     min-width: 0;
 }
 
+/* A long title ("Deleted on the server" at a big text size) may wrap; the chip then goes under it instead of the page growing sideways. */
+.title-row-wrap {
+    flex-wrap: wrap;
+}
+
+.title-row-wrap h1 {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
 .tab-content .title-row,
 .app-page .title-row {
     margin-bottom: 1rem;

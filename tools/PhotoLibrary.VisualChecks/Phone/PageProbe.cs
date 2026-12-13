@@ -148,6 +148,7 @@ public static class PageProbeScript
 
             const id = items.length;
             idOf.set(el, id);
+            if (target !== el) idOf.set(target, id);   // a radio / checkbox is measured as its label: the label's own text is a child of that box, not an overlap
             let ancestors = [];
             for (let e = el.parentElement; e; e = e.parentElement) { if (idOf.has(e)) ancestors.push(idOf.get(e)); }
             const rawText = (el.innerText || el.value || el.getAttribute('aria-label') || '').trim().replace(/\s+/g, ' ');
@@ -189,9 +190,9 @@ public static class PageProbeScript
             if (!fixed) contentBottom = Math.max(contentBottom, it.bottom);
           }
 
-          // The top space: what env(safe-area-inset-*) says now, the old status-bar-safe-area element, and where #app starts.
+          // The top space: what the page APPLIES of env(safe-area-inset-*) (its own --safe-* names; the app sets them to 0, the WebView still reports 40 dp while a docked keyboard is open), the old status-bar-safe-area element, and where #app starts.
           const probe = document.createElement('div');
-          probe.style.cssText = 'position:absolute;visibility:hidden;left:0;top:0;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)';
+          probe.style.cssText = 'position:absolute;visibility:hidden;left:0;top:0;padding:var(--safe-top, env(safe-area-inset-top)) var(--safe-right, env(safe-area-inset-right)) var(--safe-bottom, env(safe-area-inset-bottom)) var(--safe-left, env(safe-area-inset-left))';
           document.body.appendChild(probe);
           const pcs = getComputedStyle(probe);
           const env = [parseFloat(pcs.paddingTop) || 0, parseFloat(pcs.paddingBottom) || 0, parseFloat(pcs.paddingLeft) || 0, parseFloat(pcs.paddingRight) || 0];

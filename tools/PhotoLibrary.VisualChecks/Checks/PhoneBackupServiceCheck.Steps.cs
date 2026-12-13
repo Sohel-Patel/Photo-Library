@@ -233,6 +233,16 @@ public sealed partial class PhoneBackupAccessCheck
                 await _adb.RunAsync(["shell", "cmd", "statusbar", "expand-notifications"], _token);
                 await Task.Delay(1800, _token);
                 var dump = await DumpAsync();
+                if (!dump.Contains("com.android.systemui", StringComparison.Ordinal))
+                {
+                    // Found in task 3.8e: once the phone ignored the "expand" command and the app stayed in front (gesture navigation).
+                    // Pull the shade down with a real finger instead, from the top edge.
+                    var (w, h) = await _app.DisplaySizeAsync(_token);
+                    await _adb.RunAsync(["shell", "input", "swipe", $"{w / 2}", "2", $"{w / 2}", $"{(int)(h * 0.6)}", "350"], _token);
+                    await Task.Delay(1500, _token);
+                    dump = await DumpAsync();
+                }
+
                 // The shade of a phone that has many notifications is longer than the screen, and the maker may fold a quiet notification
                 // away: scroll down (up to 12 times) and, when our card is seen but folded, tap it open.
                 var (width, height) = await _app.DisplaySizeAsync(_token);
@@ -241,8 +251,9 @@ public sealed partial class PhoneBackupAccessCheck
                 {
                     if (!openedCard && BackupServiceProbe.CenterOfNode(dump, "Backing up photos") is { } card)
                     {
-                        // A tap on the card would run its own action (open the app) and leave the shade: a short drag down opens (unfolds) it.
-                        await _adb.RunAsync(["shell", "input", "swipe", $"{card.X}", $"{card.Y}", $"{card.X}", $"{card.Y + 160}", "250"], _token);
+                        // Not a tap on the card (that opens the app and closes the shade), and not a short drag (the phone reads it as a tap, found in 3.8e):
+                        // the small arrow at the right end of the card's first line unfolds it. It sits about 92 px above the title line of a folded card.
+                        await _adb.RunAsync(["shell", "input", "tap", $"{(int)(width * 0.87)}", $"{card.Y - (int)(92 * width / 1080.0)}"], _token);
                         openedCard = true;
                     }
                     else
@@ -251,7 +262,18 @@ public sealed partial class PhoneBackupAccessCheck
                     }
 
                     await Task.Delay(900, _token);
+                    var before = dump;
                     dump = await DumpAsync();
+                    await SaveScreenAsync($"shade-scroll-{scroll}");
+                    _run.Note($"shade scroll {scroll}: systemui in front: {dump.Contains("com.android.systemui", StringComparison.Ordinal)}, same as before: {dump == before}");
+                    if (!dump.Contains("com.android.systemui", StringComparison.Ordinal))
+                    {
+                        // The shade closed (a swipe up at the end of a long list closes it): pull it down again and go on from its top.
+                        await SaveScreenAsync($"shade-closed-{text}-{scroll}");
+                        await _adb.RunAsync(["shell", "cmd", "statusbar", "expand-notifications"], _token);
+                        await Task.Delay(1500, _token);
+                        dump = await DumpAsync();
+                    }
                 }
 
 
