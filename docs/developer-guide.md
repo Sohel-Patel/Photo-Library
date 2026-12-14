@@ -1,0 +1,713 @@
+# Developer guide (working by hand, without Claude Code)
+
+For a developer who works in VS Code and PowerShell. Every command here is the real one for this repo. Run them from the
+repo folder `D:\Workspace\PhotoLibraryDev` in **PowerShell** unless a step says otherwise. Each step has "You should see"
+so you know it worked.
+
+**Rules for this guide:** it never contains passwords or keys, only the NAMES of environment variables. Your values live
+in your Windows user variables or in your head. Commands marked **(changes things)** write or delete something: read the
+step first.
+
+Related files: `CLAUDE.md` (project rules), `docs/plan.md` (the full plan), `docs/codebase-map.md` (where code lives),
+`docs/tasks/` (one note per bigger task).
+
+---
+
+## 1. First-time setup on a new PC
+
+### 1.1 Tools to install
+
+| Tool | Version in use | Why |
+| --- | --- | --- |
+| .NET SDK | 10 (`global.json` asks for 10.0.100 or a newer 10.0.x) | build, test, run |
+| .NET workload `maui-android` | 10.0.x | builds the Android app |
+| JDK | OpenJDK 17 (we use 17.0.14) | the Android build tools need Java |
+| Android SDK | platform `android-36`, `build-tools;36.0.0`, `platform-tools`, `emulator`, `cmdline-tools` | build, `adb`, emulators |
+| Emulator images | `system-images;android-36;google_apis;x86_64` and `system-images;android-29;google_apis;x86_64` | Android 16 and Android 10 test phones |
+| FFmpeg + FFprobe | any recent | video posters, and checks 2.7 / 3.R |
+| Google Chrome | normal install | the visual checks drive Chrome (`Channel = "chrome"`) |
+| Git | any recent | source control |
+| Windows Hypervisor Platform | Windows feature | the emulators need it (see 5.3) |
+
+Install the .NET parts:
+
+```powershell
+winget install Microsoft.DotNet.SDK.10
+dotnet workload install maui-android
+dotnet tool restore
+```
+
+(`dotnet tool restore` installs `dotnet-ef`, the database migration tool, from `dotnet-tools.json`.)
+FFmpeg: `winget install Gyan.FFmpeg` (or any build; the folder must be on the PATH).
+
+On this PC the Android parts live in `D:\Android\sdk` (SDK), `D:\Android\jdk` (JDK 17), `D:\Android\avd` (virtual phones)
+and `D:\Android\keys` (the release key, see section 8). You can use other folders: only the variables below must point to
+them. Install the SDK packages with the SDK manager from the command-line tools:
+
+```powershell
+& "$env:ANDROID_HOME\cmdline-tools\19.0\bin\sdkmanager.bat" --list_installed
+& "$env:ANDROID_HOME\cmdline-tools\19.0\bin\sdkmanager.bat" "platforms;android-36" "build-tools;36.0.0" "platform-tools" "emulator" "system-images;android-36;google_apis;x86_64" "system-images;android-29;google_apis;x86_64"
+```
+
+> Never install the emulator packages from Git Bash with `--sdk_root=D:\Android\sdk`: Bash eats the backslashes and makes a
+> stray folder. Use PowerShell and quote the path.
+
+### 1.2 Environment variables (names only)
+
+Set them as **user** variables (Settings, System, About, Advanced system settings, Environment Variables), then open a NEW
+PowerShell window.
+
+| Name | What it holds | Needed for |
+| --- | --- | --- |
+| `ANDROID_HOME` | the Android SDK folder (here `D:\Android\sdk`) | the app build, `adb`, emulators, phone checks |
+| `JAVA_HOME` | the JDK 17 folder (here `D:\Android\jdk`) | the app build |
+| `ANDROID_AVD_HOME` | where virtual phones are stored (here `D:\Android\avd`) | emulators |
+| `PL_DEV_USER` | the user name of your dev account | visual checks that log in |
+| `PL_DEV_PASSWORD` | the password of your dev account | visual checks that log in |
+| `PL_ANDROID_KEYSTORE` | the full path of the release key file | signed Release build (section 8) |
+| `PL_ANDROID_KEYSTORE_PASSWORD` | the key's password | signed Release build (section 8) |
+| `PL_ANDROID_KEY_ALIAS` | optional, the key's alias (default `photolibrary`) | signed Release build |
+| `PL_DEVICE` | optional, a default phone serial for the phone checks | phone checks |
+| `PL_VISUALCHECKS_FOLDER` | optional, where the checks put their big temp copies (default `D:\Workspace\PhotoLibrary.VisualChecks`) | checks that copy `.devdata` |
+
+Set a normal (non-secret) path variable like this, then open a new window:
+
+```powershell
+[Environment]::SetEnvironmentVariable('ANDROID_HOME', 'D:\Android\sdk', 'User')
+```
+
+For the two password variables use the Windows dialog (no command line, so nothing lands in your PowerShell history).
+
+### 1.3 How to check each one
+
+```powershell
+dotnet --version                       # 10.0.x
+dotnet workload list                   # a line with maui-android
+dotnet tool list                       # dotnet-ef
+& "$env:JAVA_HOME\bin\java.exe" -version   # openjdk version "17..."
+& "$env:ANDROID_HOME\platform-tools\adb.exe" version   # Android Debug Bridge version 1.0.41 ...
+ffmpeg -version                        # ffmpeg version ...
+ffprobe -version
+Test-Path "C:\Program Files\Google\Chrome\Application\chrome.exe"   # True
+```
+
+Check that variables are SET without showing their values:
+
+```powershell
+'ANDROID_HOME','JAVA_HOME','ANDROID_AVD_HOME','PL_DEV_USER','PL_DEV_PASSWORD','PL_ANDROID_KEYSTORE','PL_ANDROID_KEYSTORE_PASSWORD' |
+  ForEach-Object { "{0,-30} set={1}" -f $_, [bool][Environment]::GetEnvironmentVariable($_) }
+```
+
+You should see `set=True` for each. Last, build everything:
+
+```powershell
+dotnet build
+```
+
+You should see `Build succeeded.` and `0 Warning(s)`, `0 Error(s)`. (Warnings are errors in this repo.) The first build
+is slow (it restores packages and builds the Android app).
+
+### 1.4 `adb` is not on the PATH
+
+`adb.exe` is in `%ANDROID_HOME%\platform-tools`. Either call it with the full path (as this guide does) or, for this
+window only:
+
+```powershell
+$adb = "$env:ANDROID_HOME\platform-tools\adb.exe"
+& $adb devices
+```
+
+### 1.5 Firewall rules
+
+The server and the phone checks need Windows Firewall to allow incoming connections on your home network. Use **Private**
+networks only: never open these ports for Public networks. First make sure your Wi-Fi is set to Private (Settings,
+Network and Internet, Wi-Fi, your network, Network profile: Private).
+
+Look at the rules that exist:
+
+```powershell
+Get-NetFirewallRule -Enabled True -Direction Inbound | Where-Object { $_.DisplayName -match 'PhotoLibrary' } |
+  ForEach-Object { $p = $_ | Get-NetFirewallPortFilter; "{0} | {1} | {2} | port {3}" -f $_.DisplayName, $_.Profile, $_.Action, $p.LocalPort }
+```
+
+You should see (on this PC): `PhotoLibrary (TCP 5080, home network)` (Private, Allow, port 5080) and
+`PhotoLibrary check 5081` (Private, Allow, port 5081). Windows also adds rules named `PhotoLibrary.Server` and
+`PhotoLibrary.VisualChecks` itself when you click "Allow access" in its pop-up.
+
+Make the rules (open PowerShell **as Administrator**; **changes things**):
+
+```powershell
+New-NetFirewallRule -DisplayName "PhotoLibrary (TCP 5080, home network)" -Direction Inbound -Protocol TCP -LocalPort 5080 -Action Allow -Profile Private
+New-NetFirewallRule -DisplayName "PhotoLibrary check 5081" -Direction Inbound -Protocol TCP -LocalPort 5081 -Action Allow -Profile Private
+```
+
+Port 5080 is the server (dev and gate). Port 5081 is used only by check 3.8 Part D (real Wi-Fi off and on). Only switch the
+5081 rule on when you run that part, if you want to be strict:
+`Disable-NetFirewallRule -DisplayName "PhotoLibrary check 5081"` and `Enable-NetFirewallRule ...` (as Administrator).
+
+---
+
+## 2. Project map
+
+```
+PhotoLibraryDev/
+  CLAUDE.md                     project rules and the long list of check commands
+  PhotoLibrary.slnx             the solution
+  global.json                   pins the .NET SDK
+  Directory.Build.props         shared settings: warnings are errors, nullable on
+  Directory.Packages.props      ALL NuGet package versions, in one place
+  dotnet-tools.json             local tool: dotnet-ef
+  docs/                         plan.md, codebase-map.md, this guide, tasks/ (one note per task)
+  src/
+    PhotoLibrary.Server         the host: REST API /api/v1, tus uploads, serves the web app, background jobs
+    PhotoLibrary.Core           business logic (hashing, EXIF, thumbnails, storage paths). No ASP.NET or EF references
+    PhotoLibrary.Data           EF Core DbContext, entities, migrations (SQLite)
+    PhotoLibrary.Contracts      DTOs shared by server, web and phone
+    PhotoLibrary.UI             Razor Class Library: shared screens, grid, viewer, styles, login logic
+    PhotoLibrary.Web            Blazor WebAssembly app (the browser client)
+    PhotoLibrary.Mobile         the Android app (.NET MAUI Blazor Hybrid, Android only)
+    PhotoLibrary.Backup         the phone's backup rules in plain C# (list, scan, fingerprints, engine). No Android code
+  tests/                        xUnit projects: Core, Server, UI, Mobile, Backup, VisualChecks (tests of the check tool)
+  tools/
+    PhotoLibrary.UploadTool     command line: upload a folder of photos to a server over tus
+    PhotoLibrary.VisualChecks   the visual checks (Playwright + adb): one class per task in Checks/
+  .devdata/                     the dev server's storage (NOT in git)
+```
+
+Where to find code for a feature: open `docs/codebase-map.md`; it lists the files per feature.
+
+---
+
+## 3. The dev server
+
+### 3.1 Start
+
+```powershell
+dotnet run --project src/PhotoLibrary.Server
+```
+
+You should see log lines ending with something like `Now listening on: http://[::]:5080` and
+`Application started. Press Ctrl+C to shut down.` It runs in the **Development** environment (from `launchSettings.json`)
+and keeps its data in `.devdata` (`appsettings.Development.json`: `StorageRoot` = `../../.devdata`).
+The port, the storage limit and the free-space limit come from config (`Port` 5080, `MinFreeSpaceGb` 5 in
+`src/PhotoLibrary.Server/appsettings.json`); never hard-code them.
+
+Check it answers:
+
+```powershell
+Invoke-RestMethod http://localhost:5080/api/v1/server/info
+```
+
+You should see `setupDone : True`, `storageReady : True` and a `serverName`.
+
+### 3.2 Stop
+
+Press **Ctrl+C** in the server window. You should see `Application is shutting down...` and the prompt comes back.
+
+**A stuck or forgotten server** (the window is gone, or the port is "in use"): find who owns port 5080 and stop it.
+
+```powershell
+Get-NetTCPConnection -LocalPort 5080 -State Listen | Select-Object LocalAddress, OwningProcess
+Get-Process -Id <the OwningProcess number>          # check the name first: PhotoLibrary.Server (or dotnet)
+Stop-Process -Id <the OwningProcess number>         # (changes things) a hard stop; the server recovers on the next start
+```
+
+The dev server and the gate server (section 10) both use port 5080, so only one of them can run.
+A running server also **locks its DLLs**: `dotnet build` then fails with "being used by another process". Stop the
+server first.
+
+### 3.3 Where the data is, and how to reset it safely
+
+`D:\Workspace\PhotoLibraryDev\.devdata` holds `library` (original photos), `thumbs`, `data` (the SQLite database),
+`uploads`, `backups` and `logs` (the server log, one file per day). It is git-ignored. The checks and tests are written
+so they never change it (they work on temp copies), except normal use of the dev server.
+
+To start from an empty server, **rename, don't delete** (so you can get it back):
+
+1. Stop the server (Ctrl+C).
+2. `Rename-Item .devdata .devdata-old` **(changes things)**
+3. Start the server. With no data it starts in **setup mode**: open `http://localhost:5080` and the setup wizard asks for
+   the storage folder, your admin account, a server name and a limit. Choose the same user name and password you keep in
+   `PL_DEV_USER` / `PL_DEV_PASSWORD`, so the visual checks can log in.
+4. Happy with it? Delete `.devdata-old` later. Not happy? Stop the server, delete the new `.devdata`, rename back.
+
+To fill a new server with photos (the Phase 1 test library was `D:\TestPhotos`):
+
+```powershell
+dotnet run --project tools/PhotoLibrary.UploadTool -- --server http://localhost:5080 --user <your dev user> --folder D:\TestPhotos --recursive
+```
+
+It asks for the password. Run it again any time: files the server already has are skipped.
+
+**Never** let a setup wizard write the real config file `%ProgramData%\PhotoLibrary\config.json` on a dev PC: that file is
+read AFTER `appsettings.Development.json`, so the dev server would silently open another library. If you need a second
+server (the gate server, section 10), give it its own `--ConfigFile <path>`.
+
+### 3.4 The dev login
+
+The dev account is the admin you made in the setup wizard (3.3). Its name and password are in `PL_DEV_USER` and
+`PL_DEV_PASSWORD`. The checks read them from the environment and never print them. Forgot the password? Reset `.devdata` as
+above (3.3).
+
+---
+
+## 4. The web app
+
+Open `http://localhost:5080` in Chrome. The server serves the web app itself, so there is nothing else to start.
+You should see the login page; after login, the Photos page with months, newest first.
+
+After you change code in `PhotoLibrary.Web` or `PhotoLibrary.UI`: stop the server, run `dotnet build`, start the server,
+and reload the page (Ctrl+F5 for a hard reload).
+
+### 4.1 From a phone on the same Wi-Fi
+
+1. The PC and the phone are on the same Wi-Fi, and the PC's network profile is **Private** (1.5).
+2. Find the PC's address: the server prints it when it starts (the log line `Open http://192.168.31.5:5080 on your phone`),
+   or run `ipconfig` and look for "IPv4 Address" of the Wi-Fi adapter. The last page of the setup wizard lists it too.
+3. On the phone's browser open `http://<that address>:5080`.
+
+You should see the same login page. If it does not load: firewall rule (1.5), a different Wi-Fi (guest network or "client
+isolation" blocks it), or the router gave the PC a new address (look again with `ipconfig`).
+
+**"Cannot reach the server" in the browser although the server runs:** the browser keeps old site data for
+`localhost:5080` (for example from another build or from the gate server). Fix it in section 11.6.
+
+---
+
+## 5. The phone app (Android, Debug)
+
+### 5.1 Build and install on a phone
+
+Phone side, once: **Developer options** on, **USB debugging** on (see 5.2 for ColorOS). Plug the phone in with a USB cable
+(file-transfer mode), unlock it, and allow "Allow USB debugging?" on the phone.
+
+```powershell
+& "$env:ANDROID_HOME\platform-tools\adb.exe" devices
+```
+
+You should see your phone's serial and the word `device` (not `unauthorized`, not `offline`). Then:
+
+```powershell
+dotnet build src/PhotoLibrary.Mobile -t:Run
+```
+
+It builds, installs and starts the Debug app (the first time takes a few minutes). `-t:Install` installs without starting.
+Rules for Debug builds:
+
+- Never `adb install` a Debug build: it uses fast deployment, so the `.apk` alone is not a working app. Always use
+  `-t:Run` or `-t:Install`.
+- Build from a **short folder path** (see 11.1): the Android resource tool fails on very long paths.
+- With two devices connected (phone + emulator) name one: `$env:ANDROID_SERIAL = '<serial>'` before the build, or use
+  `--device <serial>` for the checks.
+
+After switching between Debug and Release builds the app is signed differently: run
+`& "$env:ANDROID_HOME\platform-tools\adb.exe" uninstall com.suhel.photos` first. **Warning:** this deletes the app's login,
+backup list and permissions.
+
+The app finds your dev server by address: on the Connect screen type `http://<PC address>:5080` (4.1), or scan the QR code
+from the web page "Connect a phone".
+
+### 5.2 USB debugging on ColorOS (the Oppo F19 Pro+)
+
+- Developer options needs **USB debugging** on, **USB mode = File transfer**, and **Stay awake** on.
+- ColorOS refuses `adb shell settings put global ...` (no `WRITE_SECURE_SETTINGS`). That is normal: the checks handle it
+  and stop with a plain message if "Stay awake" is not already set.
+- `adb install` may ask for a confirmation on the phone screen ("Install via USB"): tap Allow within a few seconds.
+- Unplugging and replugging often shows `unauthorized`: unlock the phone and accept the prompt again. If no prompt
+  comes: Developer options, "Revoke USB debugging authorizations", replug, accept.
+- ColorOS may kill background apps. The app has a card ("Did your phone stop the backup?") that links to the battery
+  settings. For tests: Settings, Apps, PhotoLibrary, Battery usage, "Allow background activity".
+- The test phones: the Oppo (serial `DM9PU8JRDEEIBQOF`, Android 13) and the emulator (`emulator-5554`). `adb devices`
+  always gives the real serials.
+
+### 5.3 Emulators (virtual phones)
+
+Two virtual phones are set up (`& "$env:ANDROID_HOME\emulator\emulator.exe" -list-avds`):
+
+| Virtual phone | Android | Serial | Use |
+| --- | --- | --- | --- |
+| `PL_Pixel9_API36` (default) | 16 (API 36) | `emulator-5554` | screen-size checks, 3.1 to 3.8 on a second device |
+| `PL_Pixel5_API29` | 10 (API 29) | `emulator-5554` | only check 3.8 Part A (native path; its WebView is too old for the page) |
+
+Needs **Windows Hypervisor Platform** (Windows Features; as Administrator
+`Get-WindowsOptionalFeature -Online -FeatureName HypervisorPlatform` should say `State : Enabled`).
+
+Start (the server address after `--server` only has to be a valid URL; the emulator checks need no server):
+
+```powershell
+dotnet run --project tools/PhotoLibrary.VisualChecks -- --server http://localhost:5091 --check emulator-start > $env:TEMP\emu-start.txt 2>&1
+Get-Content $env:TEMP\emu-start.txt -Tail 5
+```
+
+Send the output to a file (as above): the emulator inherits the pipe, and a reader would wait until the emulator ends.
+You should see the serial (normally `emulator-5554`). The first start is cold (about 70 to 90 s), later starts load a snapshot (about 20 s).
+
+- **Choose Android 10:** set `$env:PL_EMULATOR_AVD = 'PL_Pixel5_API29'` before `emulator-start`, `emulator-stop` and the check.
+  Android 16 is the default (clear the variable: `Remove-Item Env:PL_EMULATOR_AVD`).
+- **Cold start (after a hang or a half-drawn screen):** `$env:PL_EMULATOR_COLD = '1'` before `emulator-start`.
+- **See the window:** `$env:PL_EMULATOR_WINDOW = '1'`.
+- **Stop:**
+
+```powershell
+dotnet run --project tools/PhotoLibrary.VisualChecks -- --server http://localhost:5091 --check emulator-stop
+```
+
+  It waits until the emulator is really gone (up to 20 s). A new start before that fails.
+- Use it: add `--device emulator-5554` to any phone check, or `$env:ANDROID_SERIAL = 'emulator-5554'` for a build.
+- The emulator has no Google Play (so no QR scanning, check 3.5 Part B runs on the Oppo only) and its WebView (version 133)
+  does not update. It reaches the PC at `10.0.2.2`, not at the PC's Wi-Fi address.
+- If the app crashes at start with "File does not contain a valid CIL image" after an interrupted install:
+  `adb -s emulator-5554 uninstall com.suhel.photos`, then install again.
+
+---
+
+## 6. Tests
+
+All tests (about 2,850; the server and backup projects take 2 to 3 minutes each):
+
+```powershell
+dotnet test
+```
+
+You should see one `Passed!  - Failed: 0, Passed: N ...` line per test project and exit code 0.
+Show only the result lines: `dotnet test 2>&1 | Select-String "Passed!|Failed!|error"`.
+
+One project:
+
+```powershell
+dotnet test tests/PhotoLibrary.Backup.Tests
+dotnet test tests/PhotoLibrary.Mobile.Tests
+```
+
+(The projects: `Core`, `Server`, `UI`, `Mobile`, `Backup`, `VisualChecks` under `tests/`, each named `PhotoLibrary.<X>.Tests`.)
+
+One test, or a few, by name (a part of the name is enough):
+
+```powershell
+dotnet test tests/PhotoLibrary.Backup.Tests --filter "FullyQualifiedName~ThePermissionCard_HasOneClearSentence"
+```
+
+You should see `Passed: 1`. See the names in a project without running: `dotnet test tests/PhotoLibrary.Core.Tests --list-tests`.
+
+Rules for new tests (from `CLAUDE.md`): xUnit, simple and readable, named in plain words
+(`SamePhoto_IsDetectedAsDuplicate`). Add tests with every change and list them in your notes.
+
+**What "flaky" means here:** a test that fails sometimes with no code change, and passes when you run it again. In this
+repo it was a test that used a temp folder that was still in use (`DatabaseStartupTests.Database_has_table`, fixed). What
+to do: run the failing test alone 3 times. If it passes every time, note it and move on. If it fails the same way twice, it
+is a real bug: do not retry until it goes green, find the cause. Never skip or delete a test to get green.
+
+---
+
+## 7. Visual checks
+
+A visual check is a program (`tools/PhotoLibrary.VisualChecks`) that opens the real server in headless Chrome, or drives a
+real phone with `adb`, checks what it sees and saves screenshots. It prints `PASS` / `FAIL` per step; exit code 0 = every step
+passed, 1 = a step failed, 2 = wrong arguments or a server / device it could not reach.
+
+The command form:
+
+```powershell
+dotnet run --project tools/PhotoLibrary.VisualChecks -- --server http://localhost:5080 --check <name> [--device <serial>] [--out <folder>]
+```
+
+- `dotnet run --project tools/PhotoLibrary.VisualChecks -- --help` lists every check.
+- **Run `dotnet build` first** for any check that starts the built server or installs the app.
+- **Only ONE check runs at a time** (a lock file); a second one refuses to start and names the running one.
+- **Screenshots** go to your Pictures folder, `...\Pictures\PhotoLibrary-visual-checks\<check name>\` (change with `--out`). The reports of
+  3.R are `report-<device>.md` and `report-web.md` in the check's folder.
+- `--device <serial>` (or `$env:PL_DEVICE`): needed when more than one phone or emulator is connected. The check never guesses.
+- Big temp copies go to `D:\Workspace\PhotoLibrary.VisualChecks` (not C:), or `PL_VISUALCHECKS_FOLDER`.
+- Switches like `PL_CHECK_33_ONLY_B=1` or `PL_CHECK_3R_PROFILES=P0,P1` run only a part: that is **not a formal run**. Use them only
+  to hunt a failure.
+
+### 7.1 The checks
+
+"Dev server" = start it first (3.1) on port 5080 and have `PL_DEV_USER` / `PL_DEV_PASSWORD` set. Times are from `CLAUDE.md`
+or the task notes; "not timed" means nobody wrote it down.
+
+| Check | What it tests | Needs | Command (add `--device <serial>` for phone checks when 2+ devices) | Time |
+| --- | --- | --- | --- | --- |
+| `2.1d` | Signed file links: small/preview/original without login, changed link gives 403, video plays and seeks | dev server | `... --server http://localhost:5080 --check 2.1d` | not timed |
+| `2.2b` | The server serves the web app at `/` and `/login`, desktop and phone size | dev server | `... --server http://localhost:5080 --check 2.2b` | not timed |
+| `2.2` | Web shell: login, wrong password, reload, automatic refresh (start the server with `--Auth:AccessTokenMinutes 1`), log out | dev server | `... --server http://localhost:5080 --check 2.2` | not timed |
+| `2.2f` | Everything of 2.2 through the network address; two tabs, one refresh | dev server | `... --server http://localhost:5080 --check 2.2f` | not timed |
+| `2.3` | Setup wizard on its own temporary empty server (all steps, restart) | nothing running; port of `--server` free; `dotnet build` first | `... --server http://localhost:5091 --check 2.3` | not timed |
+| `2.4` | Photo grid: months, squares, lazy loading, a big made-up library on Debug AND a Release build (publishes it, about 30 s). Release must give at least 55 frames/s | dev server | `... --server http://localhost:5080 --check 2.4` | not timed (publishing the Release build alone is about 30 s) |
+| `2.5` | Photo viewer: next/previous over every month, download, video, Back, zoom, swipe, taps | dev server | `... --server http://localhost:5080 --check 2.5` | not timed (it walks the whole library) |
+| `2.6` | Trash on temp copies of `.devdata` (it deletes, so never on the real one) | dev server only for the login | `... --server http://localhost:5080 --check 2.6` | not timed (it copies `.devdata`) |
+| `2.7` | Video posters on a temp copy, without and with FFmpeg | dev server for the login, `ffmpeg` on PATH | `... --server http://localhost:5080 --check 2.7` | about 2 min + the copy |
+| `3.1` | The app installs and starts on the phone; Connect screen | phone | `... --server http://localhost:5091 --check 3.1 --device <serial>` | about 1 min |
+| `3.2` | Connect, login, wrong addresses, saved login safe, other server, log out | phone, `dotnet build` first | `... --check 3.2 --device <serial>` | about 3.5 min |
+| `3.3` | Photos, viewer, video, Download, trash, Back (Part A over home Wi-Fi on the dev library, Part B on its own small library) | phone **on the home Wi-Fi**, dev server | `... --server http://localhost:5080 --check 3.3 --device <serial>` | 8 to 15 min |
+| `3.4` | "Server is on / off" chip | phone, `dotnet build` first | `... --check 3.4 --device <serial>` | 12 to 15 min |
+| `3.5` | QR pairing: A web, B phone with the real scanner, C Release app has no debug code. `PL_CHECK_35_PARTS=A,B,C` | phone for B | `... --server http://localhost:5091 --check 3.5 --device <serial>` | A about 3 min; A+B+C about 12 min |
+| `3.7` | The backup engine on the phone (fingerprints, upload, resume after kills) | phone | `... --check 3.7 --device <serial>` | about 25 min on the Oppo with `PL_CHECK_37_4GB=1`; the emulator runs fewer steps |
+| `3.8` | Backup on the phone: permissions, real backup run, the Backup tab, Doze, Wi-Fi off/on (D), the Release app (R) | phone, `dotnet build` first | `... --check 3.8 --device <serial>` | Part A about 8 min; the whole check is not timed |
+| `3.R` | The app on every screen size (pretend phones), rules R1 to R9, writes a report | phone or emulator, `dotnet build` first | `... --check 3.R --device <serial>` | about 10 min on the Oppo, much longer on the emulator (run in slices with `PL_CHECK_3R_PROFILES`) |
+| `3.R-restore` | A helper: puts a phone back (size, density, rotation) after a killed 3.R | phone | `... --check 3.R-restore --device <serial>` | seconds |
+| `3.R-web` | The web app at 10 window sizes, zoom 200 %, bigger text; report | nothing running | `... --server http://localhost:5091 --check 3.R-web` | not timed |
+| `emulator-start` / `emulator-stop` | Start / stop the emulator (5.3) | HAP enabled | see 5.3 | 20 to 90 s |
+| `3.9-seed` / `3.9-unseed` / `3.9-proof` | Gate helpers: put the test library on the phone, take it away, read-only proof of counts and resumes | phone, gate server | see the task file `docs/tasks/3.9-phase-3-gate.md` | minutes |
+
+(`...` means `dotnet run --project tools/PhotoLibrary.VisualChecks --`.)
+The ColorOS Oppo refuses `wm size`, `wm density` and font scale, so check 3.R on the Oppo runs only P0 and P0L; the emulator
+runs all pretend phones. The full detail of every step of every check is in `CLAUDE.md` (Commands) and in `docs/tasks/`.
+
+**Check 3.3 needs `.devdata` next to `CLAUDE.md`.** In a git worktree make a folder link:
+`cmd /c mklink /J .devdata <path to the real .devdata>` (it is git-ignored).
+
+### 7.2 The "checks per step" rule (from `CLAUDE.md`)
+
+- In the **middle** sub-steps of a task: run `dotnet test` plus **only the one visual check closest to what you changed**.
+- In the **last** sub-step of a task: run **all** checks the task's code could affect, once, as the final gate.
+- Run check 2.4 (Release smoothness) **only** in the last sub-step, and **only** if grid or scroll code changed.
+- Changed what can be seen in a browser? After `dotnet test` passes, look at it in the browser, read the console for errors,
+  take screenshots.
+
+---
+
+## 8. The Release build
+
+A Release build is the app a family phone gets. It must be signed with the **release key**, always the same one. If the key
+or its password is lost, the app can never be updated on the family phones (everyone would have to uninstall it and lose
+the backup list and permissions).
+
+### 8.1 Set the signing variables safely (every time)
+
+Option A (recommended): set them only for this PowerShell window, so nothing is stored. The password is typed hidden and never
+appears in the command line, the history or a file.
+
+```powershell
+$env:PL_ANDROID_KEYSTORE = 'D:\Android\keys\photolibrary-release.keystore'
+$secure = Read-Host -AsSecureString "Key password"
+$env:PL_ANDROID_KEYSTORE_PASSWORD = [System.Net.NetworkCredential]::new('', $secure).Password
+```
+
+When you are done, clear them:
+
+```powershell
+Remove-Item Env:PL_ANDROID_KEYSTORE_PASSWORD
+Remove-Item Env:PL_ANDROID_KEYSTORE
+```
+
+Option B: keep them as Windows user variables (this PC does). Handy, but the password is then stored in your Windows profile.
+Choose one and be consistent. Without `PL_ANDROID_KEYSTORE` a Release build is signed with the **debug key** (it still builds,
+but it is not a real release). With the file set but no password the build **fails loudly** on purpose.
+
+Never: type the password in a command, write it in a file, a script, a commit message or a chat.
+
+### 8.2 Raise the version code
+
+Open `src/PhotoLibrary.Mobile/PhotoLibrary.Mobile.csproj` and raise `<ApplicationVersion>` by one (it is a whole number; now 2).
+Android only installs a higher number and never lets it go down (a test fails if it goes below 2). Change
+`<ApplicationDisplayVersion>` (the text people see, now `0.1`) when you want. Never change `<ApplicationId>`
+(`com.suhel.photos`): a new id is a new app.
+
+### 8.3 Build the signed APK
+
+```powershell
+dotnet build src/PhotoLibrary.Mobile -c Release -p:AndroidPackageFormat=apk
+```
+
+You should see the line `Release build: signed with the release key file named by PL_ANDROID_KEYSTORE (alias photolibrary).`,
+then `Build succeeded.` and `0 Warning(s)`. (If you do not see the "signed with the release key" line, the variables are not set.)
+The file to give out is:
+
+```
+src\PhotoLibrary.Mobile\bin\Release\net10.0-android\com.suhel.photos-Signed.apk
+```
+
+(The other `.apk` files next to it are not the one.)
+
+### 8.4 Check the signature and the version
+
+```powershell
+$apk = 'D:\Workspace\PhotoLibraryDev\src\PhotoLibrary.Mobile\bin\Release\net10.0-android\com.suhel.photos-Signed.apk'
+$bt  = "$env:ANDROID_HOME\build-tools\36.0.0"
+& "$bt\apksigner.bat" verify --print-certs $apk | Select-String "Signer #1 certificate SHA-256"
+& "$bt\aapt2.exe" dump badging $apk | Select-String "^package:"
+& "$env:JAVA_HOME\bin\keytool.exe" -list -v -keystore $env:PL_ANDROID_KEYSTORE -storepass:env PL_ANDROID_KEYSTORE_PASSWORD | Select-String "SHA256:"
+```
+
+You should see: the APK's certificate SHA-256 equal to the key's `SHA256:` (the same digits, one with colons), and
+`package: name='com.suhel.photos' versionCode='<your new number>'`. (`-storepass:env` makes keytool read the password from the
+variable, so it is never typed or printed.)
+
+### 8.5 Make and back up the key (once)
+
+```powershell
+New-Item -ItemType Directory -Force D:\Android\keys
+& "$env:JAVA_HOME\bin\keytool.exe" -genkeypair -v -keystore D:\Android\keys\photolibrary-release.keystore -alias photolibrary -keyalg RSA -keysize 4096 -validity 10000
+```
+
+keytool **asks** for the password and your name fields. (`-validity 10000` is about 27 years.) Then:
+
+- Keep **two copies of the `.keystore` file off the laptop**: one on a USB stick, one in Google Drive (or another safe cloud).
+- Keep the **password** in a password manager or on paper at home, never next to an unprotected copy of the key.
+- Write the key's SHA-256 down with the backups (8.4 shows it).
+- The key lives in `D:\Android\keys`, **outside the repo**. `.gitignore` also blocks `*.keystore` and `*.jks` as a safety net.
+  Never commit it (section 12).
+
+---
+
+## 9. Giving an update to a family phone
+
+1. Raise the version code, build the signed APK, check the signature (8.2 to 8.4).
+2. Send the file `com.suhel.photos-Signed.apk` to the phone: a Google Drive link, a USB cable (copy into Downloads), or a
+   messaging app. Some apps rename or block `.apk` files; a cable or Drive is the safest.
+3. On the phone: open the file (from Files or Downloads). The first time, Android says the app is not allowed to install
+   unknown apps: tap **Settings** in that message, switch on **Allow from this source** for the app you opened the file
+   with (Files, Chrome or Drive), go back, and tap **Install**. The menu is called "Install unknown apps" (Settings, Apps,
+   Special app access); the wording differs a little on each phone.
+4. Tap **Install** ("Update" if it asks). Open the app.
+
+You should see the app open on Photos, still logged in, with the same Backup tab counts. **An update keeps the data**: the
+login, the backup list and the permissions stay. This was tested (task 3.9b): `adb install -r` of version code 2 over version
+code 1 kept the first-install time, the permissions, the login, and the Backup tab counts, and the server saw no new login.
+Opening the APK on the phone does the same as `adb install -r`.
+
+From the PC, with a phone on a cable: `& "$env:ANDROID_HOME\platform-tools\adb.exe" install -r $apk` (add `-s <serial>`).
+
+> **NEVER use `-t:Install` (or `-t:Run`) on a family phone.** A Release build is an app bundle, and its install step
+> **uninstalls the app first** (`adb uninstall -k`, and if that fails a full `cmd package uninstall`): the permissions are
+> reset and the data can be wiped. `-t:Install` is only for development phones.
+
+Never use a phone with a different signing key: Android refuses the update ("App not installed"). That is why the key must
+never change (section 8). Also known: Google plans "developer verification" for sideloaded apps (2027); see the known gaps
+in `docs/tasks/3.9-phase-3-gate.md`.
+
+---
+
+## 10. The gate server and `start-gate-server.cmd`
+
+The gate server is a second, separate server for the Phase 3 gate and for daily use of the Release app. It has its own
+library, `D:\PhotoLibraryPhase3Gate\storage`, its own config `D:\PhotoLibraryPhase3Gate\config.json` (passed with
+`--ConfigFile`, so the real `%ProgramData%\PhotoLibrary\config.json` is never made) and the published server in
+`D:\PhotoLibraryPhase3Gate\server`. It also uses port 5080, so **do not run it at the same time as the dev server**.
+
+**Start:** double-click `D:\PhotoLibraryPhase3Gate\start-gate-server.cmd` (or run it from PowerShell). A console window opens.
+You should see the server log and `Now listening on: http://[::]:5080`. The phone connects to `http://<PC address>:5080`
+(for example `http://192.168.31.5:5080`; the address may change, check with `ipconfig`).
+
+**Stop:** click the window and press **Ctrl+C**. The window says "The server has stopped" and waits for a key. Closing the
+window also stops it. A stuck one: 3.2.
+
+Check it from PowerShell: `Invoke-RestMethod http://localhost:5080/api/v1/server/info` shows the gate server's `serverName`.
+The gate server's logs are in `D:\PhotoLibraryPhase3Gate\storage\logs`.
+
+To update the gate server after a code change (**changes things**; stop it first):
+
+```powershell
+dotnet publish src/PhotoLibrary.Server -c Release -o D:\PhotoLibraryPhase3Gate\server
+```
+
+The gate library is kept until Phase 4 is set up (decision Q6 in the task file).
+
+---
+
+## 11. Troubleshooting
+
+### 11.1 Long-path build errors (Android)
+
+Symptoms: `APT2261`, `APT2098`, or "path too long" while building `PhotoLibrary.Mobile`. Windows long paths are on, but the
+Android resource tool (`aapt2`) still has a limit. Fix: build from a short folder. The main checkout
+`D:\Workspace\PhotoLibraryDev` is fine; a long worktree folder is not. Make a short link and build from it:
+
+```powershell
+cmd /c mklink /J D:\pl D:\Workspace\PhotoLibraryDev\.claude\worktrees\<name>
+cd D:\pl
+```
+
+(In a worktree also link `.devdata`: `cmd /c mklink /J .devdata <real .devdata>`.)
+
+### 11.2 Locked DLLs ("being used by another process")
+
+A running server, a running check, or the IDE holds the DLL. Stop the dev or gate server (Ctrl+C; or 3.2 for a stuck one),
+close the check (Ctrl+C), then build again. `dotnet build-server shutdown` also frees build servers that hold files.
+
+### 11.3 NuGet security warnings (fix, do not hide)
+
+Warnings are errors in this repo, so a `NU1901` to `NU1904` message ("package X has a known vulnerability") fails the
+build. **Fix it, do not silence it:** raise that package to the fixed version in `Directory.Packages.props` (the one place
+for all versions), then:
+
+```powershell
+dotnet restore
+dotnet build
+dotnet test
+```
+
+Read the advisory link in the message to pick the right version. Never add `NoWarn`, never turn `NuGetAudit` off.
+
+### 11.4 `adb` does not see the phone
+
+Go through this list, in order:
+
+1. `& "$env:ANDROID_HOME\platform-tools\adb.exe" devices` shows nothing: the cable (use a data cable, not a charge-only one),
+   another USB port, USB mode = File transfer, USB debugging on (5.2).
+2. `unauthorized`: unlock the phone and accept the prompt; or Revoke USB debugging authorizations and replug.
+3. `offline` or the list hangs: restart adb: `adb kill-server`, then `adb start-server` (full path as above), replug.
+4. Still nothing: install the phone maker's USB driver (Windows Update usually has it), try `adb devices` again.
+5. Two devices connected and a command says "more than one device": name one: `-s <serial>`, `$env:ANDROID_SERIAL`, or
+   `--device <serial>`.
+
+### 11.5 A stuck emulator
+
+```powershell
+dotnet run --project tools/PhotoLibrary.VisualChecks -- --server http://localhost:5091 --check emulator-stop
+```
+
+If it does not end: `& "$env:ANDROID_HOME\platform-tools\adb.exe" -s emulator-5554 emu kill`, then
+`Get-Process | Where-Object { $_.ProcessName -match 'qemu-system|emulator' } | Stop-Process` **(changes things)**, wait about 20 s,
+and start it cold: `$env:PL_EMULATOR_COLD = '1'` then `emulator-start` (5.3). A black or half-drawn screen, or "System UI isn't
+responding", also means: stop it and start it cold. Never start a new emulator while the old programs are still running.
+
+### 11.6 Old browser data on `localhost:5080`
+
+Symptoms: the page says "Cannot reach the server" or shows the wrong app although the server is fine. The browser keeps site
+data (for example the service worker or storage from the dev app) for the same address `localhost:5080`, and the gate server and
+dev server share it. Fix: Chrome, open `http://localhost:5080`, press F12, tab **Application**, **Storage**, **Clear site data**,
+then reload with Ctrl+F5. (Or Settings, Privacy, Site settings, "View permissions and data stored across sites", search
+`localhost`, delete.)
+
+### 11.7 Other quick ones
+
+- "Address already in use" / port 5080 busy: something already runs there (3.2).
+- A test or check fails and you suspect the server is not the one you think: `Invoke-RestMethod http://localhost:5080/api/v1/server/info` shows its name and `serverId`.
+- `dotnet test` of the VisualChecks tests is just unit tests of the check tool, not the visual checks themselves.
+- After a killed check 3.R the phone may still be in a pretend size: run `--check 3.R-restore --device <serial>`.
+
+---
+
+## 12. Git
+
+The daily routine, from the repo folder:
+
+```powershell
+git status                      # what changed (the files in red/green)
+git diff                        # read your changes before you commit
+git add <the files you changed> # or: git add -A, after reading git status
+git commit -F message.txt       # see the note below
+git push origin main            # share it
+git log -3 --oneline            # confirm your commit is on top
+```
+
+**Commit messages in PowerShell:** a message with double quotes breaks `-m "..."`. Write the message in a text file and use
+`git commit -F <file>` (save the file as UTF-8 **without** a BOM, for example in VS Code, or the subject gets an invisible
+character). Delete the message file afterwards. One task, one commit: keep changes small, then stop and review.
+
+Before every commit: `dotnet build` (0 warnings) and `dotnet test` (all pass).
+
+**Never commit:**
+
+- **Keys and secrets**: `*.keystore`, `*.jks`, passwords, tokens, `.env`. They live outside the repo (`D:\Android\keys`).
+  Look before you add: `git status` must not list any of them. If you ever commit one by mistake, **do not just delete it in a
+  new commit**: it is still in the history. Stop, treat the key/password as leaked, and change it.
+- **`.devdata/`** (your dev library, database and logs), `bin/`, `obj/`, `.vs/`, build outputs. They are in `.gitignore`.
+- Anything from `D:\PhotoLibraryPhase3Gate` or your photo test folders.
+
+Check that nothing secret is tracked: `git ls-files | Select-String "keystore|\.jks|\.env|\.devdata"` should print nothing
+that is a key or a data folder (source files such as `SigningKeyStore.cs` are fine: they are code, not keys).
+
+When a command, setup step or check changes, update this guide in the same commit (see `CLAUDE.md`).
