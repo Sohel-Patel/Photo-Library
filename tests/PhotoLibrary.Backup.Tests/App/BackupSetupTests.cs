@@ -8,6 +8,14 @@ public sealed class BackupSetupTests
     private static SetupRow Row(BackupSetup setup, string key) => setup.Rows.Single(r => r.Key == key);
 
     [Fact]
+    public void ThePermissionCard_HasOneClearSentence_NotTheSameThingTwice()
+    {
+        Assert.Equal("Backup needs permission to read your photos and videos.", BackupTexts.SetUpCardText);
+        Assert.NotEqual(BackupSetup.NotReadyHeadline, BackupTexts.SetUpCardText);
+        Assert.DoesNotContain("needs your permission", BackupTexts.SetUpCardText);
+    }
+
+    [Fact]
     public void EverythingAllowed_IsReady_AndHasNoButton()
     {
         var setup = BackupSetup.From(new PermissionSnapshot(PhotoAccess.All, PhotoLocation: true, Notifications: true));

@@ -39,6 +39,18 @@ public sealed partial class BackupTabTests
     }
 
     [Fact]
+    public void ThePermissionCard_SaysItsOneSentenceOnce_AndNoSecondLine()
+    {
+        var page = Page("Backup.razor");
+        var card = Regex.Match(page, "<section class=\"calm-box backup-setup-card\".*?</section>", RegexOptions.Singleline).Value;
+
+        Assert.Single(Regex.Matches(card, "@BackupTexts\\.SetUpCardText")); // the sentence, once
+        Assert.DoesNotContain("NotReadyHeadline", card);                    // not the old second line
+        Assert.Contains("BackupTexts.SetUpBackupButton", card);             // and the button stays
+        Assert.DoesNotContain("<p", card);
+    }
+
+    [Fact]
     public void TheBackupPage_StartsAndStopsThroughTheController_AndKeepsTheStopReason()
     {
         var page = Page("Backup.razor");

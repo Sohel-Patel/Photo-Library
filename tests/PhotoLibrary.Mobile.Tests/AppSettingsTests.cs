@@ -12,6 +12,16 @@ public class AppSettingsTests
     }
 
     [Fact]
+    public void VersionCode_IsAWholeNumber_NotBelowTheOneOfTheUpdateTest()
+    {
+        // Android only installs an update when the version code is higher than the installed one, and never lets it go down.
+        // Version code 1 was on the gate phone; code 2 was the update test of task 3.9b (adb install -r kept login, list and permissions).
+        // Raise it with every release; this test fails if it is ever set back.
+        Assert.True(int.TryParse(MobileProjectFiles.Setting("ApplicationVersion"), out var code));
+        Assert.True(code >= 2, $"ApplicationVersion is {code}; it must never go below 2.");
+    }
+
+    [Fact]
     public void LowestAndroidVersion_IsAndroid10()
     {
         // Decision D5: Android 10 is API level 29.

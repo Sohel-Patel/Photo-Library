@@ -158,7 +158,8 @@ public static class BackupTexts
     public const string SetUpBackupButton = "Set up backup";
     public const string PermissionsButton = "Permissions";
 
-    public const string SetUpCardTitle = "Backup needs your permission";
+    /// <summary>The one sentence of the permission card on the Backup tab (it used to say the same thing twice).</summary>
+    public const string SetUpCardText = "Backup needs permission to read your photos and videos.";
     public const string CountsTitle = "Your photos and videos";
 
     public const string WifiTitle = "Back up over";

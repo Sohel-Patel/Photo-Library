@@ -24,7 +24,7 @@
     <ApplicationId>com.suhel.photos</ApplicationId>
     <!-- Shown in the app. The number must go up with every release. -->
     <ApplicationDisplayVersion>0.1</ApplicationDisplayVersion>
-    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationVersion>2</ApplicationVersion>
 
     <!-- Lowest Android version: Android 10 = API 29 (decision D5). -->
     <SupportedOSPlatformVersion>29.0</SupportedOSPlatformVersion>

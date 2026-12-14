@@ -28,8 +28,7 @@
         if (screen.NeedsPermissions)
         {
             <section class="calm-box backup-setup-card" data-testid="backup-setup-card">
-                <h2>@BackupTexts.SetUpCardTitle</h2>
-                <p class="hint">@BackupSetup.NotReadyHeadline</p>
+                <h2 data-testid="backup-setup-text">@BackupTexts.SetUpCardText</h2>
                 <button type="button" data-testid="backup-setup-button" @onclick="OpenSetup">@BackupTexts.SetUpBackupButton</button>
             </section>
         }
