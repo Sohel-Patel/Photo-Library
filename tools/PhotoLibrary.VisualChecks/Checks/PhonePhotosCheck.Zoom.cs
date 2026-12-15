@@ -85,6 +85,7 @@ public sealed partial class PhonePhotosCheck
         var spot = (X: size[0] * 0.5, Y: size[1] * 0.5);
         var display = await d.App.DisplaySizeAsync(d.Token);
         var originalUrl = shown.Asset.Urls.Original!;
+        var samples = new List<ZoomSample>(); // the time of the sharp original, 3 zooms on 3 photos (ZoomTimeRule)
 
         try
         {
@@ -181,17 +182,11 @@ public sealed partial class PhonePhotosCheck
                 {
                     run.Note("A6l. The time from the finger lifting is not judged (the double tap was sent through the debug link)");
                 }
-                else
+                else if (await ReadZoomSampleAsync(d, shown, ups[^1].Time) is { } first)
                 {
-                    if (Emulator.IsTimeLimitJudged(d.Adb.Serial))
-                    {
-                        run.Check(fromLift < 1000, $"A6l. ...and it is on the picture in under 1 second ({fromLift:0} ms; the plan expected about 0.5 s)");
-                    }
-                    else
-                    {
-                        // An emulator draws and decodes in software, so its time says nothing about a real phone: print it, do not judge it.
-                        run.Note($"A6l. ...time until the original is on the picture: {fromLift:0} ms. NOT judged: {d.Adb.Serial} is an emulator (the 1 second limit is only for real phones)");
-                    }
+                    // Zoom 1 of 3: judged together with two more photos at the end of this step (ZoomTimeRule: the median, and no single zoom over 2 s).
+                    samples.Add(first);
+                    run.Note($"A6l. zoom 1 of {ZoomTimeRule.Samples}: {first.Describe()}");
                 }
                 run.Check(now?.Sharp is { Loaded: true } s && s.Width * s.Height > rest.PreviewW * rest.PreviewH * 1.5 && now.Failed == false,
                     $"A6l. The original is bigger than the preview ({now?.Sharp?.Width:0} x {now?.Sharp?.Height:0} against {rest.PreviewW:0} x {rest.PreviewH:0}) and nothing failed");
@@ -321,6 +316,22 @@ public sealed partial class PhonePhotosCheck
             run.Check(again is { IsZoomed: true } && !await d.ExistsAsync("viewer"), "A6l. The real Back key closes the viewer while the picture is zoomed");
             Assert(await OpenItemAsync(d, shown.Asset), "A6l. The viewer opens again");
             run.Check(await ZoomStillAsync(d) is { IsZoomed: false, Scale: 1 }, "A6l. A viewer that is opened again starts at normal size");
+
+            // A6l-9. The time of the sharp original: two more zooms on two OTHER photos, then the rule (owner's decision after gate 3.9c).
+            if (needed)
+            {
+                await MoreZoomSamplesAsync(w, shown, spot, samples);
+                if (Emulator.IsTimeLimitJudged(d.Adb.Serial))
+                {
+                    var (passed, text) = ZoomTimeRule.Judge(samples);
+                    run.Check(passed, text);
+                }
+                else
+                {
+                    // An emulator draws and decodes in software, so its time says nothing about a real phone: print it, do not judge it.
+                    run.Note($"A6l. time until the original is on the picture: {string.Join("; ", samples.Select(s => s.Describe()))}. NOT judged: {d.Adb.Serial} is an emulator (the time rule is only for real phones)");
+                }
+            }
         }
         finally
         {
@@ -329,6 +340,106 @@ public sealed partial class PhonePhotosCheck
         }
     }
 
+
+    // One zoom's time by the page's own clock: the finger lifting (adb's real double tap), the original asked, its last byte (the browser's
+    // request timing), decoded and shown. Null when the original never came.
+    private static async Task<ZoomSample?> ReadZoomSampleAsync(PhoneDriver d, LibraryItem item, double fingerUp)
+    {
+        var json = await d.Page.EvaluateAsync<JsonElement>("""
+            () => {
+                const s = document.querySelector('[data-testid=viewer-sharp]');
+                if (!s || !s.dataset.loaded) return null;
+                const path = s.dataset.src.split('?')[0];
+                const e = performance.getEntriesByType('resource').filter(x => x.name.includes(path)).pop();
+                return { asked: Number(s.dataset.asked), loaded: Number(s.dataset.loaded),
+                         end: e ? e.responseEnd : null, bytes: e ? e.encodedBodySize : 0 };
+            }
+            """);
+        if (json.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        double? end = json.GetProperty("end").ValueKind == JsonValueKind.Number ? json.GetProperty("end").GetDouble() : null;
+        return ZoomSample.FromMarks(item.Asset.OriginalFileName, fingerUp, json.GetProperty("asked").GetDouble(), end,
+            json.GetProperty("loaded").GetDouble(), json.GetProperty("bytes").GetDouble());
+    }
+
+    // A6l-9: zooms on OTHER photos until there are ZoomTimeRule.Samples zooms on as many different photos. Each: open the photo, wait for the
+    // preview, a REAL double tap (adb), wait for the original, read the times, the real Back key closes the viewer. A photo whose double tap
+    // was too slow for adb, or that is sharp enough without its original at this zoom, gives no sample: the next photo is tried (at most 8).
+    private static async Task MoreZoomSamplesAsync(World w, LibraryItem first, (double X, double Y) spot, List<ZoomSample> samples)
+    {
+        var run = w.Run;
+        var d = w.Driver;
+        var candidates = w.Library.Flat
+            .Where(item => item.Asset.Id != first.Asset.Id && IsReadyPhoto(item) && item.Asset.MimeType == "image/jpeg"
+                && item.Asset.Width is > 0 && item.Asset.Height is > 0 && item.Asset.Height > item.Asset.Width
+                && (long)item.Asset.Width.Value * item.Asset.Height.Value <= 25_000_000)
+            .GroupBy(item => item.Asset.OriginalFileName, StringComparer.Ordinal).Select(group => group.First()) // different photos, also by name
+            .Take(8)
+            .ToList();
+
+        foreach (var item in candidates)
+        {
+            if (samples.Count >= ZoomTimeRule.Samples)
+            {
+                break;
+            }
+
+            if (await d.ExistsAsync("viewer"))
+            {
+                await d.BackAsync();
+                await d.WaitConditionAsync("document.querySelector('[data-testid=viewer]') === null", TimeSpan.FromSeconds(8));
+            }
+
+            if (!await OpenItemAsync(d, item.Asset))
+            {
+                run.Note($"A6l. {item.Asset.OriginalFileName}: the viewer did not open, next photo");
+                continue;
+            }
+
+            await d.WaitConditionAsync("(() => { const i = document.querySelector('[data-testid=viewer-preview]'); return !!i && i.complete && i.naturalWidth > 0; })()", TimeSpan.FromSeconds(30));
+            var rest = await ZoomStillAsync(d);
+            await d.Page.EvaluateAsync("() => { performance.clearResourceTimings(); performance.setResourceTimingBufferSize(5000); }");
+            await d.Page.EvaluateAsync(TapTimingScript);
+            await d.TwoTapsPointAsync(spot.X, spot.Y);
+            var events = await TapEventsAsync(d);
+            var downs = events.Where(e => e.Kind == "down").ToList();
+            var ups = events.Where(e => e.Kind == "up").ToList();
+            var gap = downs.Count == 2 && ups.Count == 2 ? downs[1].Time - ups[0].Time : double.NaN;
+            var zoomed = await ZoomStillAsync(d);
+            await d.Page.EvaluateAsync("() => window.__tapCleanup?.()");
+            if (double.IsNaN(gap) || gap > 300 || zoomed is not { IsZoomed: true } || rest is null)
+            {
+                run.Note($"A6l. {item.Asset.OriginalFileName}: adb's double tap did not zoom (gap {gap:0} ms), next photo");
+                continue;
+            }
+
+            if (!ViewerCheck.ExpectedSharpNeeded(rest, zoomed.Scale))
+            {
+                run.Note($"A6l. {item.Asset.OriginalFileName}: at {zoomed.Scale:0.00}x the preview is sharp enough (no original asked for), next photo");
+                continue;
+            }
+
+            if (!await WaitSharpAsync(d, 40) || await ReadZoomSampleAsync(d, item, ups[^1].Time) is not { } sample)
+            {
+                // The original never came: that is a zoom with no picture, which the rule must count as failed, not leave out.
+                samples.Add(new ZoomSample(item.Asset.OriginalFileName, double.NaN, double.NaN, double.NaN, double.PositiveInfinity, 0));
+                run.Note($"A6l. {item.Asset.OriginalFileName}: the original did not come within 40 s");
+                continue;
+            }
+
+            samples.Add(sample);
+            run.Note($"A6l. zoom {samples.Count} of {ZoomTimeRule.Samples}: {sample.Describe()}");
+        }
+
+        if (await d.ExistsAsync("viewer"))
+        {
+            await d.BackAsync();
+            await d.WaitConditionAsync("document.querySelector('[data-testid=viewer]') === null", TimeSpan.FromSeconds(8));
+        }
+    }
 
     // Task 3.3f-2, timing of the sharper picture: where do the seconds go? Printed as notes (nothing is judged here).
     // The page's own clock (asked / loaded / the browser's request timing), the same link from the phone's curl (Wi-Fi and server only, the app is not in

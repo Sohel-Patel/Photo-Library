@@ -475,3 +475,11 @@ Progress:
   distribution" account (up to 20 devices). See D2 in `docs/tasks/3.0-phase-3-overview.md`.
 
 Open: app name, license (MIT or AGPL-3.0), iOS scope, public or private repo, default port.
+
+## Backlog
+
+Small things to look at later; no phase owns them yet.
+
+- Investigate the file-proxy download variance (876 ms through the app vs ~10 ms from the server in gate 3.9c). (Gate 3.9c, check 3.3
+  step A6l: a 3.8 MB original took 876 ms through the app's file proxy in one run and 262 to 577 ms in the next, while the server alone sends
+  it in about 10 ms; details in `docs/tasks/3.9-phase-3-gate.md` section 11.)

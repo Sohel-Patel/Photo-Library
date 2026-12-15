@@ -56,6 +56,7 @@ public static class ServerHost
         }
 
         builder.Services.AddPhotoLibraryLogging();
+        builder.Services.AddPhotoLibraryErrorHandling(); // every unexpected exception: a 500 AND an error line with the exception
 
         var app = builder.Build();
 
@@ -70,6 +71,9 @@ public static class ServerHost
             options.MessageTemplate = "HTTP {RequestMethod} {RequestPath} responded {StatusCode} in {Elapsed:0.0000} ms{UploadNote}";
             options.EnrichDiagnosticContext = (diagnosticContext, httpContext) => diagnosticContext.Set("UploadNote", UploadLogNote.For(httpContext));
         });
+
+        // Inside the request log: the request line shows the real answer (500, or 499 when the client gave up), the handler logs the exception.
+        app.UsePhotoLibraryErrorHandling();
 
         if (mode.IsSetupMode)
         {

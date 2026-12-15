@@ -457,6 +457,11 @@ runs all pretend phones. The full detail of every step of every check is in `CLA
 **Check 3.3 needs `.devdata` next to `CLAUDE.md`.** In a git worktree make a folder link:
 `cmd /c mklink /J .devdata <path to the real .devdata>` (it is git-ignored).
 
+**Check 3.3, zoom time (step A6l):** the check double-taps 3 different photos and prints, for each, how long it took until the sharp
+original was on the picture, split into wait (the double tap itself), download (Wi-Fi, server and the app's file proxy) and decode, for
+example `IMG_1.jpg: 1090 ms = wait 11 + download 876 (3.8 MB) + decode 203`. On a real phone it passes when the **median** of the three is at
+most 1 second and **no single zoom takes more than 2 seconds**. On an emulator the times are only printed.
+
 ### 7.2 The "checks per step" rule (from `CLAUDE.md`)
 
 - In the **middle** sub-steps of a task: run `dotnet test` plus **only the one visual check closest to what you changed**.
@@ -675,7 +680,16 @@ then reload with Ctrl+F5. (Or Settings, Privacy, Site settings, "View permission
 
 - "Address already in use" / port 5080 busy: something already runs there (3.2).
 - A test or check fails and you suspect the server is not the one you think: `Invoke-RestMethod http://localhost:5080/api/v1/server/info` shows its name and `serverId`.
-- `dotnet test` of the VisualChecks tests is just unit tests of the check tool, not the visual checks themselves.
+- `dotnet test` of the VisualChecks tests is just unit tests of the check tool, not the visual checks themselves. One class,
+  `PageProbeScriptTests`, runs the measuring script of 3.R / 3.R-web in headless **Chrome** (the installed Google Chrome, like the
+  checks): it needs Chrome on the PC.
+- A phone check prints `adb said "daemon not running" for: adb ...; tried once more`: adb's client could not reach the adb server on
+  this PC for a moment. The check runs that one command once more (gate 3.9c rule); a second "daemon not running" stops the check. If it
+  happens often, run `adb kill-server` and `adb start-server` between checks (never during one).
+- The server log has `responded 499`: the client gave up before the answer (its time limit, a closed tab). That is not a server error.
+  A real server error is always TWO lines: `[ERR] Unhandled error in GET /api/...: answered 500` with the exception (type, message,
+  `at ...` lines) under it, and the request line `[ERR] HTTP GET ... responded 500`. A 500 without the first line should no longer
+  happen: report it.
 - After a killed check 3.R the phone may still be in a pretend size: run `--check 3.R-restore --device <serial>`.
 
 ---

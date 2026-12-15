@@ -23,6 +23,7 @@ public static class PageProbeScript
           const interactive = 'button, a[href], input:not([type=hidden]), select, textarea, [role=tab], video[controls]';
           const items = [];
           const idOf = new Map();
+          const elementOf = []; // item id -> its element (gate 3.9c: the look-up by idOf could come back empty and crash)
           const hidden = (el) => {
             let opacity = 1;
             for (let e = el; e && e !== document.documentElement; e = e.parentElement) {
@@ -148,7 +149,12 @@ public static class PageProbeScript
 
             const id = items.length;
             idOf.set(el, id);
-            if (target !== el) idOf.set(target, id);   // a radio / checkbox is measured as its label: the label's own text is a child of that box, not an overlap
+            elementOf[id] = el;
+            // A radio / checkbox is measured as its label: the label's own text is a child of that box, not an overlap. When the label was
+            // already measured as an item of its own (its text is right in the label, like "Set a limit" of the setup wizard's step 3), it
+            // keeps its id and the checkbox is a box inside it; before gate 3.9c the label's id was overwritten here, its item lost its
+            // element, and the script crashed ("Cannot read properties of undefined (reading '0')").
+            if (target !== el && !idOf.has(target)) idOf.set(target, id);
             let ancestors = [];
             for (let e = el.parentElement; e; e = e.parentElement) { if (idOf.has(e)) ancestors.push(idOf.get(e)); }
             const rawText = (el.innerText || el.value || el.getAttribute('aria-label') || '').trim().replace(/\s+/g, ' ');
@@ -183,7 +189,7 @@ public static class PageProbeScript
           const barTop = bar && getComputedStyle(bar).display !== 'none' ? bar.getBoundingClientRect().top : 0;
           let contentBottom = 0;
           for (const it of items) {
-            const el = [...idOf.entries()].find(([, v]) => v === it.id)[0];
+            const el = elementOf[it.id];
             if (bar && bar.contains(el)) continue;
             let fixed = false;
             for (let e = el; e && e !== document.body; e = e.parentElement) { const p = getComputedStyle(e).position; if (p === 'fixed' || p === 'sticky') { fixed = true; break; } }

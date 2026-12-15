@@ -141,27 +141,84 @@ public sealed class Adb
     /// <summary>Runs adb and gives the raw bytes it printed (a screenshot).</summary>
     public async Task<byte[]> RunBytesAsync(IEnumerable<string> arguments, CancellationToken cancellationToken)
     {
-        using var process = Start(_adbFile, ["-s", Serial, .. arguments]);
-        using var bytes = new MemoryStream();
-        await process.StandardOutput.BaseStream.CopyToAsync(bytes, cancellationToken);
-        await process.WaitForExitAsync(cancellationToken);
-        return process.ExitCode == 0
-            ? bytes.ToArray()
-            : throw new VisualCheckException($"adb {string.Join(' ', arguments)} failed with exit code {process.ExitCode}.");
+        List<string> full = ["-s", Serial, .. arguments];
+        for (var attempt = 1; ; attempt++)
+        {
+            using var process = Start(_adbFile, full);
+            using var bytes = new MemoryStream();
+            var error = process.StandardError.ReadToEndAsync(cancellationToken);
+            await process.StandardOutput.BaseStream.CopyToAsync(bytes, cancellationToken);
+            await process.WaitForExitAsync(cancellationToken);
+            var errorText = await error;
+            if (process.ExitCode == 0)
+            {
+                return bytes.ToArray();
+            }
+
+            if (!ShouldRetry(process.ExitCode, errorText, attempt))
+            {
+                throw new VisualCheckException($"adb {string.Join(' ', arguments)} failed with exit code {process.ExitCode}. {errorText.Trim()}");
+            }
+
+            Console.WriteLine(RetryNote(full));
+        }
     }
 
     /// <summary>A picture of the whole phone screen ("screencap"), as PNG bytes.</summary>
     public Task<byte[]> ScreenshotAsync(CancellationToken cancellationToken) =>
         RunBytesAsync(["exec-out", "screencap", "-p"], cancellationToken);
 
-    private static async Task<(int ExitCode, string Text)> RunAsync(string adbFile, IEnumerable<string> arguments, CancellationToken cancellationToken)
+    /// <summary>What adb prints when its client could not reach the adb server on this computer (it then tries to start a new one).</summary>
+    public const string DaemonNotRunning = "daemon not running";
+
+    /// <summary>
+    /// Gate 3.9c (owner's decision): an adb command that failed because adb said "daemon not running" is run ONCE more. That message comes
+    /// from adb's own client on this computer before anything reached the phone (in the gate the server was running all the time; the client
+    /// could not reach it for a moment), so sending the same command again does not do anything twice on the phone. Only the first failure is
+    /// retried, only for that message; any other failure, and a second failure, stay failures. No time limit or check rule changes.
+    /// </summary>
+    public static bool ShouldRetry(int exitCode, string text, int attempt) =>
+        exitCode != 0 && attempt == 1 && text.Contains(DaemonNotRunning, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The line written to the check's output when a command is run again (so a retry is never hidden).</summary>
+    public static string RetryNote(IEnumerable<string> arguments) =>
+        $"       adb said \"{DaemonNotRunning}\" for: adb {string.Join(' ', arguments)}; tried once more (gate 3.9c rule)";
+
+    /// <summary>
+    /// Runs <paramref name="runOnce"/> (one adb command) and, when <see cref="ShouldRetry"/> says so, once more; writes <see cref="RetryNote"/>
+    /// to <paramref name="note"/> before the second try. Gives the answer of the last try.
+    /// </summary>
+    public static async Task<(int ExitCode, string Text)> RunWithOneRetryAsync(
+        Func<Task<(int ExitCode, string Text)>> runOnce, IReadOnlyList<string> arguments, Action<string> note)
     {
-        using var process = Start(adbFile, arguments);
-        var output = process.StandardOutput.ReadToEndAsync(cancellationToken);
-        var error = process.StandardError.ReadToEndAsync(cancellationToken);
-        await process.WaitForExitAsync(cancellationToken);
-        var text = await output;
-        return (process.ExitCode, process.ExitCode == 0 ? text : text + await error);
+        ArgumentNullException.ThrowIfNull(runOnce);
+        ArgumentNullException.ThrowIfNull(note);
+        for (var attempt = 1; ; attempt++)
+        {
+            var (exitCode, text) = await runOnce();
+            if (!ShouldRetry(exitCode, text, attempt))
+            {
+                return (exitCode, text);
+            }
+
+            note(RetryNote(arguments));
+        }
+    }
+
+    private static Task<(int ExitCode, string Text)> RunAsync(string adbFile, IEnumerable<string> arguments, CancellationToken cancellationToken)
+    {
+        var argumentList = arguments.ToList();
+        return RunWithOneRetryAsync(
+            async () =>
+            {
+                using var process = Start(adbFile, argumentList);
+                var output = process.StandardOutput.ReadToEndAsync(cancellationToken);
+                var error = process.StandardError.ReadToEndAsync(cancellationToken);
+                await process.WaitForExitAsync(cancellationToken);
+                return (process.ExitCode, process.ExitCode == 0 ? await output : await output + await error);
+            },
+            argumentList,
+            Console.WriteLine);
     }
 
     private static Process Start(string adbFile, IEnumerable<string> arguments)
