@@ -296,6 +296,17 @@ public sealed partial class BackupStore : IAsyncDisposable
     }
 
     /// <summary>
+    /// How many DIFFERENT photos and videos of the phone the server has (T20, finding 2): backed-up items still on the phone, counted once per
+    /// fingerprint. Two copies of one photo (a download from the app, a copy in another folder, the same picture saved twice) are one photo,
+    /// so they do not make "Backed up" go up. An item without a fingerprint (never expected for a confirmed item) counts on its own.
+    /// </summary>
+    public Task<long> CountBackedUpPhotosAsync(CancellationToken cancellationToken) =>
+        InGateAsync(() => ScalarLongAsync(
+            @"SELECT (SELECT COUNT(DISTINCT Sha256) FROM Items WHERE GoneFromPhoneUtc IS NULL AND State = 'Confirmed' AND Sha256 IS NOT NULL)
+                   + (SELECT COUNT(*) FROM Items WHERE GoneFromPhoneUtc IS NULL AND State = 'Confirmed' AND Sha256 IS NULL)",
+            cancellationToken), cancellationToken);
+
+    /// <summary>
     /// About how many bytes the waiting items still have to send (New, Hashed, Uploading; for a half-sent file only the part after its
     /// saved offset). Only items still on the phone count. For the Backup screen's "About 3.2 GB to send" (task 3.8).
     /// </summary>

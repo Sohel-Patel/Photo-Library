@@ -15,10 +15,11 @@ public class AppSettingsTests
     public void VersionCode_IsAWholeNumber_NotBelowTheOneOfTheUpdateTest()
     {
         // Android only installs an update when the version code is higher than the installed one, and never lets it go down.
-        // Version code 1 was on the gate phone; code 2 was the update test of task 3.9b (adb install -r kept login, list and permissions).
+        // Version code 1 was on the gate phone; code 2 was the update test of task 3.9b (adb install -r kept login, list and permissions);
+        // code 3 is the T20 update (tabs open at once, "Backed up" counts photos by fingerprint).
         // Raise it with every release; this test fails if it is ever set back.
         Assert.True(int.TryParse(MobileProjectFiles.Setting("ApplicationVersion"), out var code));
-        Assert.True(code >= 2, $"ApplicationVersion is {code}; it must never go below 2.");
+        Assert.True(code >= 3, $"ApplicationVersion is {code}; it must never go below 3.");
     }
 
     [Fact]

@@ -75,14 +75,14 @@ public class ServerStatusScreensTests
         var settings = Page("Settings");
 
         Assert.Contains("@Watch.Text", settings);
-        Assert.Contains("ServerStatusTexts.Room(", settings);
+        Assert.Contains("@view.Room", settings); // the text is made by SettingsDetails (ServerStatusTexts.Room), tested in PhotoLibrary.UI.Tests
         Assert.Contains("data-testid=\"home-free-space\"", settings);
         Assert.Contains(">Check now</button>", settings);
         // The server is off most of the time: no red box and no "error" words on this page for an off server.
         Assert.DoesNotContain("error-box", settings);
         Assert.DoesNotContain("_offline", settings);
-        // The free space is only read while the server is on.
-        Assert.Contains("Watch.Status == ServerStatus.On && _room is not null", settings);
+        // The free space is only shown while the server is on (SettingsDetails.View gives no room otherwise) and never while it is off.
+        Assert.Matches(@"@if \(Watch\.Status == ServerStatus\.Off\)\s*\{\s*<p class=""hint"" data-testid=""home-offline"">[^<]*</p>\s*\}\s*else if \(view\.Room is not null\)", settings);
     }
 
     [Fact]

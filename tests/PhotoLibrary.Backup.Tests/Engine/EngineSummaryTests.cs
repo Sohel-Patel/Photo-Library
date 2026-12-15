@@ -79,6 +79,56 @@ public sealed class EngineSummaryTests
         Assert.Equal(2, summary.BackedUp);
     }
 
+    // ----- T20, finding 2: "Backed up" counts different photos (by fingerprint), not phone files -----
+
+    [Fact]
+    public async Task TwoCopiesOfOnePhoto_CountAsOneBackedUpPhoto()
+    {
+        await using var h = await EngineHarness.StartAsync();
+        h.AddPhoto("DCIM/a.jpg", seed: 1);
+        h.AddPhoto("Pictures/a-copy.jpg", seed: 1); // the very same bytes in another folder
+        h.AddPhoto("DCIM/b.jpg", seed: 2);
+
+        Assert.Equal(BackupRunKind.Complete, (await h.RunAsync()).Kind);
+
+        var summary = await h.Engine.GetSummaryWithPhoneAsync(CancellationToken.None);
+        Assert.Equal(2, summary.BackedUp); // a.jpg and its copy are one photo
+        Assert.Equal(0, summary.Waiting);
+    }
+
+    [Fact]
+    public async Task DownloadedCopyOfABackedUpPhoto_DoesNotRaiseTheBackedUpCount()
+    {
+        await using var h = await EngineHarness.StartAsync();
+        h.AddPhoto("DCIM/a.jpg", seed: 1);
+        h.AddPhoto("DCIM/b.jpg", seed: 2);
+        Assert.Equal(BackupRunKind.Complete, (await h.RunAsync()).Kind);
+        Assert.Equal(2, (await h.Engine.GetSummaryWithPhoneAsync(CancellationToken.None)).BackedUp);
+
+        h.AddPhoto("Download/a.jpg", seed: 1); // the person downloaded a.jpg from the app: the server already has it
+
+        var second = await h.RunAsync();
+        Assert.Equal(BackupRunKind.Complete, second.Kind);
+        Assert.Equal(0, second.ItemsUploaded); // nothing is sent again
+        var summary = await h.Engine.GetSummaryWithPhoneAsync(CancellationToken.None);
+        Assert.Equal(2, summary.BackedUp); // still 2 photos, not 3 files
+        Assert.Equal(0, summary.Waiting);
+    }
+
+    [Fact]
+    public async Task BackedUpPhotoDeletedFromThePhone_IsNoLongerCounted_ButItsCopyStill()
+    {
+        await using var h = await EngineHarness.StartAsync();
+        h.AddPhoto("DCIM/a.jpg", seed: 1);
+        h.AddPhoto("Download/a.jpg", seed: 1);
+        Assert.Equal(BackupRunKind.Complete, (await h.RunAsync()).Kind);
+
+        File.Delete(Path.Combine(h.Kit.PhoneFolder, "DCIM/a.jpg")); // one of the two copies is gone from the phone
+        Assert.Equal(BackupRunKind.Complete, (await h.RunAsync()).Kind);
+
+        Assert.Equal(1, (await h.Engine.GetSummaryAsync(CancellationToken.None)).BackedUp); // the copy in Download is still that photo
+    }
+
     [Fact]
     public async Task RunThePhoneKilled_IsInterrupted_UntilTheNextRunEnds()
     {

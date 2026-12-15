@@ -13,10 +13,14 @@
 <PageTitle>Settings - PhotoLibrary</PageTitle>
 
 @* The Settings tab (the home screen of task 3.2 before the photos came): which server, who is logged in, is it on, how much
-   room it has, Change server, Log out. The test ids still start with "home-": check 3.2 knows them. *@
-@if (_ready)
-{
-  <div class="app-page">
+   room it has, Change server, Log out. The test ids still start with "home-": check 3.2 knows them.
+   T20 (finding 1): the page is drawn AT ONCE. Nothing here waits for the server before the first draw (OnInitialized, not
+   OnInitializedAsync): the user name and the free space say "Checking…" until SettingsDetails has the answers, and the
+   "server is off" text shows as soon as the watch knows. TabsLayout has already checked "is there a server and a login?". *@
+@{
+    var view = _details.View(Watch.Status);
+}
+<div class="app-page">
     <p class="brand" data-testid="home-server-name">@(Connection.Current?.ServerName ?? "PhotoLibrary")</p>
     <div class="title-row">
         <h1 data-testid="home-title">Settings</h1>
@@ -24,9 +28,13 @@
     </div>
     <p class="hint" data-testid="home-server-address">@Connection.Current?.Address.Authority</p>
 
-    @if (_userName is not null)
+    @if (view.UserName is not null)
     {
-        <p data-testid="home-user">Logged in as <strong>@_userName</strong></p>
+        <p data-testid="home-user">Logged in as <strong>@view.UserName</strong></p>
+    }
+    else if (view.UserChecking)
+    {
+        <p class="hint" data-testid="home-user-checking">@SettingsDetails.CheckingUser</p>
     }
 
     @* The server is a computer at home that is off most of the time: "off" is normal, so a calm grey box, no error words.
@@ -38,9 +46,13 @@
         {
             <p class="hint" data-testid="home-offline">You are still logged in. This works again when your server is back.</p>
         }
-        else if (Watch.Status == ServerStatus.On && _room is not null)
+        else if (view.Room is not null)
         {
-            <p class="hint" data-testid="home-free-space">@_room</p>
+            <p class="hint" data-testid="home-free-space">@view.Room</p>
+        }
+        else if (view.RoomChecking)
+        {
+            <p class="hint" data-testid="home-free-space-checking">@SettingsDetails.CheckingRoom</p>
         }
 
         <button type="button" class="button-secondary" data-testid="home-try-again" disabled="@_busy" @onclick="CheckNowAsync">Check now</button>
@@ -52,70 +64,49 @@
     </div>
 
     <p class="app-version" data-testid="app-version">Version @AppInfo.Current.VersionString on Android @DeviceInfo.Current.VersionString</p>
-  </div>
-}
+</div>
 
 @code {
-    private bool _ready;
+    private SettingsDetails _details = null!;
     private bool _busy;
     private bool _disposed;
-    private string? _userName;
-    private string? _room; // "120 GB free for your photos · largest file 4,096 MB" (only read while the server is on)
 
-    protected override async Task OnInitializedAsync()
+    // NOT async on purpose: the page must be drawn before any answer of the server (T20). The questions run in the background.
+    protected override void OnInitialized()
     {
-        if (Connection.Current is null)
-        {
-            Navigation.NavigateTo("connect", replace: true);
-            return;
-        }
-
-        if (!await Session.IsLoggedInAsync(CancellationToken.None))
-        {
-            Navigation.NavigateTo("login", replace: true);
-            return;
-        }
-
+        _details = new SettingsDetails(Api, StatusApi);
+        _details.Changed += OnDetailsChanged;
         Watch.Changed += OnWatchChanged;
         Watch.CameBackOnline += OnCameBackOnline;
-        _ready = true;
-        await LoadAsync();
+        _details.Start();
     }
 
-    // Who is logged in and how much room there is. Both need the server: when it cannot be reached nothing is shown for them
-    // (the watch tells the person why).
-    private async Task LoadAsync()
+    // An answer came (any thread): the server ended the login -> Login; otherwise draw the new lines.
+    private void OnDetailsChanged()
     {
-        _busy = true;
-        try
+        if (_disposed)
         {
-            var user = await Api.GetCurrentUserAsync(CancellationToken.None);
-            if (user is null)
+            return;
+        }
+
+        _ = InvokeAsync(() =>
+        {
+            if (_disposed)
             {
-                Navigation.NavigateTo("login", replace: true); // the server refused the login (it ended)
                 return;
             }
 
-            _userName = user.UserName;
+            if (_details.LoginEnded)
+            {
+                Navigation.NavigateTo("login", replace: true);
+                return;
+            }
 
-            var status = await StatusApi.GetAsync(CancellationToken.None);
-            _room = status.Ok && status.Value is { } value ? ServerStatusTexts.Room(value) : null;
-        }
-        catch (DifferentServerException)
-        {
-            // AppGate sends the person to Connect with a message. Nothing was sent to that server.
-        }
-        catch (HttpRequestException)
-        {
-            _room = null; // the server cannot be reached: the status box above says so
-        }
-        finally
-        {
-            _busy = false;
-        }
+            StateHasChanged();
+        });
     }
 
-    // "Check now": ask the server; when it answers, show who is logged in and the room again.
+    // "Check now": ask the server; when it answers, ask again who is logged in and the room (in the background).
     private async Task CheckNowAsync()
     {
         _busy = true;
@@ -134,7 +125,7 @@
 
         if (Watch.Status == ServerStatus.On && !_disposed)
         {
-            await LoadAsync();
+            _details.Start();
         }
     }
 
@@ -146,12 +137,12 @@
         }
     }
 
-    // The server is back by itself (a tap on "Check now" loads again on its own): load again what could not be loaded.
+    // The server is back by itself (a tap on "Check now" loads again on its own): ask again what could not be asked.
     private void OnCameBackOnline()
     {
-        if (!_disposed && !_busy)
+        if (!_disposed)
         {
-            _ = InvokeAsync(LoadAsync);
+            _details.Start();
         }
     }
 
@@ -173,6 +164,7 @@
     public void Dispose()
     {
         _disposed = true;
+        _details.Changed -= OnDetailsChanged;
         Watch.Changed -= OnWatchChanged;
         Watch.CameBackOnline -= OnCameBackOnline;
     }

@@ -6,7 +6,8 @@ namespace PhotoLibrary.Backup.Engine;
 /// The numbers for the Backup screen. Only items still on the phone count (the history rows of items deleted from the phone do not).
 /// Everything is read from the phone's own list: no request to the server.
 /// </summary>
-/// <param name="BackedUp">The server has them (confirmed).</param>
+/// <param name="BackedUp">How many different photos and videos of the phone the server has (confirmed), counted once per fingerprint: copies and
+/// duplicates on the phone count once (T20).</param>
 /// <param name="Waiting">Not backed up yet: new, fingerprinted, or half sent.</param>
 /// <param name="NotAcceptedType">Not sent: the server does not take this type of file.</param>
 /// <param name="NotAcceptedRefused">Not sent: the server refused them three times. A new chance comes after 24 hours or with "Try again".</param>

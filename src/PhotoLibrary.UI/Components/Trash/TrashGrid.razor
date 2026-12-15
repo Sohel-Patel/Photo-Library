@@ -26,6 +26,11 @@
         </div>
     }
 }
+else if (!_state.IsLoaded && ServerIsOff)
+{
+    @* T20: still waiting for the first answer, and the watch already knows the server is off: say so instead of "Loading...". *@
+    <ServerOffBox />
+}
 else if (!_state.IsLoaded)
 {
     <p class="status-text" data-testid="trash-loading">Loading the trash...</p>
@@ -121,6 +126,9 @@ else if (_askDelete is not null)
 
     // The red error box is for a server that is on and still failed. While it is off (or not known yet) the page is calm.
     private bool ServerMayBeOff => _watch is not null && _watch.Status != ServerStatus.On;
+
+    // Only the phone app knows this; the web app (no watch) always says "Loading...".
+    private bool ServerIsOff => _watch?.Status == ServerStatus.Off;
 
     protected override async Task OnInitializedAsync()
     {

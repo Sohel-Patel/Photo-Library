@@ -50,6 +50,12 @@ public class ApiOutcome
         {
             return Unreachable<T>(Auth.AuthSession.CannotReachServer);
         }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            // The HttpClient's own time limit (100 s by default), not the caller giving up: a server that went quiet. Before T20 this came out
+            // as an exception that the grids did not expect (only their own cancel is), so the page broke instead of saying "cannot reach".
+            return Unreachable<T>(Auth.AuthSession.CannotReachServer);
+        }
     }
 
     /// <summary>Reads any answer. A 2xx answer gives the value (unless <typeparamref name="T"/> is <see cref="Unit"/>).</summary>

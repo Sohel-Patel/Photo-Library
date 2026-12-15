@@ -1,5 +1,5 @@
 # Codebase Map
-_Last updated: 2026-12-12 (Phase 3: tasks 3.1, 3.2a-c, 3.3a-f, 3.4a-d, 3.5a-e, 3.R (a to e), 3.6, 3.7a-d done; 3.8a, 3.8b built; 3.8c built; 3.8d built; 3.8e final gate done)_
+_Last updated: 2026-12-15 (T20 fixes; Phase 3: tasks 3.1, 3.2a-c, 3.3a-f, 3.4a-d, 3.5a-e, 3.R (a to e), 3.6, 3.7a-d done; 3.8a, 3.8b built; 3.8c built; 3.8d built; 3.8e final gate done)_
 
 ## Stack
 - .NET 10 (SDK pinned in `global.json`), C#, nullable on, warnings are errors (`Directory.Build.props`)
@@ -295,3 +295,8 @@ _Last updated: 2026-12-12 (Phase 3: tasks 3.1, 3.2a-c, 3.3a-f, 3.4a-d, 3.5a-e, 3
 - Server log: `Server/Logging/UploadLogNote.cs` adds `[Upload-Offset N]` / `[Upload-Length N]` to the request line of `/api/v1/uploads` requests (wired in `ServerHost.cs`), so the gate proof can see a resume
 - Check tool: `tools/PhotoLibrary.VisualChecks/Checks/PhoneGateChecks.cs` (`3.9-seed`, `3.9-unseed`, `3.9-proof`; settings `PL_GATE_*` in `GateSettings`) and the pure rules `Phone/GateRules.cs` (tests `VisualChecks.Tests/GateRulesTests.cs`) (since 3.9b: the seed waits for Android's media scan (`WaitForMediaScanAsync`, `GateRules.GateFolderRows` / `MediaScanFinished`); the proof lists only REAL resumes: a HEAD after the upload was quiet for 5 s, with the server's offset)
 - `TempFolder.DeleteWithRetries` (Core.Tests, linked into Server.Tests) makes test clean-up reliable (the flaky `DatabaseStartupTests` fix)
+
+### T20 fixes (daily use, 2026-12-15; written up in `docs/tasks/3.9-phase-3-gate.md` section 9)
+- Tabs open at once: `UI/Connect/SettingsDetails.cs` (the Settings tab's server part: `Start()` only starts `auth/me` + `server/status` in the background; `View(status)` = user name / "Checking who is logged in…" / free space / "Checking free space…", nothing while the watch says Off; `LoginEnded`). `Mobile/Components/Pages/Settings.razor` and `Backup.razor` start with a plain `OnInitialized()` (no `await` before the first draw). `TimelineGrid` / `TrashGrid` show `ServerOffBox` instead of "Loading…" while the watch already says Off. `ApiOutcome.SendAsync` turns the HttpClient's own time limit into "cannot reach" (before, it broke the grid). Rule: a tab page never waits for the server before its first draw
+- "Backed up" counts photos, not files: `BackupStore.CountBackedUpPhotosAsync` (confirmed items still on the phone, once per fingerprint) feeds `BackupSummary.BackedUp`
+- Tests: `UI.Tests/Connect/TabsDrawAtOnceTests.cs` (draws the real grids with Blazor's `HtmlRenderer` through `FirstDraw.cs`, against a `SilentNetwork`), `UI.Tests/Connect/SettingsDetailsTests.cs`, `Mobile.Tests/TabsDrawAtOnceTests.cs` (page files as text), `Backup.Tests/Engine/EngineSummaryTests.cs` (copies count once)

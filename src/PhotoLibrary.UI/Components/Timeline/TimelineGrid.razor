@@ -30,6 +30,11 @@
         </div>
     }
 }
+else if (!_state.MonthsLoaded && ServerIsOff)
+{
+    @* T20: still waiting for the first answer, and the watch already knows the server is off: say so instead of "Loading...". *@
+    <ServerOffBox />
+}
 else if (!_state.MonthsLoaded)
 {
     <p class="status-text">Loading your photos...</p>
@@ -88,6 +93,9 @@ else if (_state.IsEmpty)
 
     // The red error box is for a server that is on and still failed. While the server is off (or not known yet) the page is calm.
     private bool ServerMayBeOff => _watch is not null && _watch.Status != ServerStatus.On;
+
+    // Only the phone app knows this; the web app (no watch) always says "Loading...".
+    private bool ServerIsOff => _watch?.Status == ServerStatus.Off;
 
     // A new state each time the grid is shown: photos of one person are never kept for the next person on this tab.
     protected override async Task OnInitializedAsync()

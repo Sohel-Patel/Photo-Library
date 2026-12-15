@@ -149,7 +149,9 @@
     private bool _disposed;
     private bool _wasBusy;
 
-    protected override async Task OnInitializedAsync()
+    // NOT async on purpose (T20, finding 1): the tab is drawn at once, before the phone's list is read and before the server is asked.
+    // Before, the counts were read and then the page waited for the server's "room" answer before it drew them again.
+    protected override void OnInitialized()
     {
         _wasBusy = Controller.Status.IsBusy;
         Controller.Changed += OnChanged;
@@ -159,9 +161,10 @@
         Watch.CameBackOnline += OnCameBackOnline;
         Build();
 
-        // The counts come from the phone's own list (no request to the server); the room needs the server.
-        await ReadCountsAsync();
-        await LoadRoomAsync();
+        // The counts come from the phone's own list (no request to the server) and are drawn as soon as they are read; the room needs
+        // the server and is drawn when it comes. Neither waits for the other.
+        _ = InvokeAsync(ReadCountsAsync);
+        _ = InvokeAsync(LoadRoomAsync);
     }
 
     private async Task ReadCountsAsync()
@@ -176,6 +179,10 @@
         }
 
         Build();
+        if (!_disposed)
+        {
+            await InvokeAsync(StateHasChanged);
+        }
     }
 
     // "The server has room for ..." (server/status). Only asked while the server is on; a failure just means no room is shown.

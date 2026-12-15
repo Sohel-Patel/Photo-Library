@@ -25,7 +25,7 @@ public sealed partial class BackupEngine
             && (lastRun.EndedUtc is null || lastRun.Result == BackupSummary.InterruptedResult);
 
         return new BackupSummary(
-            BackedUp: counts[BackupItemState.Confirmed],
+            BackedUp: (int)await _store.CountBackedUpPhotosAsync(cancellationToken), // once per fingerprint, not per phone file (T20)
             Waiting: counts[BackupItemState.New] + counts[BackupItemState.Hashed] + counts[BackupItemState.Uploading],
             NotAcceptedType: notAccepted.Count(i => i.NotAcceptedReason == NotAcceptedReason.Type),
             NotAcceptedRefused: notAccepted.Count(i => i.NotAcceptedReason == NotAcceptedReason.Refused),
