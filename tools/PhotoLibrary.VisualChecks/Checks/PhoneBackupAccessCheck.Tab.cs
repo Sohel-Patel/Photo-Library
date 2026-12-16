@@ -40,11 +40,15 @@ public sealed partial class PhoneBackupAccessCheck
     /// After a tap on "Backup now": waits until the run has started (the Stop button is there; a run too short to see is tolerated) and then ended as
     /// "Backup complete". Reading the headline alone would match the OLD "Backup complete" of the run before.
     /// </summary>
-    private async Task<bool> WaitRunCompleteAsync(int seconds)
+    /// <summary>The headline of a finished run that left ONE item "Not accepted" (the app's <c>BackupRunResult.FinishedWithNotAccepted(1)</c>; a test keeps them the same).</summary>
+    public const string FinishedOneNotAccepted = "Backup finished · 1 item could not be backed up";
+
+    private async Task<bool> WaitRunCompleteAsync(int seconds, string headline = "Backup complete")
     {
+        // Gate 3.9c: a run that left items "Not accepted" ends with "Backup finished · N item(s) could not be backed up", not "Backup complete".
         await _d.WaitAsync("backup-stop", 25);
         return await _d.WaitConditionAsync(
-            "document.querySelector('[data-testid=backup-stop]') === null && (document.querySelector('[data-testid=backup-headline]')?.textContent ?? '').includes('Backup complete')",
+            "document.querySelector('[data-testid=backup-stop]') === null && (document.querySelector('[data-testid=backup-headline]')?.textContent ?? '').includes(" + System.Text.Json.JsonSerializer.Serialize(headline) + ")",
             TimeSpan.FromSeconds(seconds));
     }
 
@@ -296,7 +300,7 @@ public sealed partial class PhoneBackupAccessCheck
         await d.OpenTabAsync("backup");
         run.Check(await WaitStartEnabledAsync(90), "B7. \"Backup now\" can be tapped when the server is back (the chip noticed)");
         await d.TapAsync("[data-testid=backup-start]");
-        run.Check(await WaitRunCompleteAsync(300), "B7. The backup ends as \"Backup complete\" although some items are not sent");
+        run.Check(await WaitRunCompleteAsync(300, FinishedOneNotAccepted), $"B7. The backup ends as \"{FinishedOneNotAccepted}\" (gate 3.9c: not only \"Backup complete\" when an item is not sent)");
         await _d.WaitConditionAsync("document.querySelector('[data-testid=count-not-accepted]')?.getAttribute('data-count') === '1'", TimeSpan.FromSeconds(20));
         run.Check(await CountOfAsync("not-accepted") == 1, $"B7. \"Not accepted\" counts 1 ({await CountOfAsync("not-accepted")})");
         run.Check(await CountOfAsync("too-big") == 1, $"B7. \"Too big\" counts 1 ({await CountOfAsync("too-big")})");
@@ -342,7 +346,7 @@ public sealed partial class PhoneBackupAccessCheck
         run.Check(await CountOfAsync("waiting") == 1, $"B7. The photo is waiting for the next backup ({await CountOfAsync("waiting")})");
 
         await d.TapAsync("[data-testid=backup-start]");
-        run.Check(await WaitRunCompleteAsync(300), "B7. \"Backup now\" sends it");
+        run.Check(await WaitRunCompleteAsync(300, FinishedOneNotAccepted), "B7. \"Backup now\" sends it (the .avi file is still not accepted, so the headline says so)");
         CheckServerHas("B7", gone);
         run.Check(await CountOfAsync("waiting") == 0, "B7. Nothing is waiting any more");
 

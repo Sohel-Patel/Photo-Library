@@ -52,9 +52,33 @@ public sealed class DebugBackupHost(BackupController controller, AndroidBackupLo
             case "why-not":
                 return controller.WhyNotStart()?.ToString() ?? "can start";
 
+            case "clear-notifications":
+                return ClearNotifications();
+
             default:
                 return $"unknown command '{name}'";
         }
+    }
+
+    // Gate 3.9c (owner's decision): before step B3 of check 3.8 the app's own old notifications ("Backup complete" of an earlier run) are taken
+    // out of the shade, so the check finds the NEW backup notification and its Stop button quickly. Never while a backup runs: its notification
+    // belongs to the running foreground service.
+    private string ClearNotifications()
+    {
+        if (controller.Status.IsBusy)
+        {
+            return "busy: nothing cleared";
+        }
+
+        var manager = Android.App.Application.Context.GetSystemService(Android.Content.Context.NotificationService) as Android.App.NotificationManager;
+        if (manager is null)
+        {
+            return "no notification manager";
+        }
+
+        var count = manager.GetActiveNotifications()?.Length ?? 0;
+        manager.CancelAll();
+        return string.Create(CultureInfo.InvariantCulture, $"cleared {count}");
     }
 
     private string Status()

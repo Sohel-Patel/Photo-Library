@@ -168,6 +168,7 @@ public sealed partial class BackupEngine
         // B. Ask where the server is, send what is missing, and check. Round and round until it ends.
         var failuresWithoutProgress = 0;
         var resumes = 0; // "the server has fewer bytes than I sent" after a send that looked complete: a server that keeps doing that must not loop for ever
+        long? lastSeenOffset = null; // what HEAD said last time: more bytes now is progress, also when the answer of the piece was lost
         while (true)
         {
             ct.ThrowIfCancellationRequested();
@@ -190,12 +191,26 @@ public sealed partial class BackupEngine
                 return Attempt.Failed("The server has more bytes than the file has.");
             }
 
+            // The server has more than last time: the link is slow or cut now and then, but the upload goes forward (gate 3.9c). Only a
+            // connection that keeps failing WITHOUT progress ends the run (as "the server keeps failing", never as a try).
+            if (lastSeenOffset is { } seen && offset > seen)
+            {
+                failuresWithoutProgress = 0;
+            }
+
+            lastSeenOffset = offset;
+
             if (offset == item.SizeBytes)
             {
                 var done = await ConfirmUploadAsync(run, item, path, ct);
-                if (!done.Resume || ++resumes > MaxResumes)
+                if (!done.Resume)
                 {
                     return done.Attempt;
+                }
+
+                if (++resumes > MaxResumes)
+                {
+                    return TooManyResumes();
                 }
 
                 continue;
@@ -242,9 +257,14 @@ public sealed partial class BackupEngine
             {
                 // All bytes are on the server. It does NOT mean the server kept the file: it hashes and checks it inside the last piece.
                 var done = await ConfirmUploadAsync(run, item, path, ct);
-                if (!done.Resume || ++resumes > MaxResumes)
+                if (!done.Resume)
                 {
                     return done.Attempt;
+                }
+
+                if (++resumes > MaxResumes)
+                {
+                    return TooManyResumes();
                 }
 
                 continue;
@@ -263,11 +283,13 @@ public sealed partial class BackupEngine
                     if (sent.Problem != ServerProblem.OffsetChanged)
                     {
                         // A cut or a silence on the LAST piece may only mean "the server was still saving the file": ask first.
+                        // When the server has fewer bytes, the rest is sent again. That is the NETWORK failing, not the server refusing the
+                        // file: it is never counted as a resume or a try (gate 3.9c); failuresWithoutProgress above ends a link that never moves.
                         if (lastPiece)
                         {
                             await WaitForServerAsync(run, ct);
                             var done = await ConfirmUploadAsync(run, item, path, ct);
-                            if (!done.Resume || ++resumes > MaxResumes)
+                            if (!done.Resume)
                             {
                                 return done.Attempt;
                             }
@@ -369,6 +391,11 @@ public sealed partial class BackupEngine
     }
 
     private const int MaxResumes = 10;
+
+    // The server said "all bytes are here" (204 to the last piece, or HEAD) and then, more than MaxResumes times, that it has fewer: the SERVER
+    // contradicts itself. That is a try with its own words (before gate 3.9c it was an empty "The upload did not work.").
+    private static Attempt TooManyResumes() =>
+        Attempt.Failed("The server said several times that it had the whole file, and then that it had less.");
 
     private readonly record struct Settled(Attempt Attempt, bool Resume);
 

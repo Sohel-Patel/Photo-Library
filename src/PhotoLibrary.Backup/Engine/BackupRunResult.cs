@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace PhotoLibrary.Backup.Engine;
 
 /// <summary>How a run ended. The names are written to the record of runs, so never rename one.</summary>
@@ -44,6 +46,9 @@ public enum BackupRunKind
 /// <param name="ItemsConfirmed">Items that became "backed up" in this run.</param>
 /// <param name="ItemsUploaded">Of those, the files this phone really sent.</param>
 /// <param name="BytesSent">Bytes sent in this run (also those of a file that did not finish).</param>
+/// <param name="ItemsNotAccepted">Items on the phone that are "Not accepted" at the end (the server refused them three times, or does not take
+/// their type). A run that sent everything else is still <see cref="BackupRunKind.Complete"/>, but it does not SAY only "Backup complete"
+/// (gate 3.9c: a file the server never got was hidden behind those words).</param>
 public sealed record BackupRunResult(
     BackupRunKind Kind,
     string Message,
@@ -51,7 +56,12 @@ public sealed record BackupRunResult(
     string? Reason = null,
     int ItemsConfirmed = 0,
     int ItemsUploaded = 0,
-    long BytesSent = 0)
+    long BytesSent = 0,
+    int ItemsNotAccepted = 0)
 {
     public bool IsComplete => Kind == BackupRunKind.Complete;
+
+    /// <summary>"Backup finished · 1 item could not be backed up" (no full stop: the tab's headline; the run's message adds one).</summary>
+    public static string FinishedWithNotAccepted(int count) =>
+        string.Create(CultureInfo.InvariantCulture, $"Backup finished · {count} {(count == 1 ? "item" : "items")} could not be backed up");
 }

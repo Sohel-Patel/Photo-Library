@@ -104,6 +104,58 @@ public static class BackupServiceProbe
         return blocks.FirstOrDefault(b => b.Contains($"pkg={package}", StringComparison.Ordinal) && Regex.IsMatch(b, $@"\bid={id}\b"));
     }
 
+    /// <summary>Android's download app: it posts the "Download complete" notices of the downloads the checks make (check 3.3).</summary>
+    public const string DownloadsPackage = "com.android.providers.downloads";
+
+    /// <summary>
+    /// The keys of every notification of <paramref name="package"/> in <c>dumpsys notification --noredact</c> (for <c>cmd notification snooze</c>).
+    /// A key ends with ": " ("...|10105: Notification(" ); a group key has colons inside it ("g:Aggregate_AlertingSection"), never ": ".
+    /// </summary>
+    public static IReadOnlyList<string> NotificationKeys(string dumpsysNotification, string package) =>
+        Regex.Matches(dumpsysNotification, @"NotificationRecord\([^)\n]*?pkg=(?<pkg>\S+)[^\n]*? key=(?<key>.+?):\s")
+            .Where(m => m.Groups["pkg"].Value == package)
+            .Select(m => m.Groups["key"].Value)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+
+    /// <summary>The shell command that hides one notification for <paramref name="milliseconds"/> (it comes back by itself; nothing is deleted).</summary>
+    public static string SnoozeCommand(string key, int milliseconds) =>
+        string.Create(CultureInfo.InvariantCulture, $"cmd notification snooze --for {milliseconds} '{key.Replace("'", "", StringComparison.Ordinal)}'");
+
+    /// <summary>
+    /// The centre of the small "Expand" arrow of the folded notification whose title is <paramref name="title"/>, from a <c>uiautomator dump</c> of
+    /// the shade (gate 3.9c: Android 16 folds a quiet notification, and its Stop button only shows after this arrow is tapped). The arrow is the node
+    /// <c>android:id/expand_button</c> (or one described as "Expand") whose top-to-bottom range holds the middle of the title line. Null when the title
+    /// or such an arrow is not there.
+    /// </summary>
+    public static (int X, int Y)? ExpandArrowFor(string uiautomatorXml, string title)
+    {
+        if (CenterOfNode(uiautomatorXml, title) is not { } titleCentre)
+        {
+            return null;
+        }
+
+        foreach (Match node in Regex.Matches(uiautomatorXml, "<node [^>]*>"))
+        {
+            var attrs = node.Value;
+            var isArrow = Regex.IsMatch(attrs, @"resource-id=""[^""]*:id/expand_button""") || Regex.IsMatch(attrs, @"content-desc=""Expand""");
+            var b = Regex.Match(attrs, @"bounds=""\[(?<l>\d+),(?<t>\d+)\]\[(?<r>\d+),(?<b>\d+)\]""");
+            if (!isArrow || !b.Success)
+            {
+                continue;
+            }
+
+            static int N(Group g) => int.Parse(g.Value, CultureInfo.InvariantCulture);
+            int left = N(b.Groups["l"]), top = N(b.Groups["t"]), right = N(b.Groups["r"]), bottom = N(b.Groups["b"]);
+            if (top <= titleCentre.Y && titleCentre.Y <= bottom && left > titleCentre.X)
+            {
+                return ((left + right) / 2, (top + bottom) / 2);
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>The centre of the first node whose text is <paramref name="text"/> (any case), from a <c>uiautomator dump</c>. Null when there is none.</summary>
     public static (int X, int Y)? CenterOfNode(string uiautomatorXml, string text)
     {

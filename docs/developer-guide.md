@@ -457,6 +457,18 @@ runs all pretend phones. The full detail of every step of every check is in `CLA
 **Check 3.3 needs `.devdata` next to `CLAUDE.md`.** In a git worktree make a folder link:
 `cmd /c mklink /J .devdata <path to the real .devdata>` (it is git-ignored).
 
+**Check 3.8, step B3 (Stop in the notification):** before B3 the check clears the app's own old notifications. On an **emulator** it also
+hides Android's old "Download complete" notices (left by check 3.3) for one hour with `cmd notification snooze`; they come back by
+themselves, nothing is deleted. On a real phone your own notices are left alone. While it looks for the Stop button the upload is slowed to
+100 KB/s, so the backup is still running when Stop is tapped. Android 16 shows the backup notification folded (its Stop button is hidden):
+the check finds the notification's own Expand arrow in the `uiautomator` dump and taps it first.
+
+**What the app says after a backup (since gate 3.9c):** "Backup complete" only when everything is on the server. When items are "Not
+accepted" (the server refused them three times, or does not take their type), the Backup tab says "Backup finished · 1 item could not be
+backed up" and the notification says "Backup finished". The backup's upload connection has no overall time limit: an upload piece is only
+given up when no byte moves for 60 seconds, so a slow phone link still gets big files through. A cut connection or a timeout never counts as
+one of the three tries; only the server refusing a file does.
+
 **Check 3.3, zoom time (step A6l):** the check double-taps 3 different photos and prints, for each, how long it took until the sharp
 original was on the picture, split into wait (the double tap itself), download (Wi-Fi, server and the app's file proxy) and decode, for
 example `IMG_1.jpg: 1090 ms = wait 11 + download 876 (3.8 MB) + decode 203`. On a real phone it passes when the **median** of the three is at

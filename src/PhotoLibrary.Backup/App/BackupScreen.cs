@@ -141,6 +141,12 @@ public sealed record BackupScreen(
 
         var ended = last.EndedUtc ?? last.StartedUtc;
         var complete = last.Result == nameof(BackupRunKind.Complete) && summary.Waiting == 0;
+        if (complete && summary.NotAccepted > 0)
+        {
+            // Everything else is sent, but not everything is on the server: say so (gate 3.9c), with the time in the line under it.
+            return (BackupTexts.FinishedWithNotAccepted(summary.NotAccepted), BackupTexts.LastBackup(ended, time, culture), null);
+        }
+
         if (complete)
         {
             return (BackupTexts.Complete(ended, time, culture), null, null);
@@ -222,6 +228,12 @@ public sealed record BackupNotice(string Title, string Text, double? Percent, st
     public static BackupNotice ForEnd(BackupRunResult result)
     {
         ArgumentNullException.ThrowIfNull(result);
+        if (result.IsComplete && result.ItemsNotAccepted > 0)
+        {
+            // Not "Backup complete" when the server did not take everything (gate 3.9c). The lock screen gets the title only (no counts).
+            return new BackupNotice(BackupTexts.NotificationFinished, BackupTexts.NotAcceptedNotice(result.ItemsNotAccepted), null, BackupTexts.NotificationFinished);
+        }
+
         return result.IsComplete
             ? new BackupNotice(BackupTexts.NotificationComplete, result.Message, null, BackupTexts.NotificationComplete)
             : new BackupNotice(BackupTexts.NotificationEnded, result.Message, null, BackupTexts.NotificationEnded);

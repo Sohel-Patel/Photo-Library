@@ -137,7 +137,7 @@ public static class MauiProgram
         services.AddSingleton(services =>
         {
             var media = services.GetRequiredService<IPhoneMedia>();
-            var http = NewPageClient(services);
+            var http = NewUploadClient(services); // no overall time limit: the engine's own "no progress for 60 s" rule decides (gate 3.9c)
             return new BackupController(
                 async (pause, cancellationToken) =>
                 {
@@ -162,7 +162,7 @@ public static class MauiProgram
 
         // The Debug-only engine page of task 3.7d (check 3.7): the real backup engine on a folder of test files, through the same guarded chain.
         services.AddSingleton(services => new DebugEngine.DebugEngineHost(
-            services.GetRequiredService<ServerConnection>(), services.GetRequiredService<ApiClient>(), NewPageClient(services)));
+            services.GetRequiredService<ServerConnection>(), services.GetRequiredService<ApiClient>(), NewUploadClient(services)));
 
         // The Debug-only media test page of task 3.8b (check 3.8 part A): scan, pending item, read with and without the original, media audit.
         services.AddSingleton(services => new DebugMedia.DebugMediaHost(
@@ -182,6 +182,18 @@ public static class MauiProgram
         {
             BaseAddress = ServerAddressHandler.PlaceholderBase,
         };
+
+    /// <summary>
+    /// The client of the backup engine (gate 3.9c): the page client, but with NO overall time limit (<c>Timeout.InfiniteTimeSpan</c>). .NET's default
+    /// 100 s cut every 8 MB upload piece on a link slower than about 0.7 Mbit/s, so a big file could never get through. The engine has its own
+    /// limits: "no progress for 60 s" for an upload piece and 60 s for every small call (<c>RemoteOptions</c>).
+    /// </summary>
+    private static HttpClient NewUploadClient(IServiceProvider services)
+    {
+        var client = NewPageClient(services);
+        client.Timeout = Timeout.InfiniteTimeSpan;
+        return client;
+    }
 
     private static HttpClient NewClient(IServiceProvider services) =>
         new(NewChain(services), disposeHandler: false) { BaseAddress = ServerAddressHandler.PlaceholderBase };

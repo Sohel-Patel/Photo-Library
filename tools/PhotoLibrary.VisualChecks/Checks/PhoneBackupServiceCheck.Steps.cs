@@ -151,12 +151,43 @@ public sealed partial class PhoneBackupAccessCheck
         await AssertNothingHeldAsync("B2 (second run)");
     }
 
+    /// <summary>The upload speed through the check's link while B3 hunts for the Stop button (100 KB/s: 48 MB still to send take 8 minutes).</summary>
+    public const int StopSearchBytesPerSecond = 100_000;
+
+    // Gate 3.9c (owner's decision): before B3 the old notifications leave the shade, so the new backup notification and its Stop button are near
+    // the top. The app's own old ones on every device (the Debug command; never while a backup runs). The "Download complete" notices of Android's
+    // download app (left by check 3.3) only on an EMULATOR, and only hidden for an hour ("snooze"; nothing is deleted): on a real phone they are the
+    // owner's own downloads, and the shade of a real phone is searched the same way as before.
+    private async Task ClearOldNotificationsAsync()
+    {
+        var run = _run;
+        var answer = await BackupCommandAsync("clear-notifications");
+        run.Note($"B3. the app's old notifications: {answer}");
+        if (!_isEmulator)
+        {
+            return;
+        }
+
+        var keys = BackupServiceProbe.NotificationKeys(await _adb.RunAsync(["shell", "dumpsys", "notification", "--noredact"], _token), BackupServiceProbe.DownloadsPackage);
+        foreach (var chunk in keys.Chunk(20))
+        {
+            await _adb.RunAsync(["shell", string.Join("; ", chunk.Select(key => BackupServiceProbe.SnoozeCommand(key, NoticeSnoozeMilliseconds)))], _token);
+        }
+
+        var left = BackupServiceProbe.NotificationKeys(await _adb.RunAsync(["shell", "dumpsys", "notification", "--noredact"], _token), BackupServiceProbe.DownloadsPackage);
+        run.Note($"B3. the emulator's old download notices: {keys.Count} hidden for an hour, {left.Count} left in the shade");
+    }
+
+    /// <summary>How long the old download notices stay out of the shade on the emulator (they come back by themselves).</summary>
+    public const int NoticeSnoozeMilliseconds = 3_600_000;
+
     private async Task StepB3StopFromTheNotificationAsync()
     {
         var run = _run;
         run.Note("---- B3. Stop in the notification (a real finger) ----");
         var big = MakeBigPicture("PL38b-big-2.jpg", 431, BigMegabytes);
         await PushAsync(big);
+        await ClearOldNotificationsAsync();
         _proxy!.MaxBytesPerSecondToServer = Megabyte;
         if (!await StartBackupAsync("B3"))
         {
@@ -166,11 +197,9 @@ public sealed partial class PhoneBackupAccessCheck
         var uploading = await WaitUploadingAsync(WholePieceMegabytes * Megabyte); // a Stop inside the first 8 MB piece may lose that piece: wait until one whole piece is surely on the server
         run.Check(uploading is not null, $"B3. The backup is uploading ({uploading?.Sent / Megabyte} MB sent)");
 
-        if (!_isEmulator)
-        {
-            // Hunting for the button in a long shade takes minutes: slow the upload so it cannot finish meanwhile.
-            _proxy.MaxBytesPerSecondToServer = 100_000;
-        }
+        // Hunting for the button in a long shade takes minutes: slow the upload so it cannot finish meanwhile. On EVERY device (gate 3.9c: on
+        // the emulator it stayed at 1 MB/s, the 64 MB file was sent before the check reached the button, and B3 failed with "Backup complete").
+        _proxy.MaxBytesPerSecondToServer = StopSearchBytesPerSecond;
 
         var tapped = await TapNotificationButtonAsync("Stop");
         if (tapped)
@@ -252,8 +281,15 @@ public sealed partial class PhoneBackupAccessCheck
                     if (!openedCard && BackupServiceProbe.CenterOfNode(dump, "Backing up photos") is { } card)
                     {
                         // Not a tap on the card (that opens the app and closes the shade), and not a short drag (the phone reads it as a tap, found in 3.8e):
-                        // the small arrow at the right end of the card's first line unfolds it. It sits about 92 px above the title line of a folded card.
-                        await _adb.RunAsync(["shell", "input", "tap", $"{(int)(width * 0.87)}", $"{card.Y - (int)(92 * width / 1080.0)}"], _token);
+                        // the small arrow of the card unfolds it. Gate 3.9c: the arrow is found in the dump (Android's "expand_button" on the title's line;
+                        // on Android 16 it sits right of the title, and the old fixed spot "92 px above the title" hit empty space and closed the shade).
+                        // The old spot is kept only for a phone whose dump has no such arrow.
+                        var arrow = BackupServiceProbe.ExpandArrowFor(dump, "Backing up photos");
+                        var (x, y) = arrow ?? ((int)(width * 0.87), card.Y - (int)(92 * width / 1080.0));
+                        _run.Note(arrow is null
+                            ? $"shade: no Expand arrow in the dump, tapping the old spot ({x}, {y})"
+                            : $"shade: tapping the Expand arrow of our notification at ({x}, {y})");
+                        await _adb.RunAsync(["shell", "input", "tap", $"{x}", $"{y}"], _token);
                         openedCard = true;
                     }
                     else

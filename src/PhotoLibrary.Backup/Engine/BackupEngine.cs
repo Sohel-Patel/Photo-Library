@@ -174,12 +174,16 @@ public sealed partial class BackupEngine
             !run.PendingIds.Contains(i.ItemId)
             && i.State is BackupItemState.New or BackupItemState.Hashed or BackupItemState.Uploading);
 
+        var notAccepted = items.Count(i => i.State == BackupItemState.NotAccepted);
         if (waiting == 0)
         {
             var pendingNote = run.PendingIds.Count > 0
                 ? string.Create(CultureInfo.InvariantCulture, $" {run.PendingIds.Count} items are still being written and will be taken next time.")
                 : "";
-            return new BackupRunResult(BackupRunKind.Complete, "Backup complete." + pendingNote);
+
+            // Everything that could be sent was sent: Complete. But items the server did not take are said, not hidden (gate 3.9c).
+            var sentence = notAccepted > 0 ? BackupRunResult.FinishedWithNotAccepted(notAccepted) + "." : "Backup complete.";
+            return new BackupRunResult(BackupRunKind.Complete, sentence + pendingNote, ItemsNotAccepted: notAccepted);
         }
 
         if (run.UploadsClosedReason is not null || run.RoomSkipped)

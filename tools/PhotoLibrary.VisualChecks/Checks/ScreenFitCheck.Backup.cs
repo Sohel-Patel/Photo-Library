@@ -179,7 +179,7 @@ public sealed partial class ScreenFitCheck
             await _d.TapAsync("[data-testid=backup-start]");
             await _d.WaitAsync("backup-stop", 20);
             var done = await _d.WaitConditionAsync(
-                "document.querySelector('[data-testid=backup-stop]') === null && (document.querySelector('[data-testid=backup-headline]')?.textContent ?? '').includes('Backup complete')",
+                "document.querySelector('[data-testid=backup-stop]') === null && (document.querySelector('[data-testid=backup-headline]')?.textContent ?? '').includes('could not be backed up')",
                 TimeSpan.FromSeconds(120));
             await Task.Delay(1500, _token);
             var deleted = await _d.Page.EvaluateAsync<string?>("() => document.querySelector('[data-testid=count-deleted-on-the-server]')?.getAttribute('data-count') ?? null");

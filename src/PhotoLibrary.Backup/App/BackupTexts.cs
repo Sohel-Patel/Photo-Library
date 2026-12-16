@@ -93,6 +93,13 @@ public static class BackupTexts
 
     public static string NotBackedUpYet(int count) => $"{Items(count)} not backed up yet";
 
+    /// <summary>"Backup finished · 1 item could not be backed up": the headline of a finished run that left items "Not accepted" (gate 3.9c).</summary>
+    public static string FinishedWithNotAccepted(int count) => BackupRunResult.FinishedWithNotAccepted(count);
+
+    /// <summary>The notification's line under "Backup finished": where to look.</summary>
+    public static string NotAcceptedNotice(int count) =>
+        $"{Items(count)} could not be backed up. See \"{CountNotAccepted}\" on the Backup tab.";
+
     public static string LastBackup(DateTimeOffset ended, TimeProvider time, CultureInfo culture) =>
         $"Last backup {When(ended, time, culture)}";
 
@@ -197,6 +204,7 @@ public static class BackupTexts
     public const string NotificationPaused = "Backup paused";
     public const string NotificationWaiting = "Backup is waiting for the server";
     public const string NotificationComplete = "Backup complete";
+    public const string NotificationFinished = "Backup finished";
     public const string NotificationEnded = "Backup ended";
     public const string NotificationStop = "Stop";
 

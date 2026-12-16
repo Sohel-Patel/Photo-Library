@@ -148,6 +148,41 @@ public sealed class BackupServiceTests
     }
 
     [Fact]
+    public void TheBackupEngine_GetsAnUploadClient_WithNoOverallTimeLimit()
+    {
+        // Gate 3.9c: .NET's default 100 s per request cut every 8 MB piece on a link slower than about 0.7 Mbit/s. The engine's own limits decide.
+        var program = MobileProjectFiles.Read("MauiProgram.cs").ReplaceLineEndings("\n");
+
+        var upload = program[program.IndexOf("private static HttpClient NewUploadClient(", StringComparison.Ordinal)..];
+        upload = upload[..upload.IndexOf("\n    }\n", StringComparison.Ordinal)];
+        Assert.Contains("var client = NewPageClient(services);", upload); // the same guarded chain (address, home network, identity, token)
+        Assert.Contains("client.Timeout = Timeout.InfiniteTimeSpan;", upload);
+
+        var at = program.IndexOf("return new BackupController(", StringComparison.Ordinal);
+        var controller = program.Substring(at - 600, 600);
+        Assert.Contains("var http = NewUploadClient(services);", controller);
+        Assert.DoesNotContain("var http = NewPageClient(services);", program); // the engine never gets the 100 s client again
+        Assert.Contains("DebugEngineHost(", program);
+        Assert.Contains("services.GetRequiredService<ApiClient>(), NewUploadClient(services)));", program); // the Debug engine page (check 3.7) too
+    }
+
+    [Fact]
+    public void TheDebugCommand_ClearNotifications_ClearsOnlyTheAppsOwn_AndNeverWhileABackupRuns()
+    {
+        // Gate 3.9c: check 3.8 step B3 clears the app's old notifications first, so the new backup notification and its Stop are near the top.
+        var host = MobileProjectFiles.Read("DebugBackup", "DebugBackupHost.cs").ReplaceLineEndings("\n");
+
+        Assert.Contains("case \"clear-notifications\":\n                return ClearNotifications();", host);
+        var method = host[host.IndexOf("private string ClearNotifications()", StringComparison.Ordinal)..];
+        method = method[..method.IndexOf("\n    }\n", StringComparison.Ordinal)];
+        Assert.True(
+            method.IndexOf("controller.Status.IsBusy", StringComparison.Ordinal) < method.IndexOf("CancelAll()", StringComparison.Ordinal),
+            "a running backup is asked about BEFORE anything is cleared");
+        Assert.Contains("return \"busy: nothing cleared\";", method);
+        Assert.Contains("manager.CancelAll();", method); // NotificationManager.CancelAll: only the notifications of this app
+    }
+
+    [Fact]
     public void TheDebugBackupHost_IsNamedOnlyInsideDebugBlocks()
     {
         var program = MobileProjectFiles.Read("MauiProgram.cs");
