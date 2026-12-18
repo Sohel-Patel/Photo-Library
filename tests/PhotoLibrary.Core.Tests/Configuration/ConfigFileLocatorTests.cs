@@ -40,6 +40,49 @@ public class ConfigFileLocatorTests
         Assert.Equal("/etc/photolibrary/config.json", path);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void DevelopmentFile_IsUsed_InsteadOfTheMachineFile(bool isWindows)
+    {
+        var path = ConfigFileLocator.GetPath(isWindows, "C:\\ProgramData", overridePath: null, developmentConfigFile: "C:\\repo\\config.development.json");
+
+        Assert.Equal("C:\\repo\\config.development.json", path);
+    }
+
+    [Fact]
+    public void EnvironmentVariable_BeatsTheDevelopmentFile()
+    {
+        var path = ConfigFileLocator.GetPath(true, "C:\\ProgramData", overridePath: "D:\\mine\\config.json", developmentConfigFile: "C:\\repo\\config.development.json");
+
+        Assert.Equal("D:\\mine\\config.json", path);
+    }
+
+    [Fact]
+    public void ConfigFileSetting_BeatsTheDevelopmentFile()
+    {
+        var path = ConfigFileLocator.GetPath(configFileSetting: "/tmp/check/config.json", developmentConfigFile: "/repo/config.development.json");
+
+        Assert.Equal("/tmp/check/config.json", path);
+    }
+
+    [Fact]
+    public void StartupLogFolder_OnWindows_IsNextToTheConfigFile()
+    {
+        var folder = ConfigFileLocator.GetStartupLogFolder(isWindows: true, commonAppDataFolder: "C:\\ProgramData");
+
+        Assert.Equal(Path.Combine("C:\\ProgramData", "PhotoLibrary", "logs"), folder);
+        Assert.Equal(
+            Path.GetDirectoryName(ConfigFileLocator.GetPath(true, "C:\\ProgramData", null)),
+            Path.GetDirectoryName(folder));
+    }
+
+    [Fact]
+    public void StartupLogFolder_OnLinux_IsNone_TheConsoleLogIsKeptBySystemd()
+    {
+        Assert.Null(ConfigFileLocator.GetStartupLogFolder(isWindows: false, commonAppDataFolder: "/usr/share"));
+    }
+
     [Fact]
     public void ConfigFileSetting_WinsOverEverything()
     {

@@ -1,11 +1,14 @@
+using PhotoLibrary.Server.WindowsService;
+
 namespace PhotoLibrary.Server.Setup;
 
 /// <summary>
 /// Says whether the server stopped to restart itself (after the setup wizard chose the storage folder)
 /// or to end. Program.cs reads it after the host stopped: on a restart it builds a new host, which reads the
 /// config file again and starts in normal mode, in the same process and on the same port.
+/// (As a Windows service it cannot do that in the same process: see <see cref="WindowsServiceSetup.ReportRestartToServiceManager"/>.)
 /// </summary>
-public sealed class ServerRestart(IHostApplicationLifetime lifetime)
+public sealed class ServerRestart(IHostApplicationLifetime lifetime, IHostLifetime hostLifetime)
 {
     private int _requested;
 
@@ -15,7 +18,12 @@ public sealed class ServerRestart(IHostApplicationLifetime lifetime)
     public bool TryMark() => Interlocked.Exchange(ref _requested, 1) == 0;
 
     /// <summary>Stops this host. Call it after the answer was sent, so the web app gets its 202 first.</summary>
-    public void StopNow() => lifetime.StopApplication();
+    public void StopNow()
+    {
+        // As a Windows service the stop must tell the service manager "stopped with an error", so it starts us again.
+        WindowsServiceSetup.ReportRestartToServiceManager(hostLifetime);
+        lifetime.StopApplication();
+    }
 }
 
 /// <summary>Which of the two modes this host runs in.</summary>

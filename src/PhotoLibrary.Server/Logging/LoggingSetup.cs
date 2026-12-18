@@ -17,14 +17,36 @@ public static class LoggingSetup
     private const long MaxLogFileBytes = 50L * 1024 * 1024;
     private const int KeepLogFiles = 31;
 
+    /// <summary>File name pattern of the small start-up log (Serilog adds the date).</summary>
+    public const string StartupLogFileName = "startup-.log";
+
+    // The start-up log stays small: it only says how the server started and why it stopped.
+    private const long MaxStartupLogFileBytes = 2L * 1024 * 1024;
+    private const int KeepStartupLogFiles = 7;
+
     /// <summary>
-    /// A simple console logger, used only until the host is built and when start-up fails
+    /// A simple logger, used only until the host is built and when start-up fails
     /// (for example a bad config), so those errors are still printed.
+    /// With a folder (the installed Windows service: %ProgramData%\PhotoLibrary\logs) it also writes a small file
+    /// log there: it is the one place that works when the library disk is missing. The folder is made when needed;
+    /// if it cannot be written, the console log still works.
     /// </summary>
-    public static Serilog.ILogger CreateStartupLogger() =>
-        new LoggerConfiguration()
-            .WriteTo.Console()
-            .CreateLogger();
+    public static Serilog.ILogger CreateStartupLogger(string? startupLogFolder = null)
+    {
+        var configuration = new LoggerConfiguration().WriteTo.Console();
+        if (!string.IsNullOrWhiteSpace(startupLogFolder))
+        {
+            configuration.WriteTo.File(
+                Path.Combine(startupLogFolder, StartupLogFileName),
+                rollingInterval: RollingInterval.Day,
+                retainedFileCountLimit: KeepStartupLogFiles,
+                fileSizeLimitBytes: MaxStartupLogFileBytes,
+                rollOnFileSizeLimit: true,
+                shared: true); // an old and a new process may overlap for a moment when the service restarts
+        }
+
+        return configuration.CreateLogger();
+    }
 
     /// <summary>
     /// Replaces the default ASP.NET Core logging with Serilog: console plus rolling files

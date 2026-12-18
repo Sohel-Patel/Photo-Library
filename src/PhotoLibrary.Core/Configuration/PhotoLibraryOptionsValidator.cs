@@ -24,6 +24,11 @@ public sealed class PhotoLibraryOptionsValidator : IValidateOptions<PhotoLibrary
             errors.Add($"Port must be between 1 and 65535, but it is {options.Port}.");
         }
 
+        if (options.ShutdownTimeoutSeconds is < 1 or > 120)
+        {
+            errors.Add($"ShutdownTimeoutSeconds must be between 1 and 120, but it is {options.ShutdownTimeoutSeconds}.");
+        }
+
         if (options.MaxStorageGb is <= 0)
         {
             errors.Add($"MaxStorageGb must be greater than 0 (or left empty for no limit), but it is {options.MaxStorageGb}.");

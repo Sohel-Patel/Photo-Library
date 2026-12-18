@@ -492,3 +492,6 @@ $RECYCLE.BIN/
 # Release signing keys (task 3.9a): they live outside the repo; this is a safety net
 *.keystore
 *.jks
+
+# Config file of the dev server (task 4.1a): it never reads the real %ProgramData% file
+src/PhotoLibrary.Server/config.development.json

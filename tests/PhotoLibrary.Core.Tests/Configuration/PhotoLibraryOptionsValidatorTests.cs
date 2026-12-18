@@ -27,6 +27,7 @@ public class PhotoLibraryOptionsValidatorTests
         TrashDays = 30,
         TrashPurgeIntervalMinutes = 60,
         VideoFrameTimeoutSeconds = 30,
+        ShutdownTimeoutSeconds = 15,
     };
 
     [Fact]
@@ -260,7 +261,7 @@ public class PhotoLibraryOptionsValidatorTests
 
         var result = Validator.Validate(null, options);
 
-        Assert.Equal(19, result.Failures!.Count());
+        Assert.Equal(20, result.Failures!.Count());
     }
 
     [Fact]
@@ -310,6 +311,20 @@ public class PhotoLibraryOptionsValidatorTests
 
         Assert.True(result.Failed);
         Assert.Contains("TrashPurgeIntervalMinutes", result.FailureMessage);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(121)]
+    public void ShutdownTimeout_MustBeBetween1And120Seconds(int seconds)
+    {
+        var options = ValidOptions();
+        options.ShutdownTimeoutSeconds = seconds;
+
+        var result = Validator.Validate(null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains("ShutdownTimeoutSeconds", result.FailureMessage);
     }
 
     [Fact]

@@ -239,9 +239,31 @@ dotnet run --project tools/PhotoLibrary.UploadTool -- --server http://localhost:
 
 It asks for the password. Run it again any time: files the server already has are skipped.
 
-**Never** let a setup wizard write the real config file `%ProgramData%\PhotoLibrary\config.json` on a dev PC: that file is
-read AFTER `appsettings.Development.json`, so the dev server would silently open another library. If you need a second
-server (the gate server, section 10), give it its own `--ConfigFile <path>`.
+**The dev server never reads `%ProgramData%\PhotoLibrary\config.json`** (since task 4.1a). In the Development
+environment its own config file is `src/PhotoLibrary.Server/config.development.json` (git-ignored; it does not exist
+unless you make it; same format as the real one). So a server installed on the same PC (task 4.1c) and the dev server do
+not disturb each other. `--ConfigFile <path>` and `PHOTOLIBRARY_CONFIG_FILE` still win (the checks and the gate server,
+section 10, use them). Servers that are NOT in the Development environment (the published gate server, the installed
+service) read the real file unless you give them their own `--ConfigFile <path>`: never let a setup wizard write the real
+file on a dev PC.
+
+### 3.3a Running the server as a Windows service, and its start-up log
+
+The server can run as a Windows service (task 4.1a; the installer comes in 4.1c). Nothing changes for `dotnet run`, the
+tests, Linux or Docker: it only becomes a service when the Windows service manager starts it (service name
+`PhotoLibrary`). As a service:
+
+- It runs in the program folder (not System32) and stops within `ShutdownTimeoutSeconds` (setting, default 15, 1 to 120;
+  the service manager waits about 30 seconds).
+- It writes a **small start-up log** to `%ProgramData%\PhotoLibrary\logs\startup-<date>.log` (7 days, 2 MB per file).
+  It says how the server started (version, config file) and why it stopped, so "why does it not start?" has an answer
+  even when the library disk is missing (the normal log lives inside the library folder). A fatal error is also written
+  to the Windows Event Log (source `PhotoLibrary`, Application; the installer registers the source, without it only the
+  log file has it). `dotnet run` and the tests never write this log.
+- After the setup wizard chose the storage folder it stops with exit code 3 and the service manager must start it
+  again (a Windows service cannot start a second server in the same process). The installer sets this up (task 4.1c).
+
+To try it by hand you need an Administrator PowerShell and a published build; the check for it is `4.1` Part B (task 4.1d).
 
 ### 3.4 The dev login
 

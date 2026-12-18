@@ -9,6 +9,28 @@ namespace PhotoLibrary.Server.Configuration;
 
 public static class ConfigurationSetup
 {
+    /// <summary>The dev server's own config file, in the server project folder (git-ignored).</summary>
+    public const string DevelopmentConfigFileName = "config.development.json";
+
+    /// <summary>
+    /// Chooses the config file. The <c>ConfigFile</c> setting and the PHOTOLIBRARY_CONFIG_FILE variable win. Then, in the
+    /// Development environment only, the dev server's own file in the project folder: so the dev server never reads the
+    /// real %ProgramData%\PhotoLibrary\config.json of a server installed on the same PC (task 4.1a). Otherwise the machine file.
+    /// </summary>
+    public static string ResolveConfigFile(
+        IHostEnvironment environment, string? configFileSetting, string? overrideVariable, bool isWindows, string commonAppDataFolder)
+    {
+        if (!string.IsNullOrWhiteSpace(configFileSetting))
+        {
+            return configFileSetting;
+        }
+
+        var developmentConfigFile = environment.IsDevelopment()
+            ? Path.Combine(environment.ContentRootPath, DevelopmentConfigFileName)
+            : null;
+        return ConfigFileLocator.GetPath(isWindows, commonAppDataFolder, overrideVariable, developmentConfigFile);
+    }
+
     /// <summary>
     /// Adds the config sources and registers <see cref="PhotoLibraryOptions"/>.
     /// Order of sources (a later one wins):
@@ -18,7 +40,12 @@ public static class ConfigurationSetup
     public static WebApplicationBuilder AddPhotoLibraryConfiguration(this WebApplicationBuilder builder, string[] args)
     {
         // The command line is already read here (ASP.NET Core adds it first), so "--ConfigFile <path>" works.
-        var configFile = ConfigFileLocator.GetPath(builder.Configuration[ConfigFileLocator.SettingName]);
+        var configFile = ResolveConfigFile(
+            builder.Environment,
+            builder.Configuration[ConfigFileLocator.SettingName],
+            Environment.GetEnvironmentVariable(ConfigFileLocator.OverrideVariable),
+            OperatingSystem.IsWindows(),
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData));
         var configFileSource = new JsonConfigurationSource { Path = configFile, Optional = true, ReloadOnChange = false };
         configFileSource.ResolveFileProvider(); // a full path: read it from its own folder
         ((IConfigurationBuilder)builder.Configuration).Add(configFileSource);
@@ -33,6 +60,11 @@ public static class ConfigurationSetup
         builder.Services.AddOptions<PhotoLibraryOptions>()
             .Bind(builder.Configuration)
             .ValidateOnStart();
+
+        // The time the host gets to stop (a Windows service must stop within what the service manager allows).
+        builder.Services.AddOptions<HostOptions>()
+            .Configure<IOptions<PhotoLibraryOptions>>((host, options) =>
+                host.ShutdownTimeout = TimeSpan.FromSeconds(options.Value.ShutdownTimeoutSeconds));
 
         // Development only: allow a relative StorageRoot (e.g. "../../.devdata") and resolve it
         // against the project folder. Installed servers must use an absolute path.

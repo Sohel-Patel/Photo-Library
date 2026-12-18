@@ -30,6 +30,12 @@ public sealed class PhotoLibraryOptions
     /// </summary>
     public bool RestartInProcess { get; set; }
 
+    /// <summary>
+    /// The most seconds the server gets to stop cleanly (finish requests, stop background jobs). A Windows service
+    /// must report "stopped" within the time the service manager allows (about 30 seconds), so keep this below that.
+    /// </summary>
+    public int ShutdownTimeoutSeconds { get; set; }
+
     /// <summary>Total storage limit in GB. Null means no limit.</summary>
     public int? MaxStorageGb { get; set; }
 

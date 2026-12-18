@@ -12,6 +12,7 @@ using PhotoLibrary.Server.Thumbnails;
 using PhotoLibrary.Server.Trash;
 using PhotoLibrary.Server.Uploads;
 using PhotoLibrary.Server.WebApp;
+using PhotoLibrary.Server.WindowsService;
 using Serilog;
 
 namespace PhotoLibrary.Server;
@@ -27,7 +28,8 @@ public static class ServerHost
 {
     public static WebApplication Build(string[] args)
     {
-        var builder = WebApplication.CreateBuilder(args);
+        var builder = WebApplication.CreateBuilder(WindowsServiceSetup.CreateOptions(args));
+        builder.UsePhotoLibraryWindowsService(); // does nothing unless the Windows service manager started this process
 
         builder.AddPhotoLibraryConfiguration(args);
         var mode = ServerMode.From(builder.Configuration);

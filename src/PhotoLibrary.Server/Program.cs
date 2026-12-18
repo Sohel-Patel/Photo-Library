@@ -1,11 +1,17 @@
 using Microsoft.Extensions.Options;
 using PhotoLibrary.Core.Configuration;
 using PhotoLibrary.Server;
+using PhotoLibrary.Server.Configuration;
 using PhotoLibrary.Server.Logging;
 using PhotoLibrary.Server.Setup;
+using PhotoLibrary.Server.WindowsService;
 using Serilog;
 
-Log.Logger = LoggingSetup.CreateStartupLogger();
+var runningAsService = WindowsServiceSetup.IsRunningAsService;
+
+// The installed Windows service also writes a small start-up log in %ProgramData%\PhotoLibrary\logs (task 4.1a).
+// Not for "dotnet run" and the tests: they must never write into the real ProgramData folder.
+Log.Logger = LoggingSetup.CreateStartupLogger(runningAsService ? ConfigFileLocator.GetStartupLogFolder() : null);
 
 try
 {
@@ -19,10 +25,22 @@ try
         // Read before RunAsync: it disposes the services at the end.
         var restart = app.Services.GetRequiredService<ServerRestart>();
         var restartInProcess = app.Services.GetRequiredService<IOptions<PhotoLibraryOptions>>().Value.RestartInProcess;
+        Log.Information(
+            "PhotoLibrary {Version} is starting. Windows service: {IsService}. Config file: {ConfigFile}",
+            AppVersion.Full, runningAsService, app.Services.GetRequiredService<ConfigFileInfo>().Path);
         await app.RunAsync();
 
         if (!restart.Requested)
         {
+            Log.Information("PhotoLibrary server stopped");
+            break;
+        }
+
+        if (runningAsService)
+        {
+            // A Windows service cannot run a second host in this process (the service manager saw the first one
+            // stop). The service reported "stopped with an error", so its recovery settings start it again.
+            Log.Information("Storage folder chosen. As a Windows service the server stops now, and the service manager starts it again");
             break;
         }
 
@@ -38,6 +56,11 @@ try
 catch (Exception ex) when (ex is not HostAbortedException) // HostAbortedException is normal in tests
 {
     Log.Fatal(ex, "PhotoLibrary server stopped because of an error");
+    if (runningAsService)
+    {
+        WindowsEventLogWriter.TryWriteFatalStop(ex);
+    }
+
     throw; // keep the error: non-zero exit code for Windows Service / systemd, and tests can see it
 }
 finally
