@@ -232,7 +232,7 @@ Rule: `Core` knows nothing about HTTP or the database provider.
 | 1 Server MVP | Setup, login, upload + duplicate check, EXIF, thumbnails, timeline API, startup check (last task) | 1,000 test photos uploaded, no duplicates, all thumbnails ready |
 | 2 Web app | Wizard, login, timeline grid, viewer, download, trash, video posters and swipe on videos (task 2.7) | Whole library scrolls smoothly in a browser. **Passed 2026-12-06** (see "Phase 2 gate result"). **Phase 2 done 2026-12-07:** task 2.7 (video posters, swipe on videos) passed its phone test |
 | 3 Android app | QR pairing, Backup now, status ("Backup complete" only after assets/check), browse, download | Full phone backs up; shutdown mid-upload resumes. **Phase 3 done 2026-12-18** (gate 3.9c passed on the Oppo and on the emulators; one known cosmetic exception: R5 navigation pill on tablets in landscape, see Backlog) (see "Phase 3 plan") |
-| 4 Packaging + v0.1 | Windows installer, Docker, Linux script, README, release. Ideas (added 2026-12-13, task 3.9 plan): Content-Security-Policy header; run the server as a Windows service (not a console program); handle a changed PC address without rescanning (or document a router DHCP reservation). Added 2026-12-15 (T20, finding 2): downloads made by the app count as backed up at once (the server sends Sha256 in the photo list; the app keeps a download note and checks it against the real file before it counts) | Fresh install on another PC in under 10 minutes |
+| 4A Family-ready on Windows | Windows service + installer (Private-only firewall rule), storage marker + a manual move guide, Content-Security-Policy header, README + Windows release steps (with a router DHCP reservation guide). Plan: "Phase 4A plan" below. The other Phase 4 ideas moved to the Backlog (2026-12-18) | Fresh Windows PC from the README alone in under 10 minutes; pair by QR; back up; PC restart brings the server back without a login; missing disk handled |
 | 5 Extras | Albums, favourites, Wi-Fi auto-backup, export, selection mode (select several items in the timeline and the trash, then act on all of them), tone-map HDR video posters (iPhone HLG videos look flat), real video fullscreen in the app (the WebView has no fullscreen for video: the button is hidden in the app; found in task 3.3b), swipe on to the next photo from the edge of a zoomed photo (left out of task 3.3f), choose which folders of the phone to back up (Phase 3 backs up all photos and videos), a real tablet layout (task 3.R only makes sure nothing is broken on a tablet), remote access via Tailscale with https (Tailscale certificates; then the Tailscale range 100.64.0.0/10 can be looked at again for the app's "home network" rule, see `docs/tasks/3.2-connect-and-login.md`), update the Google code scanner package when the MAUI workload allows the newer AndroidX versions (task 3.5d uses 116.1.0.12; the newest, 116.1.0.17, fails with NU1608) | - |
 | 6 Smart (optional) | Search, face grouping (ONNX) | - |
 
@@ -454,6 +454,26 @@ Progress:
   **Open items:**
   - Flaky test: `DatabaseStartupTests.Database_has_table` failed once because a temp folder was still in use; make its temp folder cleanup reliable.
 
+### Phase 4A plan
+
+Approved 2026-12-18 with the owner's answers Q1 to Q10. Details, sub-steps, checks and the answers:
+`docs/tasks/4.0-phase-4a-overview.md`. In short:
+- **4.1** Windows service + installer: 4.1a the server runs as a Windows service, with a small start-up log in
+  `%ProgramData%\PhotoLibrary\logs` (and the dev server stops reading the real `%ProgramData%` config), 4.1b
+  self-contained win-x64 build, 4.1c Inno Setup installer (service account `NT SERVICE\PhotoLibrary`, delayed automatic
+  start, restart on failure, firewall rule Private only, port 5080, uninstall keeps the photos), 4.1d check `4.1` + task
+  gate (Part B, the real install, only with the owner present for the UAC prompt; otherwise "skipped: needs the owner").
+- **4.2** Storage marker: 4.2a the rules (`photolibrary-library.json` + `LibraryId` in config), 4.2b wired into the
+  start: a missing / wrong folder gives the "library not found" mode (clear message on the web page, `server/info` 503
+  so the phone shows "off", re-check every 30 s, back by itself; never creates an empty library), 4.2c task gate.
+  Moving the library is a written manual guide (README); the automatic move is in the Backlog.
+- **4.3** Content-Security-Policy: 4.3a server header, 4.3b the same policy in the phone app's page + task gate.
+- **4.4** README (SmartScreen warning, manual move guide, router DHCP reservation guide, 4 GB video note) and Windows
+  release steps (a plain installer file on a USB stick, no GitHub Releases): 4.4a, 4.4b.
+- **4.5** Phase 4A gate: 4.5a gate sheet + automated part, 4.5b the owner's install on the old Windows 11 laptop
+  (library on its 300 GB partition; a USB stick library for the missing-disk test), 4.5c results; after it passes,
+  `D:\PhotoLibraryPhase3Gate` is deleted.
+
 ## Risks and open decisions
 
 - Scope creep -> stick to the gates.
@@ -470,8 +490,9 @@ Progress:
     The old photos stay untouched in the old folder. Confusing, but nothing is lost.
   - Drive missing at start: on Windows a missing drive letter stops the server (safe). On Linux an unmounted disk leaves
     an empty mount folder, so a new empty library is made on the system disk. A real risk for Raspberry Pi users.
-  - Proposal for Phase 4 (packaging): a "storage marker" (a library id in the folder and in the config) so the server
-    refuses to start on a wrong or empty folder, and a guided "Move library" for admins.
+  - Phase 4A (task 4.2): a "storage marker" (a library id in the folder and in the config) so the server refuses a
+    wrong or empty folder ("library not found" mode), and a written manual move guide in the README. The automatic
+    "Move library" is in the Backlog.
 - Android developer verification (global 2027) -> installing over USB with `adb` keeps working for development. Before
   the app goes on family phones: a release signing key (outside the repo, with a backup copy) and a free "limited
   distribution" account (up to 20 devices). See D2 in `docs/tasks/3.0-phase-3-overview.md`.
@@ -481,6 +502,25 @@ Open: app name, license (MIT or AGPL-3.0), iOS scope, public or private repo, de
 ## Backlog
 
 Small things to look at later; no phase owns them yet.
+
+**From Phase 4, not in Phase 4A (moved 2026-12-18):**
+- **Automatic Move library (copy and verify from an admin page)**: the server copies the library to a new folder
+  (database with the SQLite backup API), checks file count, sizes and the marker, switches `StorageRoot` and restarts;
+  the old folder is left untouched. Phase 4A only has the written manual move guide (owner's answer Q4, 2026-12-18).
+- **Second copy of the photos** (export / mirror to a second drive; one disk is not a backup). Was a Phase 5 "export" idea.
+- **Downloads made by the app count as backed up at once** (T20, finding 2: the server sends Sha256 in the photo list;
+  the app keeps a download note and checks it against the real file before it counts).
+- **Android developer verification (global 2027): must be done before 2027**, before more family phones get the app
+  (a free "limited distribution" account, up to 20 devices; see D2 in `docs/tasks/3.0-phase-3-overview.md` and item 8 in
+  `docs/tasks/3.9-phase-3-gate.md` section 5).
+- **In-app fix for a changed PC address** (the app finds the same `ServerId` at a new address without a new QR scan).
+  Phase 4A only documents a router DHCP reservation.
+- **Linux package** (self-contained .tar.gz + install script, systemd unit, x64 and ARM64 / Raspberry Pi). The storage
+  marker of 4.2 already covers the "unmounted disk" risk there.
+- **Docker** image + docker-compose.yml (storage root as a volume).
+- **Faster cold start of the app** (about 3 to 4 s in T21; AOT / startup tracing).
+- **Videos over 4 GB** are "Too big" forever (`MaxUploadSizeMb` 4,096): a higher limit, or keep it (Phase 4A only says so in the README).
+- **FFmpeg licence decision** (bundle FFmpeg in the installer or keep "install it yourself"; depends on the app's licence, still open).
 
 - Investigate the file-proxy download variance (876 ms through the app vs ~10 ms from the server in gate 3.9c). (Gate 3.9c, check 3.3
   step A6l: a 3.8 MB original took 876 ms through the app's file proxy in one run and 262 to 577 ms in the next, while the server alone sends

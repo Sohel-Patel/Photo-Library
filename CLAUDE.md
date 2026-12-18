@@ -65,7 +65,7 @@ If you change the project structure, update the map.
 ## Rules (always follow)
 - When a command, setup step or check changes, update docs/developer-guide.md in the same commit.
 - Never hard-code paths, ports or limits. Read them from config: StorageRoot, Port, MaxStorageGb, MinFreeSpaceGb.
-- The app writes only inside StorageRoot, plus its own config file.
+- The app writes only inside StorageRoot, plus its own config file. One exception (owner's decision Q3, 2026-12-18): the server's small start-up log in `%ProgramData%\PhotoLibrary\logs` (the only place it can write when the library disk is missing).
 - Never modify, re-encode or strip metadata from original photos.
 - The server builds every file path itself. Never use a client file name to choose a folder.
 - Every asset endpoint checks that the asset belongs to the logged-in user.
