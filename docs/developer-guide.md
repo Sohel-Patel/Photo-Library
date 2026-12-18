@@ -265,6 +265,21 @@ tests, Linux or Docker: it only becomes a service when the Windows service manag
 
 To try it by hand you need an Administrator PowerShell and a published build; the check for it is `4.1` Part B (task 4.1d).
 
+
+### 3.3b The self-contained Windows build (task 4.1b)
+
+`powershell -ExecutionPolicy Bypass -File deploy\windows\publish.ps1` (about 45 seconds; the PowerShell policy of this PC
+blocks scripts without `-ExecutionPolicy Bypass`) publishes the server for **win-x64, self-contained** (the .NET runtime is
+inside, so the family PC needs no .NET install; not trimmed) with the web app included, into `artifacts\windows\server`
+(about 180 MB, git-ignored; the folder is emptied first). The developer-only `BlazorDebugProxy` folder and
+`appsettings.Development.json` are removed from it. The installer of task 4.1c packs this folder.
+
+- **The version** comes from ONE place: `<Version>` in `Directory.Build.props` (now `0.1.0`). `server/info` shows it, the
+  exe's file version has it, and the installer and the release folder will read it. Raise it there only.
+- **Try it by hand**, never on the real config: make a temp folder with `config.json` = `{ "StorageRoot": "", "Port": 5093 }`
+  and run `PhotoLibrary.Server.exe --ConfigFile <that file> --ListenOnNetwork false`; open `http://localhost:5093`.
+- **Check 2.3 on the published build:** set `PL_SERVER_EXE` to the exe (full path) before running check 2.3. The check then
+  starts that exe (Production environment, own temp config file) instead of the Debug build; a wrong path stops the check.
 ### 3.4 The dev login
 
 The dev account is the admin you made in the setup wizard (3.3). Its name and password are in `PL_DEV_USER` and
@@ -454,7 +469,7 @@ or the task notes; "not timed" means nobody wrote it down.
 | `2.2b` | The server serves the web app at `/` and `/login`, desktop and phone size | dev server | `... --server http://localhost:5080 --check 2.2b` | not timed |
 | `2.2` | Web shell: login, wrong password, reload, automatic refresh (start the server with `--Auth:AccessTokenMinutes 1`), log out | dev server | `... --server http://localhost:5080 --check 2.2` | not timed |
 | `2.2f` | Everything of 2.2 through the network address; two tabs, one refresh | dev server | `... --server http://localhost:5080 --check 2.2f` | not timed |
-| `2.3` | Setup wizard on its own temporary empty server (all steps, restart) | nothing running; port of `--server` free; `dotnet build` first | `... --server http://localhost:5091 --check 2.3` | not timed |
+| `2.3` | Setup wizard on its own temporary empty server (all steps, restart). With `PL_SERVER_EXE` set to the published exe (3.3b) it tests the self-contained build | nothing running; port of `--server` free; `dotnet build` first | `... --server http://localhost:5091 --check 2.3` | not timed |
 | `2.4` | Photo grid: months, squares, lazy loading, a big made-up library on Debug AND a Release build (publishes it, about 30 s). Release must give at least 55 frames/s | dev server | `... --server http://localhost:5080 --check 2.4` | not timed (publishing the Release build alone is about 30 s) |
 | `2.5` | Photo viewer: next/previous over every month, download, video, Back, zoom, swipe, taps | dev server | `... --server http://localhost:5080 --check 2.5` | not timed (it walks the whole library) |
 | `2.6` | Trash on temp copies of `.devdata` (it deletes, so never on the real one) | dev server only for the login | `... --server http://localhost:5080 --check 2.6` | not timed (it copies `.devdata`) |

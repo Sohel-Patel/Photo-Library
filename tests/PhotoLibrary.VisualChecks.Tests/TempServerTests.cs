@@ -30,3 +30,50 @@ public sealed class TempServerTests
         Assert.Throws<VisualCheckException>(() => TempServer.FindRepoRoot(outside));
     }
 }
+
+/// <summary>Which server the wizard check starts: the Debug build, or the self-contained build (task 4.1b).</summary>
+public sealed class TempServerExeTests
+{
+    [Fact]
+    public void WithoutAnExe_TheDebugServerIsStartedWithDotnetRun()
+    {
+        var (program, arguments, folder) = TempServer.BuildCommand(@"C:\repo", @"C:\temp\config.json", serverExe: null);
+
+        Assert.Equal("dotnet", program);
+        Assert.Contains("--no-build", arguments);
+        Assert.Equal(@"C:\repo", folder);
+    }
+
+    [Fact]
+    public void WithAnExe_ThePublishedServerIsStartedAloneInItsOwnFolder()
+    {
+        var (program, arguments, folder) = TempServer.BuildCommand(@"C:\repo", @"C:\temp\config.json", @"C:\pub\PhotoLibrary.Server.exe");
+
+        Assert.Equal(@"C:\pub\PhotoLibrary.Server.exe", program);
+        Assert.Equal(["--ConfigFile", @"C:\temp\config.json"], arguments);
+        Assert.Equal(@"C:\pub", folder);
+    }
+
+    [Fact]
+    public void AlsoWithAnExe_TheTempConfigFileIsAlwaysGiven_SoTheRealProgramDataConfigIsNeverRead()
+    {
+        var (_, arguments, _) = TempServer.BuildCommand(@"C:\repo", @"C:\temp\config.json", @"C:\pub\PhotoLibrary.Server.exe");
+
+        Assert.Contains("--ConfigFile", arguments);
+    }
+
+    [Fact]
+    public void AnExePathThatDoesNotExist_StopsTheCheck_InsteadOfTestingTheDebugBuild()
+    {
+        var before = Environment.GetEnvironmentVariable(TempServer.ServerExeVariable);
+        try
+        {
+            Environment.SetEnvironmentVariable(TempServer.ServerExeVariable, @"C:\does-not-exist\PhotoLibrary.Server.exe");
+            Assert.Throws<VisualCheckException>(TempServer.ReadServerExe);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(TempServer.ServerExeVariable, before);
+        }
+    }
+}

@@ -68,7 +68,7 @@ public sealed class TempServer : IAsyncDisposable
 
         var repoRoot = FindRepoRoot(AppContext.BaseDirectory);
         var serverDll = Path.Combine(repoRoot, "src", "PhotoLibrary.Server", "bin", "Debug", "net10.0", "PhotoLibrary.Server.dll");
-        if (!File.Exists(serverDll))
+        if (ReadServerExe() is null && !File.Exists(serverDll))
         {
             throw new VisualCheckException("The server is not built. Run 'dotnet build' first, then run this check again.");
         }
@@ -92,29 +92,63 @@ public sealed class TempServer : IAsyncDisposable
         }
     }
 
+    /// <summary>The name of the variable that makes the checks start the self-contained build instead of the Debug build.</summary>
+    public const string ServerExeVariable = "PL_SERVER_EXE";
+
+    /// <summary>
+    /// The published server (<c>deploy\windows\publish.ps1</c>) when <c>PL_SERVER_EXE</c> names it, else null (the Debug
+    /// build is used). A wrong path stops the check at once: it must never quietly test the Debug build instead.
+    /// </summary>
+    public static string? ReadServerExe()
+    {
+        var path = Environment.GetEnvironmentVariable(ServerExeVariable);
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return null;
+        }
+
+        if (!File.Exists(path))
+        {
+            throw new VisualCheckException($"{ServerExeVariable} names a file that does not exist: {path}. Run deploy/windows/publish.ps1 first.");
+        }
+
+        return Path.GetFullPath(path);
+    }
+
+    /// <summary>The program and its arguments: <c>dotnet run --no-build</c> (Debug), or the published exe on its own.</summary>
+    public static (string Program, IReadOnlyList<string> Arguments, string WorkingDirectory) BuildCommand(string repoRoot, string configFile, string? serverExe)
+    {
+        if (serverExe is not null)
+        {
+            // The content root is the exe's own folder, like the installed service.
+            return (serverExe, ["--ConfigFile", configFile], Path.GetDirectoryName(serverExe)!);
+        }
+
+        return ("dotnet",
+            ["run", "--project", Path.Combine("src", "PhotoLibrary.Server"), "--no-build", "--no-launch-profile", "--", "--ConfigFile", configFile],
+            repoRoot);
+    }
+
     /// <summary>Starts the built server with its own config file, and writes what it prints to the log file.</summary>
     private static (Process Process, StreamWriter Log) StartProcess(string repoRoot, string configFile, string logFile, bool append)
     {
-        var startInfo = new ProcessStartInfo("dotnet")
+        var serverExe = ReadServerExe();
+        var (program, arguments, workingDirectory) = BuildCommand(repoRoot, configFile, serverExe);
+        var startInfo = new ProcessStartInfo(program)
         {
-            WorkingDirectory = repoRoot,
+            WorkingDirectory = workingDirectory,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
             CreateNoWindow = true,
         };
-        foreach (var argument in new[]
-        {
-            "run", "--project", Path.Combine("src", "PhotoLibrary.Server"), "--no-build", "--no-launch-profile", "--",
-            "--ConfigFile", configFile,
-        })
+        foreach (var argument in arguments)
         {
             startInfo.ArgumentList.Add(argument);
         }
-
         // Development: the server finds the web app's files next to its build. And nothing of this developer's own
         // settings (PHOTOLIBRARY_StorageRoot, ...) may reach the temp server: that would be a real library.
-        startInfo.Environment["ASPNETCORE_ENVIRONMENT"] = "Development";
+        // The published build runs as Production, like an installed server: nothing of the developer's own settings reaches it.`r`n        startInfo.Environment["ASPNETCORE_ENVIRONMENT"] = serverExe is null ? "Development" : "Production";
         foreach (var name in startInfo.Environment.Keys.Where(key => key.StartsWith("PHOTOLIBRARY_", StringComparison.OrdinalIgnoreCase)).ToList())
         {
             startInfo.Environment.Remove(name);
