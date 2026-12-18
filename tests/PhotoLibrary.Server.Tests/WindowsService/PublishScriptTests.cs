@@ -5,18 +5,9 @@ namespace PhotoLibrary.Server.Tests.WindowsService;
 /// <summary>The Windows publish script and the version number, read as text (task 4.1b).</summary>
 public sealed class PublishScriptTests
 {
-    private static string Root()
-    {
-        var folder = new DirectoryInfo(AppContext.BaseDirectory);
-        while (folder is not null && !File.Exists(Path.Combine(folder.FullName, "PhotoLibrary.slnx")))
-        {
-            folder = folder.Parent;
-        }
+    private static string Root() => RepoFiles.Root();
 
-        return folder?.FullName ?? throw new InvalidOperationException("PhotoLibrary.slnx not found");
-    }
-
-    private static string Script() => File.ReadAllText(Path.Combine(Root(), "deploy", "windows", "publish.ps1"));
+    private static string Script() => RepoFiles.Read("deploy", "windows", "publish.ps1");
 
     [Fact]
     public void PublishScript_BuildsWindows64Release()

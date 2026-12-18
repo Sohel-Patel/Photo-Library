@@ -34,6 +34,7 @@ If you change the project structure, update the map.
 ## Commands
 - Sessions run in the main checkout (D:\Workspace\PhotoLibraryDev), not in worktrees, because long worktree paths break the Android build (APT2261/APT2098).
 - Build: `dotnet build`
+- Windows server build and installer (no Administrator): `powershell -ExecutionPolicy Bypass -File deploy\windows\build-installer.ps1 -Publish` → `artifacts\windows\PhotoLibrary-Setup-<version>.exe` (needs Inno Setup 6, installed per user). Never run the installer without the owner: it needs Administrator rights and changes the PC (task 4.1d)
 - Test: `dotnet test`
 - Run the server: `dotnet run --project src/PhotoLibrary.Server`
 - Run the app on the phone (USB cable, USB debugging on, phone unlocked): `dotnet build src/PhotoLibrary.Mobile -t:Run` builds, installs and starts it. `-t:Install` installs only. Never install a Debug build with `adb install`: it uses fast deployment, so the `.apk` alone is not a working app. `adb` is in `%ANDROID_HOME%\platform-tools` (not on the PATH). Build from a folder that is not much deeper than `D:\Workspace\PhotoLibraryDev\.claude\worktrees\<name>` (the Android resource tool fails on very long paths)

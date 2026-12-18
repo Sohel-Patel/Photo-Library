@@ -28,6 +28,7 @@ Related files: `CLAUDE.md` (project rules), `docs/plan.md` (the full plan), `doc
 | Google Chrome | normal install | the visual checks drive Chrome (`Channel = "chrome"`) |
 | Git | any recent | source control |
 | Windows Hypervisor Platform | Windows feature | the emulators need it (see 5.3) |
+| Inno Setup | 6 (we use 6.7.3, installed per user) | builds the Windows installer (see 3.3c) |
 
 Install the .NET parts:
 
@@ -39,6 +40,8 @@ dotnet tool restore
 
 (`dotnet tool restore` installs `dotnet-ef`, the database migration tool, from `dotnet-tools.json`.)
 FFmpeg: `winget install Gyan.FFmpeg` (or any build; the folder must be on the PATH).
+Inno Setup (no Administrator needed): `winget install --id JRSoftware.InnoSetup --exact --scope user --accept-package-agreements --accept-source-agreements`
+(it goes to `%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe`).
 
 On this PC the Android parts live in `D:\Android\sdk` (SDK), `D:\Android\jdk` (JDK 17), `D:\Android\avd` (virtual phones)
 and `D:\Android\keys` (the release key, see section 8). You can use other folders: only the variables below must point to
@@ -249,7 +252,7 @@ file on a dev PC.
 
 ### 3.3a Running the server as a Windows service, and its start-up log
 
-The server can run as a Windows service (task 4.1a; the installer comes in 4.1c). Nothing changes for `dotnet run`, the
+The server can run as a Windows service (task 4.1a; the installer of 4.1c sets it up, see 3.3c). Nothing changes for `dotnet run`, the
 tests, Linux or Docker: it only becomes a service when the Windows service manager starts it (service name
 `PhotoLibrary`). As a service:
 
@@ -261,7 +264,8 @@ tests, Linux or Docker: it only becomes a service when the Windows service manag
   to the Windows Event Log (source `PhotoLibrary`, Application; the installer registers the source, without it only the
   log file has it). `dotnet run` and the tests never write this log.
 - After the setup wizard chose the storage folder it stops with exit code 3 and the service manager must start it
-  again (a Windows service cannot start a second server in the same process). The installer sets this up (task 4.1c).
+  again (a Windows service cannot start a second server in the same process). The installer sets this up (task 4.1c:
+  restart after 5 s on the first failure, `sc failureflag PhotoLibrary 1`).
 
 To try it by hand you need an Administrator PowerShell and a published build; the check for it is `4.1` Part B (task 4.1d).
 
@@ -280,6 +284,32 @@ inside, so the family PC needs no .NET install; not trimmed) with the web app in
   and run `PhotoLibrary.Server.exe --ConfigFile <that file> --ListenOnNetwork false`; open `http://localhost:5093`.
 - **Check 2.3 on the published build:** set `PL_SERVER_EXE` to the exe (full path) before running check 2.3. The check then
   starts that exe (Production environment, own temp config file) instead of the Debug build; a wrong path stops the check.
+
+### 3.3c The Windows installer (task 4.1c)
+
+`powershell -ExecutionPolicy Bypass -File deploy\windows\build-installer.ps1` builds
+`artifacts\windows\PhotoLibrary-Setup-<version>.exe` (about 66 MB, git-ignored) from `artifacts\windows\server` with
+`deploy\windows\PhotoLibrary.iss`. Run it after `publish.ps1`, or add `-Publish` to run both (about 2 minutes). It needs
+Inno Setup 6 (section 1.1; it finds `ISCC.exe` in the per-user or the all-users folder, or use `-Iscc <path>` /
+`PL_ISCC`) and no Administrator. It stops when the published exe has another version than `Directory.Build.props`.
+It only builds the installer: **running it needs Administrator rights and changes this PC** (check 4.1 Part B, task 4.1d).
+
+What the installer does:
+- Files to `C:\Program Files\PhotoLibrary`. An optional page asks for the port (default 5080), only when there is no
+  `%ProgramData%\PhotoLibrary\config.json` yet; a port other than 5080 is written into a new config file. With a config
+  file (upgrade, reinstall) the port is read from it and the file is never changed. Silent install: `/VERYSILENT /PORT=5092`.
+- Windows service `PhotoLibrary`: Automatic (Delayed Start), runs as the limited virtual account `NT SERVICE\PhotoLibrary`,
+  recovery "restart after 5 s" on the first failure and after 60 s on later ones (the count is reset after 1 hour without
+  failures), `sc failureflag PhotoLibrary 1` (so the wizard's exit code 3 restarts it). Started at the end.
+- Event Log source `PhotoLibrary` (Application log; a registry key).
+- Firewall rule `PhotoLibrary`: inbound TCP on the port, for the server exe only, **Private networks only**.
+- Rights for `NT SERVICE\PhotoLibrary`: Modify on `%ProgramData%\PhotoLibrary` (config file, start-up log), Read and run
+  on the program folder. The library folder is made by the service itself in the setup wizard.
+- Upgrade (a newer installer over an older one): stops the service, replaces the files, sets everything again, starts.
+- Uninstall: stops and deletes the service, takes back the folder rights, deletes the firewall rule and the Event Log
+  source. It **never** deletes the photo library or `%ProgramData%\PhotoLibrary` (the config file), and says so.
+- The setup log of a run is `%TEMP%\Setup Log <date> #<n>.txt` (every command and its exit code).
+
 ### 3.4 The dev login
 
 The dev account is the admin you made in the setup wizard (3.3). Its name and password are in `PL_DEV_USER` and
