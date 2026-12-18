@@ -32,7 +32,8 @@ public class MainActivity : MauiAppCompatActivity
         OpenFromNotification(Intent);
 
         // The web view ends above an open keyboard (see KeyboardRoom).
-        KeyboardRoom.Attach(this);
+        // The same listener tells us about every new set of window insets: the bar icon style goes on again then (gate 3.9c).
+        KeyboardRoom.Attach(this, ReapplyBarStyle);
 
         // Our part of the Back button (see AppBackCallback). MAUI keeps its own part: the page's history and leaving the app.
         var controller = IPlatformApplication.Current?.Services.GetService<BackController>();
@@ -95,11 +96,19 @@ public class MainActivity : MauiAppCompatActivity
     // A change of the screen (size, density, turning the phone) without a restart of the activity: Android may draw the navigation
     // pill light again (found by check 3.R on the small tablet on its side, task 3.8e). Put the colours on now and once more a moment
     // later, after Android has rebuilt the bars.
+    // Gate 3.9c: once was not enough (P9L, check 3.R). Now: at once, and again after 150, 400, 700, 1,200 and 2,000 ms; plus on every new set of
+    // window insets (KeyboardRoom), every layout pass (ScreenEdges.Follow), focus gain and resume.
+    private static readonly long[] ReapplyDelaysMs = [150, 400, 700, 1200, 2000];
+
     public override void OnConfigurationChanged(Android.Content.Res.Configuration newConfig)
     {
         base.OnConfigurationChanged(newConfig);
         ReapplyEdges();
-        new Handler(Looper.MainLooper!).PostDelayed(ReapplyEdges, 700);
+        var handler = new Handler(Looper.MainLooper!);
+        foreach (var delay in ReapplyDelaysMs)
+        {
+            handler.PostDelayed(ReapplyEdges, delay);
+        }
     }
 
     private void ReapplyEdges()
@@ -107,6 +116,14 @@ public class MainActivity : MauiAppCompatActivity
         if (!IsDestroyed && IPlatformApplication.Current?.Services.GetService<BackController>() is { } controller)
         {
             ScreenEdges.Reapply(this, controller);
+        }
+    }
+
+    private void ReapplyBarStyle()
+    {
+        if (!IsDestroyed && IPlatformApplication.Current?.Services.GetService<BackController>() is { } controller)
+        {
+            ScreenEdges.ReapplyBarStyle(this, controller);
         }
     }
 

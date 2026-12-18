@@ -42,7 +42,7 @@ public sealed partial class PhoneBackupAccessCheck
         // The go-between answers every "start an upload" with a 400 of its own: the server "refuses" the file three times in a row.
         _proxy!.RefuseUploadStarts = true;
         await d.TapAsync("[data-testid=backup-start]");
-        run.Check(await WaitRunCompleteAsync(180), "B7b. The run ends although the server refuses the file");
+        run.Check(await WaitRunCompleteAsync(180, FinishedOneNotAccepted), "B7b. The run ends although the server refuses the file (the honest headline: the refused file is Not accepted)");
         _proxy.RefuseUploadStarts = false;
         run.Check(_proxy.RefusedStarts >= 3, $"B7b. The server's 400 was answered {_proxy.RefusedStarts} times (the engine tries three times)");
         await d.WaitConditionAsync("document.querySelector('[data-testid=count-not-accepted]') !== null", TimeSpan.FromSeconds(20));
@@ -212,8 +212,12 @@ public sealed partial class PhoneBackupAccessCheck
             lan.MaxBytesPerSecondToServer = 0;
             await WaitEndedAsync("D", "Complete");
             CheckServerHas("D", big);
-            var total = lan.BytesToServer;
-            run.Check(total <= big.Size + 3 * 8 * Megabyte, $"D. The upload went on from its saved place, not from the start ({total:N0} bytes sent for a {big.Size:N0} byte file)");
+            // Only THIS file counts (gate 3.9c, attempt 7: the bytes of the whole port also held other uploads). The server's own log says how it
+            // was started and where each piece began: one start, taken up again from a saved place above 0, no piece twice.
+            var summary = UploadLogReader.ForFile(_server!.ReadLog(), big.Size);
+            run.Note($"D. all bytes through port {WifiCheckPort} (every upload, for information): {lan.BytesToServer:N0}");
+            run.Check(summary.WentOnFromItsSavedPlace,
+                $"D. The upload went on from its saved place, not from the start ({big.Size:N0} byte file: {summary.Starts} start(s), taken up again at {string.Join(", ", summary.ResumeOffsets.Select(o => o.ToString("N0", CultureInfo.InvariantCulture)))}, {summary.RepeatedPieces} piece(s) sent twice, last piece began at {summary.LastOffset:N0})");
             await AssertNothingHeldAsync("D (after the Wi-Fi was off and on)");
             await DropAsync(big);
         }

@@ -79,6 +79,14 @@ public sealed class NotificationArrowTests
         Assert.DoesNotContain(".includes('Backup complete')", screens);
     }
 
+    [Fact]
+    public void B7b_WaitsForTheHonestHeadline_WhenTheServerRefusesTheFile()
+    {
+        var final = File.ReadAllText(Path.Combine(RepoRoot(), "tools", "PhotoLibrary.VisualChecks", "Checks", "PhoneBackupAccessCheck.Final.cs"));
+        Assert.Equal(1, CountOf(final, "WaitRunCompleteAsync(180, FinishedOneNotAccepted)")); // the refused run ends with a Not accepted item
+        Assert.DoesNotContain("WaitRunCompleteAsync(180)", final);
+    }
+
     private static int CountOf(string text, string part)
     {
         var count = 0;

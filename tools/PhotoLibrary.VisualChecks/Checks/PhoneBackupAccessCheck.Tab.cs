@@ -127,7 +127,7 @@ public sealed partial class PhoneBackupAccessCheck
 
             try
             {
-                await step();
+                await GuardTestFilesAsync(step);
             }
             catch (Exception ex) when (ex is VisualCheckException or Microsoft.Playwright.PlaywrightException or TimeoutException)
             {

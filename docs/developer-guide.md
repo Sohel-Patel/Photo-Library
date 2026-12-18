@@ -463,6 +463,13 @@ themselves, nothing is deleted. On a real phone your own notices are left alone.
 100 KB/s, so the backup is still running when Stop is tapped. Android 16 shows the backup notification folded (its Stop button is hidden):
 the check finds the notification's own Expand arrow in the `uiautomator` dump and taps it first.
 
+**Check 3.8, test files and Part D (since gate 3.9c, attempt 7):** every test file a step pushes to the phone is remembered; when a step
+ends with an error, the check takes its files off the phone and the PC in a `finally` block (so the next steps never find leftovers that a
+backup would send too). Part D no longer adds up the bytes of the whole port: it reads the **server's own log** for its file (found by its
+length) and passes only when the file was started once, taken up again at an offset above 0 after the Wi-Fi came back, and no piece was
+sent twice (`Phone/UploadLogReader.cs`). The total of the port is printed for information only. Nothing was loosened: the old rule allowed
+24 MB of resend, the new one allows none.
+
 **What the app says after a backup (since gate 3.9c):** "Backup complete" only when everything is on the server. When items are "Not
 accepted" (the server refused them three times, or does not take their type), the Backup tab says "Backup finished · 1 item could not be
 backed up" and the notification says "Backup finished". The backup's upload connection has no overall time limit: an upload piece is only

@@ -1,5 +1,5 @@
 # Codebase Map
-_Last updated: 2026-12-15 (T20 fixes; Phase 3: tasks 3.1, 3.2a-c, 3.3a-f, 3.4a-d, 3.5a-e, 3.R (a to e), 3.6, 3.7a-d done; 3.8a, 3.8b built; 3.8c built; 3.8d built; 3.8e final gate done)_
+_Last updated: 2026-12-18 (Phase 3 gate 3.9c passed, next Phase 4; ScreenEdges.ApplyBarStyle re-applies bar icon style; T20 fixes; Phase 3: tasks 3.1, 3.2a-c, 3.3a-f, 3.4a-d, 3.5a-e, 3.R (a to e), 3.6, 3.7a-d done; 3.8a, 3.8b built; 3.8c built; 3.8d built; 3.8e final gate done)_
 
 ## Stack
 - .NET 10 (SDK pinned in `global.json`), C#, nullable on, warnings are errors (`Directory.Build.props`)

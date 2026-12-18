@@ -180,14 +180,42 @@ public sealed partial class PhoneBackupAccessCheck
         await _adb.RunAsync(["shell", $"mkdir -p {PhoneFolder}"], _token);
         await _adb.RunAsync(["push", file.LocalPath, $"{PhoneFolder}/{file.Name}"], _token);
         _phoneFiles.Add($"{PhoneFolder}/{file.Name}");
+        _openFiles.Add(file);
         var onPhone = (await _adb.RunAsync(["shell", $"stat -c %s {PhoneFolder}/{file.Name}"], _token)).Trim();
         _run.Check(onPhone == file.Size.ToString(CultureInfo.InvariantCulture), $"The test file {file.Name} is on the phone with its size ({file.Size:N0} bytes)");
         await _adb.RunAsync(["shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", $"file://{PhoneFolder}/{file.Name}"], _token);
     }
 
+    /// <summary>
+    /// Runs one step. When the step ends with an exception, every test file it pushed and did not take off again is taken off the phone and the PC
+    /// (in a <c>finally</c>), so the next steps never find leftovers that a backup would send too (gate 3.9c, attempt 7). With
+    /// <paramref name="dropAlways"/> the files are also taken off when the step simply returns early.
+    /// </summary>
+    private async Task GuardTestFilesAsync(Func<Task> step, bool dropAlways = false)
+    {
+        var mark = _openFiles.Count;
+        var ended = false;
+        try
+        {
+            await step();
+            ended = true;
+        }
+        finally
+        {
+            if (!ended || dropAlways)
+            {
+                foreach (var file in _openFiles.Skip(mark).ToList())
+                {
+                    await DropAsync(file);
+                }
+            }
+        }
+    }
+
     /// <summary>Takes a big test file off the phone and the PC again (the next scenario makes its own).</summary>
     private async Task DropAsync(TestFile file)
     {
+        _openFiles.Remove(file);
         await _adb.RunAsync(["shell", $"rm -f {PhoneFolder}/{file.Name}"], CancellationToken.None);
         await _adb.RunAsync(["shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", $"file://{PhoneFolder}/{file.Name}"], CancellationToken.None);
         try
@@ -337,17 +365,17 @@ public sealed partial class PhoneBackupAccessCheck
         if (only.Length > 0)
         {
             run.Note("NOT a formal run: only the steps " + string.Join(", ", only) + " were asked for (PL_CHECK_38_ONLY_STEPS)");
-            if (only.Contains("B3")) { await StepB3StopFromTheNotificationAsync(); }
-            if (only.Contains("C2")) { await StepC2SwipedAwayAsync(); }
+            if (only.Contains("B3")) { await GuardTestFilesAsync(StepB3StopFromTheNotificationAsync); }
+            if (only.Contains("C2")) { await GuardTestFilesAsync(StepC2SwipedAwayAsync); }
             return;
         }
 
         if (partB && !onlyTab)
         {
-            await StepB1RunAndCompleteAsync();
-            await StepB2SecondRunAsync();
-            await StepB3StopFromTheNotificationAsync();
-            await StepB4BatteryAndWifiAsync();
+            await GuardTestFilesAsync(StepB1RunAndCompleteAsync);
+            await GuardTestFilesAsync(StepB2SecondRunAsync);
+            await GuardTestFilesAsync(StepB3StopFromTheNotificationAsync);
+            await GuardTestFilesAsync(StepB4BatteryAndWifiAsync);
         }
 
         if (partB)
@@ -358,9 +386,9 @@ public sealed partial class PhoneBackupAccessCheck
 
         if (partC && !onlyTab)
         {
-            await StepC1ScreenOffAndDozeAsync();
-            await StepC2SwipedAwayAsync();
-            await StepC3AndroidTimeLimitAsync();
+            await GuardTestFilesAsync(StepC1ScreenOffAndDozeAsync);
+            await GuardTestFilesAsync(StepC2SwipedAwayAsync);
+            await GuardTestFilesAsync(StepC3AndroidTimeLimitAsync);
         }
     }
 }

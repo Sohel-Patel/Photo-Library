@@ -7,7 +7,7 @@
 - The full plan is in `docs/plan.md`. Before a task, read only the sections you need (Storage design, Data model, API and backup flow, Security, Solution structure, Roadmap).
 
 ## Current phase
-Phase 3: Android app (.NET MAUI Blazor Hybrid, `src/PhotoLibrary.Mobile`). Do not build anything from a later phase unless I ask.
+Phase 4 (Phase 3, the Android app in `src/PhotoLibrary.Mobile`, passed its gate on 2026-12-18). Read the Phase 4 section of `docs/plan.md` first. Do not build anything from a later phase unless I ask.
 (Update this line when a phase gate passes.)
 
 ## Navigation

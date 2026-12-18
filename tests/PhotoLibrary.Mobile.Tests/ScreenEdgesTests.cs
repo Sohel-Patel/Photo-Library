@@ -77,8 +77,9 @@ public class ScreenEdgesTests
         var code = MobileProjectFiles.Read("Platforms", "Android", "ScreenEdges.cs");
 
         Assert.Contains("viewerOpen ? AndroidColor.Black", code);
-        Assert.Contains("AppearanceLightStatusBars = !viewerOpen", code);
-        Assert.Contains("AppearanceLightNavigationBars = !viewerOpen", code);
+        Assert.Contains("var light = !viewerOpen", code);
+        Assert.Contains("AppearanceLightStatusBars = light", code);
+        Assert.Contains("AppearanceLightNavigationBars = light", code);
         Assert.Contains("SetBackgroundDrawable", code); // the strips and the band beside the page on its side
         Assert.Contains("SetStatusBarColor", code); // Android below 15 has its own bar colour (the theme's purple)
         Assert.Contains("SetNavigationBarColor", code);
@@ -93,8 +94,7 @@ public class ScreenEdgesTests
         var activity = MobileProjectFiles.Read("Platforms", "Android", "MainActivity.cs");
 
         Assert.Contains("GlobalLayout", code);
-        Assert.Contains("IconsAreRight", code);
-        Assert.Contains("AppearanceLightNavigationBars == !viewerOpen", code);
+        Assert.Contains("AppearanceLightNavigationBars = light", code);
         Assert.Contains("GlobalLayout -= OnLayout", code); // and it stops when the activity ends
         Assert.Contains("OnConfigurationChanged", activity);
         Assert.Contains("OnWindowFocusChanged", activity);
@@ -104,7 +104,7 @@ public class ScreenEdgesTests
     public void MainActivity_GivesTheKeyboardItsRoom_AtStart()
     {
         // Task 3.Rd (R6): on Android 15+ the window does not shrink for the keyboard, so the app does it.
-        Assert.Contains("KeyboardRoom.Attach(this)", MobileProjectFiles.Read("Platforms", "Android", "MainActivity.cs"));
+        Assert.Contains("KeyboardRoom.Attach(this, ReapplyBarStyle)", MobileProjectFiles.Read("Platforms", "Android", "MainActivity.cs"));
     }
 
     [Fact]
@@ -134,5 +134,65 @@ public class ScreenEdgesTests
 
         Assert.Contains("ScreenEdges.Follow(this, controller)", activity);
         Assert.Contains("ScreenEdges.Reapply", activity);
+    }
+
+    // ---- Gate 3.9c: the pale navigation pill on a small tablet on its side (P9L), second fix ----
+
+    [Fact]
+    public void TheBarStyle_IsSetThroughAndroidsOwnStyleApi_AndThroughTheCompatController()
+    {
+        var code = MobileProjectFiles.Read("Platforms", "Android", "ScreenEdges.cs");
+
+        Assert.Contains("public static void ApplyBarStyle(Activity activity, bool viewerOpen)", code);
+        Assert.Contains("window.InsetsController is { } platform", code);
+        Assert.Contains("platform.SetSystemBarsAppearance(light ? mask : 0, mask)", code); // light on the page, none on the black viewer
+        Assert.Contains("WindowInsetsControllerAppearance.LightStatusBars | WindowInsetsControllerAppearance.LightNavigationBars", code);
+        Assert.Contains("OperatingSystem.IsAndroidVersionAtLeast(30)", code);
+        Assert.Contains("compat.AppearanceLightNavigationBars = light", code); // Android 10 and older
+    }
+
+    [Fact]
+    public void TheBarStyle_IsSetEveryTime_NotOnlyWhenAReadBackValueLooksWrong()
+    {
+        var code = MobileProjectFiles.Read("Platforms", "Android", "ScreenEdges.cs");
+
+        Assert.DoesNotContain("IconsAreRight", code); // the old "compare, then set" read a stale value on the small tablet
+        Assert.Contains("void OnLayout(object? sender, EventArgs e) => ApplyBarStyle(activity, shown);", code);
+        Assert.Contains("ApplyBarStyle(activity, viewerOpen);", code); // Apply (the full colouring) ends with it
+    }
+
+    [Fact]
+    public void TheBarStyle_GoesOnAgain_OnEveryNewSetOfWindowInsets()
+    {
+        var room = MobileProjectFiles.Read("Platforms", "Android", "KeyboardRoom.cs");
+        var activity = MobileProjectFiles.Read("Platforms", "Android", "MainActivity.cs");
+
+        Assert.Contains("public static void Attach(Activity activity, Action? insetsChanged = null)", room);
+        Assert.Contains("v.Post(changed)", room);
+        Assert.Contains("return insets;", room); // the insets are still passed on unchanged
+        Assert.Contains("KeyboardRoom.Attach(this, ReapplyBarStyle)", activity);
+        Assert.Contains("ScreenEdges.ReapplyBarStyle(this, controller)", activity);
+    }
+
+    [Fact]
+    public void TheEdges_AreReapplied_OnEveryConfigurationChange_SeveralTimes_OnFocusAndOnResume()
+    {
+        var activity = MobileProjectFiles.Read("Platforms", "Android", "MainActivity.cs");
+
+        Assert.Contains("ReapplyDelaysMs = [150, 400, 700, 1200, 2000]", activity);
+        Assert.Contains("foreach (var delay in ReapplyDelaysMs)", activity);
+        Assert.Contains("handler.PostDelayed(ReapplyEdges, delay)", activity);
+        Assert.Contains("if (hasFocus && IPlatformApplication.Current?.Services.GetService<BackController>() is { } controller)", activity);
+        Assert.Contains("protected override void OnResume()", activity);
+        Assert.Matches(@"OnResume\(\)[\s\S]{0,300}ScreenEdges\.Reapply\(this, controller\)", activity);
+    }
+
+    [Fact]
+    public void TheViewerStillGetsLightIconsOnBlack_AndThePagesDarkIconsOnLight()
+    {
+        var code = MobileProjectFiles.Read("Platforms", "Android", "ScreenEdges.cs");
+
+        Assert.Contains("var light = !viewerOpen;", code); // the viewer: no "light bar" flag = light icons on black
+        Assert.Contains("viewerOpen ? AndroidColor.Black", code);
     }
 }

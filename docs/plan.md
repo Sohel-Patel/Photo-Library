@@ -231,7 +231,7 @@ Rule: `Core` knows nothing about HTTP or the database provider.
 | 0 Foundations | Git repo, solution, config, storage root, logging | `dotnet build` and `dotnet test` pass on my PC |
 | 1 Server MVP | Setup, login, upload + duplicate check, EXIF, thumbnails, timeline API, startup check (last task) | 1,000 test photos uploaded, no duplicates, all thumbnails ready |
 | 2 Web app | Wizard, login, timeline grid, viewer, download, trash, video posters and swipe on videos (task 2.7) | Whole library scrolls smoothly in a browser. **Passed 2026-12-06** (see "Phase 2 gate result"). **Phase 2 done 2026-12-07:** task 2.7 (video posters, swipe on videos) passed its phone test |
-| 3 Android app | QR pairing, Backup now, status ("Backup complete" only after assets/check), browse, download | Full phone backs up; shutdown mid-upload resumes. **In progress: tasks 3.1 and 3.2 done 2026-12-07, task 3.3 (with the viewer polish 3.3e and 3.3f) and task 3.4 (server on / off) done 2026-12-08** (see "Phase 3 plan") |
+| 3 Android app | QR pairing, Backup now, status ("Backup complete" only after assets/check), browse, download | Full phone backs up; shutdown mid-upload resumes. **Phase 3 done 2026-12-18** (gate 3.9c passed on the Oppo and on the emulators; one known cosmetic exception: R5 navigation pill on tablets in landscape, see Backlog) (see "Phase 3 plan") |
 | 4 Packaging + v0.1 | Windows installer, Docker, Linux script, README, release. Ideas (added 2026-12-13, task 3.9 plan): Content-Security-Policy header; run the server as a Windows service (not a console program); handle a changed PC address without rescanning (or document a router DHCP reservation). Added 2026-12-15 (T20, finding 2): downloads made by the app count as backed up at once (the server sends Sha256 in the photo list; the app keeps a download note and checks it against the real file before it counts) | Fresh install on another PC in under 10 minutes |
 | 5 Extras | Albums, favourites, Wi-Fi auto-backup, export, selection mode (select several items in the timeline and the trash, then act on all of them), tone-map HDR video posters (iPhone HLG videos look flat), real video fullscreen in the app (the WebView has no fullscreen for video: the button is hidden in the app; found in task 3.3b), swipe on to the next photo from the edge of a zoomed photo (left out of task 3.3f), choose which folders of the phone to back up (Phase 3 backs up all photos and videos), a real tablet layout (task 3.R only makes sure nothing is broken on a tablet), remote access via Tailscale with https (Tailscale certificates; then the Tailscale range 100.64.0.0/10 can be looked at again for the app's "home network" rule, see `docs/tasks/3.2-connect-and-login.md`), update the Google code scanner package when the MAUI workload allows the newer AndroidX versions (task 3.5d uses 116.1.0.12; the newest, 116.1.0.17, fails with NU1608) | - |
 | 6 Smart (optional) | Search, face grouping (ONNX) | - |
@@ -408,6 +408,8 @@ are in `docs/tasks/2.7-video-improvements.md` (approved plan; it also says what 
 - **Where the checks' temp copies go (decided 2026-12-07):** C: is almost full (about 12 GB free) and each copy is 4.7 GB, so the visual checks now put their copies in `PhotoLibrary.VisualChecks` next to the repo (`D:\Workspace\PhotoLibrary.VisualChecks`; `PL_VISUALCHECKS_FOLDER` chooses another place). The 100 ms limit of check 2.4 stays. After the change check 2.4 passed in its one run (Release 58.2 to 58.7 frames/s, slowest frame 84 ms). One run does not prove the cause (a copy on C: plus Windows Defender was only a guess); if a single slow frame comes back, look again.
 - **Phase 2 is done.** Next: Phase 3, the Android app.
 
+- **Phase 3 is done (2026-12-18).** Gate 3.9c passed with one known cosmetic exception (rule R5, navigation pill on tablets in landscape P9L/P10L, intermittent on the emulator; see Backlog). Details: `docs/tasks/3.9-phase-3-gate.md` section 11. Next: Phase 4.
+
 ### Phase 3 note: when a backup is complete
 
 The last tus PATCH does not say whether the server kept the file (see "Confirming an upload").
@@ -483,3 +485,9 @@ Small things to look at later; no phase owns them yet.
 - Investigate the file-proxy download variance (876 ms through the app vs ~10 ms from the server in gate 3.9c). (Gate 3.9c, check 3.3
   step A6l: a 3.8 MB original took 876 ms through the app's file proxy in one run and 262 to 577 ms in the next, while the server alone sends
   it in about 10 ms; details in `docs/tasks/3.9-phase-3-gate.md` section 11.)
+- **Rare native crash in libmonosgen after force-stop and restart** (seen once in the Debug app in gate 3.9c attempt 7: SIGSEGV, null pointer,
+  5 s after the start that followed a force-stop, on a WebView worker thread running C# code; never again in 29 more kills; the library has
+  no symbols, so the function is unknown; logs in `D:\Workspace\PhotoLibrary.VisualChecks\gate-3.9c\attempt8`; details in
+  `docs/tasks/3.9-phase-3-gate.md` section 11). The owner accepted it as a known Debug-app risk. **If it ever happens again, it becomes top priority.**
+- **Navigation pill pale or missing on tablets in landscape (P9L/P10L), intermittent, emulator; two fixes tried (3.8d, 3.9c); revisit with a real tablet.**
+  Rule R5 of check 3.R; a known cosmetic exception of gate 3.9c for P9L and P10L only (details in `docs/tasks/3.9-phase-3-gate.md` section 11.x).

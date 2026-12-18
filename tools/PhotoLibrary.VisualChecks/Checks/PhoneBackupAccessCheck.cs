@@ -52,6 +52,8 @@ public sealed partial class PhoneBackupAccessCheck : IVisualCheck
     private LinkProxy? _proxy;
     private string _tempFolder = "";
     private readonly List<string> _phoneFiles = [];
+    // The test files pushed by a step and not yet taken off again (gate 3.9c, attempt 7: a step that aborted left its big file on the phone).
+    private readonly List<TestFile> _openFiles = [];
     private bool _installedNew;
 
     public async Task RunAsync(CheckRun run, DevApi? api, CancellationToken cancellationToken)
@@ -142,13 +144,13 @@ public sealed partial class PhoneBackupAccessCheck : IVisualCheck
                     }
                     else
                     {
-                        await PartDAsync();
+                        await GuardTestFilesAsync(PartDAsync, dropAlways: true);
                     }
                 }
 
                 if (parts.Contains("R"))
                 {
-                    await PartRAsync();
+                    await GuardTestFilesAsync(PartRAsync);
                 }
             }
             catch (Exception ex) when (ex is VisualCheckException or PlaywrightException or TimeoutException)

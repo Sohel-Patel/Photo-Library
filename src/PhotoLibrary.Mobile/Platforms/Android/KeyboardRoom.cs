@@ -16,12 +16,19 @@ namespace PhotoLibrary.Mobile;
 /// </summary>
 internal sealed class KeyboardRoom : Java.Lang.Object, IOnApplyWindowInsetsListener
 {
-    /// <summary>Puts the listener on the activity's content view.</summary>
-    public static void Attach(Activity activity)
+    private readonly Action? _insetsChanged;
+
+    private KeyboardRoom(Action? insetsChanged) => _insetsChanged = insetsChanged;
+
+    /// <summary>
+    /// Puts the listener on the activity's content view. <paramref name="insetsChanged"/> is called after every new set of window insets
+    /// (turning the phone, the keyboard, the bars): the screen edges put the bar icon style on again there (gate 3.9c).
+    /// </summary>
+    public static void Attach(Activity activity, Action? insetsChanged = null)
     {
         if (activity.FindViewById(Android.Resource.Id.Content) is { } content)
         {
-            ViewCompat.SetOnApplyWindowInsetsListener(content, new KeyboardRoom());
+            ViewCompat.SetOnApplyWindowInsetsListener(content, new KeyboardRoom(insetsChanged));
         }
     }
 
@@ -41,6 +48,11 @@ internal sealed class KeyboardRoom : Java.Lang.Object, IOnApplyWindowInsetsListe
         if (v.PaddingBottom != room)
         {
             v.SetPadding(v.PaddingLeft, v.PaddingTop, v.PaddingRight, room);
+        }
+
+        if (_insetsChanged is { } changed)
+        {
+            v.Post(changed); // after Android has finished with these insets
         }
 
         return insets;
