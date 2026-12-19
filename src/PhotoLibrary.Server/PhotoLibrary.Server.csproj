@@ -12,6 +12,13 @@
     <PackageReference Include="tusdotnet" />
   </ItemGroup>
 
+  <!-- Task 4.1d: "dotnet publish" marks the build as published, so the server reads its settings (appsettings.json) and the
+       web app from its own program folder, also when it is started from another folder. "dotnet run" and the tests are not
+       published builds and keep the normal content root. -->
+  <ItemGroup Condition="'$(_IsPublishing)' == 'true'">
+    <AssemblyMetadata Include="PhotoLibrary.PublishedBuild" Value="true" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\PhotoLibrary.Core\PhotoLibrary.Core.csproj" />
     <ProjectReference Include="..\PhotoLibrary.Data\PhotoLibrary.Data.csproj" />

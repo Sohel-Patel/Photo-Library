@@ -31,5 +31,7 @@ public static class CheckList
         new GateSeedCheck(),
         new GateUnseedCheck(),
         new GateProofCheck(),
+        new WindowsServiceCheck(),
+        new InstalledServiceCheck(),
     ];
 }

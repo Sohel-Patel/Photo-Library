@@ -129,6 +129,9 @@ public sealed class TempServer : IAsyncDisposable
             repoRoot);
     }
 
+    /// <summary>The ASP.NET Core environment of the temp server: Development for the Debug build, Production for the published exe.</summary>
+    public static string EnvironmentFor(string? serverExe) => serverExe is null ? "Development" : "Production";
+
     /// <summary>Starts the built server with its own config file, and writes what it prints to the log file.</summary>
     private static (Process Process, StreamWriter Log) StartProcess(string repoRoot, string configFile, string logFile, bool append)
     {
@@ -148,7 +151,8 @@ public sealed class TempServer : IAsyncDisposable
         }
         // Development: the server finds the web app's files next to its build. And nothing of this developer's own
         // settings (PHOTOLIBRARY_StorageRoot, ...) may reach the temp server: that would be a real library.
-        // The published build runs as Production, like an installed server: nothing of the developer's own settings reaches it.`r`n        startInfo.Environment["ASPNETCORE_ENVIRONMENT"] = serverExe is null ? "Development" : "Production";
+        // The published build runs as Production, like an installed server: nothing of the developer's own settings reaches it.
+        startInfo.Environment["ASPNETCORE_ENVIRONMENT"] = EnvironmentFor(serverExe);
         foreach (var name in startInfo.Environment.Keys.Where(key => key.StartsWith("PHOTOLIBRARY_", StringComparison.OrdinalIgnoreCase)).ToList())
         {
             startInfo.Environment.Remove(name);

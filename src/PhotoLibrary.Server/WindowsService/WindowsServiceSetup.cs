@@ -16,15 +16,32 @@ public static class WindowsServiceSetup
     public static bool IsRunningAsService => WindowsServiceHelpers.IsWindowsService();
 
     /// <summary>
-    /// The builder options. A service starts with System32 as its current folder, so the content root must be the
-    /// program folder; it has to be given here, because the host builder refuses to change it later.
+    /// The builder options. A service starts with System32 as its current folder, and a published server may be started
+    /// from any folder (a shortcut, a command prompt), so for both the content root must be the program folder; it has to
+    /// be given here, because the host builder refuses to change it later.
     /// </summary>
     public static WebApplicationOptions CreateOptions(string[] args) =>
         new()
         {
             Args = args,
-            ContentRootPath = IsRunningAsService ? AppContext.BaseDirectory : null,
+            ContentRootPath = ChooseContentRoot(IsRunningAsService, IsPublishedBuild, AppContext.BaseDirectory),
         };
+
+    /// <summary>
+    /// The program folder for a service or a published build; null (the current folder, the normal rule) for
+    /// <c>dotnet run</c> and the tests, which find their settings and web app files in the project folder.
+    /// </summary>
+    public static string? ChooseContentRoot(bool isService, bool isPublishedBuild, string programFolder) =>
+        isService || isPublishedBuild ? programFolder : null;
+
+    /// <summary>The metadata that <c>dotnet publish</c> puts into the server (see PhotoLibrary.Server.csproj).</summary>
+    public const string PublishedBuildMetadata = "PhotoLibrary.PublishedBuild";
+
+    /// <summary>True for a build made by <c>dotnet publish</c> (the installer's build); false for <c>dotnet build</c> / <c>dotnet run</c>.</summary>
+    public static bool IsPublishedBuild { get; } =
+        typeof(WindowsServiceSetup).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), inherit: false)
+            .OfType<System.Reflection.AssemblyMetadataAttribute>()
+            .Any(attribute => attribute.Key == PublishedBuildMetadata && attribute.Value == "true");
 
     /// <summary>Registers the Windows service host. It does nothing unless the service manager started the process.</summary>
     public static WebApplicationBuilder UsePhotoLibraryWindowsService(this WebApplicationBuilder builder)

@@ -521,6 +521,10 @@ Small things to look at later; no phase owns them yet.
 - **Faster cold start of the app** (about 3 to 4 s in T21; AOT / startup tracing).
 - **Videos over 4 GB** are "Too big" forever (`MaxUploadSizeMb` 4,096): a higher limit, or keep it (Phase 4A only says so in the README).
 - **FFmpeg licence decision** (bundle FFmpeg in the installer or keep "install it yourself"; depends on the app's licence, still open).
+- **Run check 4.1 Part B once from a NON-Administrator shell** (owner's choice, 2026-12-19), to prove the UAC self-restart path:
+  check 4.1 starts check `4.1-service` with `runas`, the owner clicks Yes, the lines come back through `part-b.log`. In 4.1d the
+  shell was already Administrator, so Part B ran in the same process and this path never ran for real (only its command line is
+  unit-tested).
 
 - Investigate the file-proxy download variance (876 ms through the app vs ~10 ms from the server in gate 3.9c). (Gate 3.9c, check 3.3
   step A6l: a 3.8 MB original took 876 ms through the app's file proxy in one run and 262 to 577 ms in the next, while the server alone sends

@@ -15,6 +15,12 @@ public interface IVisualCheck
     /// </summary>
     bool NeedsLogin => true;
 
+    /// <summary>
+    /// True only for a check that another check starts as a second process (check 4.1 starts 4.1-service as Administrator). It does not
+    /// take the one-check-at-a-time lock (its parent holds it) and refuses to run when no check holds the lock.
+    /// </summary>
+    bool RunsInsideAnotherCheck => false;
+
     /// <param name="api">Logged in; null when <see cref="NeedsLogin"/> is false.</param>
     Task RunAsync(CheckRun run, DevApi? api, CancellationToken cancellationToken);
 }

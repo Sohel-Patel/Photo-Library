@@ -63,6 +63,13 @@ public sealed class TempServerExeTests
     }
 
     [Fact]
+    public void DebugServer_RunsAsDevelopment_PublishedExe_AsProduction()
+    {
+        Assert.Equal("Development", TempServer.EnvironmentFor(serverExe: null));
+        Assert.Equal("Production", TempServer.EnvironmentFor(@"C:\pub\PhotoLibrary.Server.exe"));
+    }
+
+    [Fact]
     public void AnExePathThatDoesNotExist_StopsTheCheck_InsteadOfTestingTheDebugBuild()
     {
         var before = Environment.GetEnvironmentVariable(TempServer.ServerExeVariable);

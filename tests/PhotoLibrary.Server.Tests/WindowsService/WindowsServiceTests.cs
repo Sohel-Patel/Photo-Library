@@ -34,6 +34,34 @@ public sealed class WindowsServiceTests : IDisposable
     }
 
     [Fact]
+    public void PublishedBuild_UsesItsProgramFolder_EvenWhenStartedFromAnotherFolder()
+    {
+        Assert.Equal(@"C:\Program Files\PhotoLibrary\", WindowsServiceSetup.ChooseContentRoot(isService: false, isPublishedBuild: true, @"C:\Program Files\PhotoLibrary\"));
+    }
+
+    [Fact]
+    public void Service_UsesItsProgramFolder()
+    {
+        Assert.Equal(@"C:\app\", WindowsServiceSetup.ChooseContentRoot(isService: true, isPublishedBuild: false, @"C:\app\"));
+    }
+
+    [Fact]
+    public void DotnetRunAndTests_KeepTheNormalContentRoot()
+    {
+        Assert.Null(WindowsServiceSetup.ChooseContentRoot(isService: false, isPublishedBuild: false, @"C:\app\"));
+        Assert.False(WindowsServiceSetup.IsPublishedBuild); // the tests use a normal build, not a published one
+    }
+
+    [Fact]
+    public void OnlyDotnetPublish_MarksTheBuildAsPublished()
+    {
+        var project = RepoFiles.Read("src", "PhotoLibrary.Server", "PhotoLibrary.Server.csproj");
+
+        Assert.Contains("<ItemGroup Condition=\"'$(_IsPublishing)' == 'true'\">", project);
+        Assert.Contains($"<AssemblyMetadata Include=\"{WindowsServiceSetup.PublishedBuildMetadata}\" Value=\"true\" />", project);
+    }
+
+    [Fact]
     public void NotAService_ContentRootIsLeftAlone()
     {
         var options = WindowsServiceSetup.CreateOptions(["--Port", "5081"]);

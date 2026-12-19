@@ -267,7 +267,7 @@ tests, Linux or Docker: it only becomes a service when the Windows service manag
   again (a Windows service cannot start a second server in the same process). The installer sets this up (task 4.1c:
   restart after 5 s on the first failure, `sc failureflag PhotoLibrary 1`).
 
-To try it by hand you need an Administrator PowerShell and a published build; the check for it is `4.1` Part B (task 4.1d).
+To try it by hand you need an Administrator PowerShell and a published build; the check for it is `4.1` Part B (task 4.1d, section 7.3).
 
 
 ### 3.3b The self-contained Windows build (task 4.1b)
@@ -308,7 +308,14 @@ What the installer does:
 - Upgrade (a newer installer over an older one): stops the service, replaces the files, sets everything again, starts.
 - Uninstall: stops and deletes the service, takes back the folder rights, deletes the firewall rule and the Event Log
   source. It **never** deletes the photo library or `%ProgramData%\PhotoLibrary` (the config file), and says so.
-- The setup log of a run is `%TEMP%\Setup Log <date> #<n>.txt` (every command and its exit code).
+- The setup log of a run is `%TEMP%\Setup Log <date> #<n>.txt` (every command and its exit code); `/LOG=<file>` writes it there instead.
+- Silent uninstall: `"C:\Program Files\PhotoLibrary\unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART`. It copies itself to
+  `%TEMP%` and the first process ends at once: wait until the service and `unins000.exe` are gone.
+- **The published exe can be started from any folder.** `dotnet publish` marks the build as published (assembly metadata
+  `PhotoLibrary.PublishedBuild`, only when `_IsPublishing` is true), and a published build or a service reads `appsettings.json`
+  and the web app from its own program folder. `dotnet run` and the tests keep the normal rule (the current folder). Before
+  this fix (task 4.1d) a published exe started from another folder stopped at once with "ShutdownTimeoutSeconds must be
+  between 1 and 120, but it is 0".
 
 ### 3.4 The dev login
 
@@ -514,6 +521,7 @@ or the task notes; "not timed" means nobody wrote it down.
 | `3.R` | The app on every screen size (pretend phones), rules R1 to R9, writes a report | phone or emulator, `dotnet build` first | `... --check 3.R --device <serial>` | about 10 min on the Oppo, much longer on the emulator (run in slices with `PL_CHECK_3R_PROFILES`) |
 | `3.R-restore` | A helper: puts a phone back (size, density, rotation) after a killed 3.R | phone | `... --check 3.R-restore --device <serial>` | seconds |
 | `3.R-web` | The web app at 10 window sizes, zoom 200 %, bigger text; report | nothing running | `... --server http://localhost:5091 --check 3.R-web` | not timed |
+| `4.1` | Windows server. A: the published exe on a temp config (setup and normal mode, web app at 2 sizes, writes nothing outside its temp folder). B (only with `PL_CHECK_41_OWNER_PRESENT=1`): installs the real service on port 5092, checks it, uninstalls, puts the PC back (section 7.3) | `build-installer.ps1 -Publish` first; for B the owner at the PC (UAC prompt) | `... --server http://localhost:5091 --check 4.1` | A about 1 min; A + B about 4 min |
 | `emulator-start` / `emulator-stop` | Start / stop the emulator (5.3) | HAP enabled | see 5.3 | 20 to 90 s |
 | `3.9-seed` / `3.9-unseed` / `3.9-proof` | Gate helpers: put the test library on the phone, take it away, read-only proof of counts and resumes | phone, gate server | see the task file `docs/tasks/3.9-phase-3-gate.md` | minutes |
 
@@ -547,6 +555,35 @@ one of the three tries; only the server refusing a file does.
 original was on the picture, split into wait (the double tap itself), download (Wi-Fi, server and the app's file proxy) and decode, for
 example `IMG_1.jpg: 1090 ms = wait 11 + download 876 (3.8 MB) + decode 203`. On a real phone it passes when the **median** of the three is at
 most 1 second and **no single zoom takes more than 2 seconds**. On an emulator the times are only printed.
+
+### 7.3 Check 4.1 Part B: the real installer on this PC (task 4.1d)
+
+Part B installs a real Windows service, so it **only runs with `PL_CHECK_41_OWNER_PRESENT=1`** (the owner is at the PC). Without it,
+Part B prints "skipped: needs the owner" and the run is not a full gate run of task 4.1. When the check is not already running as
+Administrator it starts itself again as Administrator (check `4.1-service`; never run that one by hand): Windows shows ONE UAC
+prompt, click Yes. Its lines then appear with `B|` in front; the full text is `part-b.log` in the screenshot folder. In an
+Administrator PowerShell there is no prompt and Part B runs in the same process.
+
+1. Build first: `powershell -ExecutionPolicy Bypass -File deploy\windows\build-installer.ps1 -Publish`.
+2. In PowerShell: `$env:PL_CHECK_41_OWNER_PRESENT = '1'`, then
+   `dotnet run --project tools/PhotoLibrary.VisualChecks -- --server http://localhost:5091 --check 4.1`.
+
+It refuses to start next to a real installation (a `PhotoLibrary` service, `C:\Program Files\PhotoLibrary`, a firewall rule
+`PhotoLibrary`, `%ProgramData%\PhotoLibrary\config.json`, an "Installed apps" entry, or something on port 5092). It uses port
+**5092** (never the dev server's 5080) and a temp library in `D:\Workspace\PhotoLibrary.VisualChecks\4.1-<id>` (never
+`D:\PhotoLibraryGate`). Steps: silent install `/PORT=5092`; Automatic (Delayed Start), `NT SERVICE\PhotoLibrary` (also read from
+the running process), recovery 5 s / 60 s / 60 s with a reset after 1 hour, failure flag, SID type; Event Log source; ONE firewall
+rule, Private only, TCP 5092, the installed exe; the config file with the port, and Modify rights on its folder; the start-up
+log; the web app on 5092; a normal `sc stop` does NOT restart it; the wizard's storage step: the service stops with exit code 3
+and comes back by itself after about 5 s, the wizard goes on (the rest of the wizard is done too); `taskkill /F`: it comes back
+by itself (the second failure within the hour, so after about 60 s); upgrade = the installer again WITHOUT `/PORT`: the config
+file byte for byte the same, still 5092, the same library, the admin can log in; uninstall: service, rule, Event Log source,
+"Installed apps" entry and program folder gone, config file and library kept, no rights left for the service account.
+
+At the end it always puts the PC back (also after a failure): uninstall if needed, temp library deleted,
+`%ProgramData%\PhotoLibrary` deleted only if it did not exist before, an Event Log source that was there before is put back
+with the same values; then the PC is compared with the state before. The setup logs (`install.log`, `upgrade.log`,
+`uninstall.log`) and the service's start-up log (`service-startup-<date>.log`) are copied to the screenshot folder.
 
 ### 7.2 The "checks per step" rule (from `CLAUDE.md`)
 

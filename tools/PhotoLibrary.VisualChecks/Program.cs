@@ -26,8 +26,16 @@ if (!VisualCheckOptions.TryParse(args, checks.Select(check => check.Name).ToList
 var selected = checks.Single(check => check.Name == options!.CheckName);
 
 // One check at a time (task 3.Rc-1): two checks share the phone, the ports and the temp folders. The lock is let go when this process ends.
-using var checkLock = CheckLock.TryTake(CheckLock.DefaultFile, selected.Name, out var lockHolder);
-if (checkLock is null)
+// A check that another check starts as a second process (4.1-service) runs under its parent's lock.
+var lockHolder = "";
+using var checkLock = selected.RunsInsideAnotherCheck ? null : CheckLock.TryTake(CheckLock.DefaultFile, selected.Name, out lockHolder);
+if (selected.RunsInsideAnotherCheck && !CheckLock.IsHeld(CheckLock.DefaultFile))
+{
+    Console.Error.WriteLine($"Check {selected.Name} is started by another check (see --help) and does not run on its own.");
+    return 2;
+}
+
+if (!selected.RunsInsideAnotherCheck && checkLock is null)
 {
     Console.Error.WriteLine(CheckLock.RefusalMessage(selected.Name, lockHolder));
     return 2;
