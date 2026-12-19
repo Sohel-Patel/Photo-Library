@@ -216,6 +216,24 @@ public sealed partial class PhoneBackupAccessCheck
             // was started and where each piece began: one start, taken up again from a saved place above 0, no piece twice.
             var summary = UploadLogReader.ForFile(_server!.ReadLog(), big.Size);
             run.Note($"D. all bytes through port {WifiCheckPort} (every upload, for information): {lan.BytesToServer:N0}");
+            var lockedAnswers = UploadLogReader.ExplainFile(_server!.ReadLog(), big.Size).Count(l => l.Contains("answer 423", StringComparison.Ordinal));
+            run.Note($"D. the server answered 423 Locked {lockedAnswers} time(s) to this file (it still held the cut request; the app must wait, not start over)");
+            if (!summary.WentOnFromItsSavedPlace)
+            {
+                // Added in the 4.3 gate: show exactly what happened to THIS file, so a failure can be understood from the output alone.
+                run.Note($"D. diagnosis: Wi-Fi was switched back on at {resumedAt.ToLocalTime():HH:mm:ss} (the times below are this computer's clock)");
+                foreach (var line in UploadLogReader.ExplainFile(_server!.ReadLog(), big.Size))
+                {
+                    run.Note("D. server log of the big file: " + line);
+                }
+
+                var phoneLog = await _adb.RunAsync(["logcat", "-d", "-v", "time", "-s", "PhotoLibrary:V", "AndroidRuntime:E"], _token);
+                foreach (var line in phoneLog.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Length > 0).TakeLast(30))
+                {
+                    run.Note("D. phone log: " + line);
+                }
+            }
+
             run.Check(summary.WentOnFromItsSavedPlace,
                 $"D. The upload went on from its saved place, not from the start ({big.Size:N0} byte file: {summary.Starts} start(s), taken up again at {string.Join(", ", summary.ResumeOffsets.Select(o => o.ToString("N0", CultureInfo.InvariantCulture)))}, {summary.RepeatedPieces} piece(s) sent twice, last piece began at {summary.LastOffset:N0})");
             await AssertNothingHeldAsync("D (after the Wi-Fi was off and on)");

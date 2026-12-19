@@ -24,6 +24,72 @@ public static class UploadLogReader
         @"HTTP (?<method>POST|HEAD|PATCH) /api/v1/uploads(?:/(?<id>[0-9a-f]+-[0-9a-f]+))? responded (?<status>\d+) .*?\[(?:Upload-Length (?<length>\d+)|Upload-Offset (?<offset>\d+))\]",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
+    // Like Request, but the bracket at the end is optional: a failed answer (404, 409 ...) has none, and a diagnosis needs it too.
+    private static readonly Regex AnyUploadRequest = new(
+        @"HTTP (?<method>POST|HEAD|PATCH|DELETE) /api/v1/uploads(?:/(?<id>[0-9a-f]+-[0-9a-f]+))? responded (?<status>\d+)(?: .*?\[(?:Upload-Length (?<length>\d+)|Upload-Offset (?<offset>\d+))\])?",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// For a failure message: the server-log lines of the uploads of ONE file (found by its length), each with a plain label: a new upload was
+    /// created (POST), the offset the server answered (HEAD), a piece the app sent starting at an offset (PATCH, with the status the server answered).
+    /// Other files' lines are left out.
+    /// </summary>
+    public static List<string> ExplainFile(IEnumerable<string> logLines, long uploadLength)
+    {
+        ArgumentNullException.ThrowIfNull(logLines);
+        var result = new List<string>();
+        var ours = new HashSet<string>();
+        var inOurs = false;
+        var starts = 0;
+        foreach (var line in logLines)
+        {
+            var m = AnyUploadRequest.Match(line);
+            if (!m.Success)
+            {
+                continue;
+            }
+
+            var time = line.Length >= 10 && line[0] == '[' ? line[1..9] : "?";
+            var method = m.Groups["method"].Value;
+            var status = m.Groups["status"].Value;
+            if (method == "POST")
+            {
+                inOurs = m.Groups["length"].Success && long.Parse(m.Groups["length"].Value) == uploadLength && status == "201";
+                if (inOurs)
+                {
+                    starts++;
+                    result.Add($"{time}  NEW UPLOAD CREATED (POST, answer {status}, start number {starts}, length {uploadLength:N0})");
+                }
+
+                continue;
+            }
+
+            if (!m.Groups["id"].Success)
+            {
+                continue;
+            }
+
+            var id = m.Groups["id"].Value;
+            if (inOurs && ours.Count == starts - 1)
+            {
+                ours.Add(id);
+            }
+
+            if (!ours.Contains(id))
+            {
+                continue;
+            }
+
+            var offset = m.Groups["offset"].Success ? long.Parse(m.Groups["offset"].Value) : -1;
+            var shortId = id[^6..];
+            result.Add(method == "DELETE" ? $"{time}  app DELETED the upload (answer {status}, upload ...{shortId})" : method == "HEAD"
+                ? $"{time}  server answered HEAD: it has {offset:N0} bytes (answer {status}, upload ...{shortId})"
+                : $"{time}  app sent a piece (PATCH) starting at {offset:N0}, server answered {status} (upload ...{shortId})");
+        }
+
+        return result;
+    }
+
     public static FileUploadLogSummary ForFile(IEnumerable<string> logLines, long uploadLength)
     {
         ArgumentNullException.ThrowIfNull(logLines);

@@ -100,6 +100,27 @@ public sealed class PhoneAppCheck : IVisualCheck
         run.Check(!errorBarShown, "Blazor's error bar (#blazor-error-ui) is not shown");
         run.CheckBrowserErrors();
 
+        // Step 7b (task 4.3b): the Content-Security-Policy is really active in the phone's page, not only written in index.html.
+        // It runs AFTER the console check, because a blocked script writes a (wanted) "Refused to execute inline script" line.
+        var proof = await page.EvaluateAsync<CspProof>(
+            """
+            () => new Promise(resolve => {
+                const result = { meta: null, directive: null, ran: false };
+                const meta = document.querySelector('meta[http-equiv="Content-Security-Policy"]');
+                result.meta = meta ? meta.getAttribute('content') : null;
+                document.addEventListener('securitypolicyviolation', e => { result.directive = e.violatedDirective; }, { once: true });
+                const script = document.createElement('script');
+                script.textContent = 'window.__plCspRan = true;';
+                document.head.appendChild(script);
+                setTimeout(() => { result.ran = window.__plCspRan === true; resolve(result); }, 400);
+            })
+            """);
+        run.Check(
+            proof.Meta is not null && proof.Meta.Contains("script-src 'self';") && !proof.Meta.Contains("unsafe-eval") && !proof.Meta.Contains("*"),
+            $"The phone's page has the Content-Security-Policy meta tag (script-src 'self', no eval, no *): {proof.Meta}");
+        run.Check(!proof.Ran && proof.Directive is not null && proof.Directive.StartsWith("script-src", StringComparison.Ordinal),
+            $"The policy is active: an inline script put into the page is blocked (script ran: {proof.Ran}, violated directive: {proof.Directive ?? "none"})");
+
         // Step 8: the app stays installed (and running).
         run.Check(await app.ProcessIdAsync(cancellationToken) is not null, "The app is still running and stays installed on the phone");
     }
@@ -175,4 +196,12 @@ public sealed class PhoneAppCheck : IVisualCheck
 
     internal static async Task<string> Text(IPage page, string testId) =>
         (await page.Locator($"[data-testid={testId}]").InnerTextAsync()).Trim();
+}
+
+/// <summary>What step 7b of check 3.1 reads from the phone's page (task 4.3b).</summary>
+internal sealed class CspProof
+{
+    public string? Meta { get; set; }
+    public string? Directive { get; set; }
+    public bool Ran { get; set; }
 }

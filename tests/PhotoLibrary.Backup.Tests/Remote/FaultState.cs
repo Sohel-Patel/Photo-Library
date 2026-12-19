@@ -81,6 +81,36 @@ internal sealed class FaultState
 
     private (HttpStatusCode Status, string Text)? _startAnswer;
 
+    /// <summary>
+    /// The next <paramref name="count"/> HEAD or PATCH requests for an upload are answered 423 Locked by the pretend network (the real server does
+    /// this while it still holds an upload for an earlier request that was cut: Wi-Fi off and on in the middle of a piece).
+    /// </summary>
+    public void LockUploadFor(int count)
+    {
+        lock (_lock)
+        {
+            _lockedAnswers = count;
+        }
+    }
+
+    internal bool TakeLockedAnswer(HttpRequestMessage request)
+    {
+        lock (_lock)
+        {
+            var isUploadCall = (request.Method == HttpMethod.Head || request.Method == HttpMethod.Patch)
+                               && (request.RequestUri?.AbsolutePath.Contains("/uploads/", StringComparison.Ordinal) ?? false);
+            if (!isUploadCall || _lockedAnswers <= 0)
+            {
+                return false;
+            }
+
+            _lockedAnswers--;
+            return true;
+        }
+    }
+
+    private int _lockedAnswers;
+
     /// <summary>The server does everything the n-th PATCH from now on asks for, but the client never gets the answer (a timeout at the end of the last piece).</summary>
     public void LoseAnswerOfPatch(int patchNumber) => Plan(patchNumber, FaultKind.LoseAnswer, 0);
 
@@ -159,6 +189,11 @@ internal sealed class FaultHandler(FaultState state) : DelegatingHandler
         if (state.TakeStartAnswer(request) is { } answer)
         {
             return new HttpResponseMessage(answer.Status) { Content = new StringContent(answer.Text) };
+        }
+
+        if (state.TakeLockedAnswer(request))
+        {
+            return new HttpResponseMessage(HttpStatusCode.Locked) { Content = new StringContent("Upload is locked.") };
         }
 
         if (request.Method == HttpMethod.Head && state.PretendHeadOffset is { } headOffset)

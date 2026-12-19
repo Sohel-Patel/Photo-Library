@@ -51,9 +51,27 @@ public sealed class TempServer : IAsyncDisposable
     /// <summary>The content of the temp config file: no StorageRoot (the wizard chooses it) and the port of the check.</summary>
     public static string BuildConfigJson(int port) => $$"""{ "StorageRoot": "", "Port": {{port}} }""";
 
-    /// <summary>The folder with PhotoLibrary.slnx, searched upwards from <paramref name="startFolder"/>.</summary>
-    public static string FindRepoRoot(string startFolder)
+    /// <summary>The folder with PhotoLibrary.slnx, searched upwards from <paramref name="startFolder"/> (or the checkout named by PL_CHECK_REPO_ROOT).</summary>
+    public static string FindRepoRoot(string startFolder) =>
+        FindRepoRoot(startFolder, Environment.GetEnvironmentVariable("PL_CHECK_REPO_ROOT"));
+
+    /// <summary>
+    /// For finding out whether a problem is new (4.3 gate): <paramref name="otherCheckout"/> (the variable PL_CHECK_REPO_ROOT) names ANOTHER checkout, for
+    /// example a clone of an older commit on a short path. The check then builds and installs THAT checkout's app and starts THAT checkout's server,
+    /// while this tool's own code (and its Windows firewall permission, which belongs to this program's path) is the one that runs.
+    /// </summary>
+    public static string FindRepoRoot(string startFolder, string? otherCheckout)
     {
+        if (!string.IsNullOrWhiteSpace(otherCheckout))
+        {
+            if (!File.Exists(Path.Combine(otherCheckout, "PhotoLibrary.slnx")))
+            {
+                throw new VisualCheckException($"PL_CHECK_REPO_ROOT is '{otherCheckout}', but there is no PhotoLibrary.slnx in it.");
+            }
+
+            return Path.GetFullPath(otherCheckout);
+        }
+
         for (var folder = new DirectoryInfo(startFolder); folder is not null; folder = folder.Parent)
         {
             if (File.Exists(Path.Combine(folder.FullName, "PhotoLibrary.slnx")))

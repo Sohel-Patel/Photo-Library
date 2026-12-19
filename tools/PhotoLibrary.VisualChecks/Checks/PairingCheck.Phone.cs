@@ -357,13 +357,13 @@ public sealed partial class PairingCheck
         // 8. A public plain-http address is refused before anything is sent.
         private async Task Step8PublicHttpAsync()
         {
-            var linesBefore = _server!.RequestLines().Count;
+            var linesBefore = NonStatusLines().Count; var scanStarted = DateTime.Now;
             var text = QrText("http://8.8.8.8:5080", _serverId.ToString("N"), RandomCode());
             var outcome = await ScanAsync(text, "B8-public-http");
             run.Check(
                 outcome.Kind == "scan-error" && outcome.Text.StartsWith("Plain http only works on your home network", StringComparison.Ordinal),
                 $"[8] A QR with http://8.8.8.8:5080: the home-network message ({outcome})");
-            run.Check(_server!.RequestLines().Count == linesBefore, "[8] Nothing was sent: the server's log has no new request");
+            CheckNothingSent(linesBefore, scanStarted, "[8] Nothing was sent: the server's log has no new request");
         }
 
         // 9. Text that is not a pairing code.
@@ -371,12 +371,12 @@ public sealed partial class PairingCheck
         {
             foreach (var (text, label, shot) in new[] { ("hello world", "plain text", "B9a-plain-text"), ("https://example.com/", "a web site link", "B9b-web-link") })
             {
-                var linesBefore = _server!.RequestLines().Count;
+                var linesBefore = NonStatusLines().Count; var scanStarted = DateTime.Now;
                 var outcome = await ScanAsync(text, shot);
                 run.Check(
                     outcome.Kind == "scan-error" && outcome.Text == "This is not a PhotoLibrary pairing code.",
                     $"[9] {label}: \"This is not a PhotoLibrary pairing code.\" ({outcome})");
-                run.Check(_server!.RequestLines().Count == linesBefore, $"[9] {label}: nothing was sent");
+                CheckNothingSent(linesBefore, scanStarted, $"[9] {label}: nothing was sent");
             }
         }
 
@@ -606,6 +606,30 @@ public sealed partial class PairingCheck
         // ---------------------------------------------------------------------------------------------------------------
         // helpers: the server's side
         // ---------------------------------------------------------------------------------------------------------------
+
+        // Every request of the server's log except the app's own background calls (BackgroundRequests: the "Server is on" polling and the login renewal), which run
+        // 30 seconds by itself and once made "nothing was sent" fail in the 4.3 gate. Anything a scan sends is not one of those.
+        // The server's own log lines (with the clock time) of every request except those status polls.
+        private List<string> NonStatusLines() => _server!.ReadLog()
+            .Where(line => line.Contains("HTTP ", StringComparison.Ordinal) && line.Contains(" responded ", StringComparison.Ordinal)
+                           && !BackgroundRequests.IsBackground(line))
+            .ToList();
+
+        // "Nothing was sent": and when it was, say exactly which request (method, path, time) and when the scan began and ended.
+        private void CheckNothingSent(int linesBefore, DateTime scanStarted, string text)
+        {
+            var now = NonStatusLines();
+            var added = now.Skip(linesBefore).ToList();
+            run.Check(added.Count == 0, text);
+            if (added.Count > 0)
+            {
+                run.Note($"   scan began {scanStarted:HH:mm:ss.fff}, checked {DateTime.Now:HH:mm:ss.fff}; the server logged {added.Count} new request(s):");
+                foreach (var line in added)
+                {
+                    run.Note("   server log: " + line.Trim());
+                }
+            }
+        }
 
         private int PairRequests() => _server!.RequestLines().Count(line => line == "POST /api/v1/devices/pair");
 

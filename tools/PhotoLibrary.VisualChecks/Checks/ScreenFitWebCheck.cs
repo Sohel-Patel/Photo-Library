@@ -516,6 +516,24 @@ public sealed class ScreenFitWebCheck : IVisualCheck
         }
     }
 
+    // A stopped server (or the virus scanner right behind it) can hold the folder for a moment: "Access is denied" on the first try
+    // (seen in the 4.3b gate). Try again for up to 10 seconds; a folder that stays locked still fails the check.
+    private async Task MoveWhenReleasedAsync(string from, string to)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                Directory.Move(from, to);
+                return;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && attempt < 20)
+            {
+                await Task.Delay(500, _token);
+            }
+        }
+    }
+
     // Task 4.2c: the "library not found" page (the server's library folder is missing), at the same four sizes as the wizard.
     // A temporary server makes its library, is stopped, the folder is renamed away (a "disk that is not connected"), and it starts again.
     private async Task LibraryNotFoundScreensAsync()
@@ -525,7 +543,7 @@ public sealed class ScreenFitWebCheck : IVisualCheck
             new System.Text.Json.Nodes.JsonObject { ["StorageRoot"] = Path.Combine(folder, "library"), ["Port"] = port }.ToJsonString());
         await server.StopServerAsync();
         var library = Path.Combine(server.Folder, "library");
-        Directory.Move(library, library + "-away");
+        await MoveWhenReleasedAsync(library, library + "-away");
         await server.StartServerAsync(_token);
         _run.ExpectErrorAnswer("/api/v1/", 503);
 

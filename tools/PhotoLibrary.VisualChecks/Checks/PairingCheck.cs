@@ -271,7 +271,12 @@ public sealed partial class PairingCheck : IVisualCheck
 
         // ---- Leaving the page cancels a code nobody used ----
         var third = await MakeCodeAsync(page, "pairing-new-code");
-        await page.GetByTestId("nav-photos").ClickAsync();
+        // Wait for the page's own "cancel this code" request to be answered before a phone tries the code: probing at once raced
+        // with it (seen once in the 4.3 gate: the probe came first and the phone paired).
+        await page.RunAndWaitForResponseAsync(
+            () => page.GetByTestId("nav-photos").ClickAsync(),
+            response => response.Request.Method == "DELETE" && response.Url.Contains("/pairing-codes/", StringComparison.Ordinal),
+            new PageRunAndWaitForResponseOptions { Timeout = 15_000 });
         await page.GetByTestId("timeline").WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Attached, Timeout = 30_000 }); // the library is empty: the grid has no height
         var cancelled = false;
         for (var i = 0; i < 10 && !cancelled; i++)

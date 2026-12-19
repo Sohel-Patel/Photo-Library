@@ -39,6 +39,12 @@ public enum ServerProblem
     /// <summary>The server has another number of bytes than the app thought (a 409 on a piece). Ask HEAD, then go on from there.</summary>
     OffsetChanged,
 
+    /// <summary>
+    /// 423: the server is still busy with an earlier request for this upload (a cut connection it has not noticed yet: Wi-Fi that went off in the
+    /// middle of a piece). The upload is fine. Wait a few seconds and ask again; never a try, never a reason to start the file over.
+    /// </summary>
+    Locked,
+
     /// <summary>The phone's own file could not be opened or read. Not the server's fault, not a network failure.</summary>
     LocalFile,
 }
@@ -76,6 +82,7 @@ public class ServerResult
         409 => ServerProblem.Conflict,
         413 => ServerProblem.TooBig,
         507 => ServerProblem.NoRoom,
+        423 => ServerProblem.Locked, // the upload is busy with an earlier request: wait and ask again
         408 or 429 => ServerProblem.ServerError, // "try later", not "the server will not take it"
         >= 500 => ServerProblem.ServerError,
         _ => ServerProblem.Refused,

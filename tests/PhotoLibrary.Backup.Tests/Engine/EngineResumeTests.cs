@@ -181,6 +181,71 @@ public sealed class EngineResumeTests
         Assert.Equal(0, (await h.Kit.ItemAsync(id)).Tries);
     }
 
+
+    // ---------------------------------------------------------------- 423 Locked (gate 4.3)
+    // The Wi-Fi goes off and on in the middle of a piece. The server has not noticed the cut yet and still holds the upload for the old request,
+    // so the first HEAD after the Wi-Fi is back is answered 423. The app used to count that as a failed try, delete the half upload and start the
+    // whole file again from byte 0 (found on the Oppo with an 85 MB file, check 3.8 Part D).
+
+    [Fact]
+    public async Task ServerStillHoldsTheUpload_HeadAnswers423_TheRunWaitsAndGoesOnFromTheOffset_NoSecondStartAndNoTry()
+    {
+        await using var h = await EngineHarness.StartAsync();
+        var id = h.AddPhoto("a.jpg", seed: 1, size: Size);
+        using var stop = StopDuringThirdPiece(h);
+        await h.RunAsync(stop.Token);
+        h.Faults.AfterWrite = null;
+        var saved = (await h.Kit.ItemAsync(id)).LastOffset;
+        Assert.True(saved >= 20_000, $"LastOffset was {saved}");
+        h.Faults.LockUploadFor(4); // four asks in a row: 423
+
+        var result = await h.MoveClockWhileWaitingAsync(h.RunAsync(), TimeSpan.FromSeconds(3));
+
+        Assert.Equal(BackupRunKind.Complete, result.Kind);
+        Assert.Equal(1, h.UploadStarts);                      // the same upload was continued, never started over
+        Assert.Equal(0, (await h.Kit.ItemAsync(id)).Tries);   // waiting is not a try
+        Assert.DoesNotContain(h.Faults.Seen, r => r.Method == "DELETE"); // and the half upload was not thrown away
+        var sentFrom = h.Faults.Seen.Where(r => r.Method == "PATCH").Select(r => r.UploadOffset).ToList();
+        Assert.DoesNotContain(0L, sentFrom.Skip(1));          // after the first piece of the first run no piece began at 0 again
+        Assert.True(await h.ServerHasAsync(h.BytesOf(id)));
+    }
+
+    [Fact]
+    public async Task ServerAnswers423ToAPiece_TheRunWaitsAndGoesOnFromTheOffset_NoSecondStartAndNoTry()
+    {
+        await using var h = await EngineHarness.StartAsync();
+        var id = h.AddPhoto("a.jpg", seed: 1, size: Size);
+        var locked = 0;
+        h.Faults.AfterWrite = _ =>
+        {
+            if (h.PatchCount >= 2 && Interlocked.Exchange(ref locked, 1) == 0)
+            {
+                h.Faults.LockUploadFor(3); // the answers after this piece: 423 for the next three calls
+            }
+        };
+
+        var result = await h.MoveClockWhileWaitingAsync(h.RunAsync(), TimeSpan.FromSeconds(3));
+
+        Assert.Equal(BackupRunKind.Complete, result.Kind);
+        Assert.Equal(1, h.UploadStarts);
+        Assert.Equal(0, (await h.Kit.ItemAsync(id)).Tries);
+        Assert.True(await h.ServerHasAsync(h.BytesOf(id)));
+    }
+
+    [Fact]
+    public async Task UploadStaysLockedForever_AfterTheLimitOneTryIsCounted_TheRunDoesNotHangOrSpin()
+    {
+        await using var h = await EngineHarness.StartAsync();
+        var id = h.AddPhoto("a.jpg", seed: 1, size: Size);
+        h.Faults.LockUploadFor(1_000_000);
+
+        var result = await h.MoveClockWhileWaitingAsync(h.RunAsync(), TimeSpan.FromSeconds(30), giveUpAfterSeconds: 120);
+
+        Assert.Equal(BackupRunKind.Complete, result.Kind); // the run ends (a file that could not be backed up is told in the summary, not as a failed run)
+        var item = await h.Kit.ItemAsync(id);
+        Assert.Equal(3, item.Tries);                                // every 5 minutes of 423 is ONE try, and three tries end it...
+        Assert.Equal(BackupItemState.NotAccepted, item.State);      // ...as "not accepted" (another chance later), not an endless loop
+    }
     [Fact]
     public async Task UploadFinishedWhileTheAppWasClosed_IsConfirmedWithoutSendingAnything()
     {

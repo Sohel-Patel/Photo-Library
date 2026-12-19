@@ -369,7 +369,28 @@ carries three headers, set by the first middleware (`Server/Security/SecurityHea
 If the web app is blocked by the policy the browser console says "Refused to ... because it violates the following Content Security
 Policy directive". Every visual check fails on a console error, so a block is found by the checks. When you add something that loads
 from another address (a font, a map, a script), change the policy string AND the tests in `Server.Tests/Security/SecurityHeadersTests.cs`.
-The phone app's own page is not served by the server and has its own policy (task 4.3b).
+
+**The phone app's page (task 4.3b).** The phone page (`https://0.0.0.1/`, `Mobile/wwwroot/index.html`) is served by the app itself, so the
+server's header never reaches it. It has the same policy as a `<meta http-equiv="Content-Security-Policy">` tag, the first thing in
+`<head>` (a meta policy only covers what comes after it). The text is:
+`default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self';
+font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'`. Differences from the server policy (the only two; a test keeps it so):
+
+1. **No `'wasm-unsafe-eval'`** in `script-src`: the app has no WebAssembly (the page runs `blazor.webview.js`).
+2. **No `frame-ancestors`**: a meta tag cannot carry it (the browser ignores it and logs a console error). It is not needed: the page is the app's
+   own WebView, no website can put it in a frame.
+
+Nothing else is needed for the app: photos and videos are asked from the page's own address (`https://0.0.0.1/api/v1/files/...`, the app fetches
+them from the server, `AppFileRequests`), the server API is called by .NET code (not by the page), and zoomed pictures are `blob:`. There is no
+inline script or inline event handler in the page, the screens or the shared scripts (`PagePolicyTests` scans them; Blazor's `@onclick` is a
+listener, not an inline attribute). Debug inspection (`WebViewCheck`, Playwright over the WebView's debug socket) still works: it does not need
+`eval` in the page. If a policy block happens, the WebView console says "Refused to ... Content Security Policy"; every phone check fails on a
+console error. **When you change one policy, change the other and the tests** (`Mobile.Tests/PagePolicyTests.cs`,
+`Server.Tests/Security/PhonePagePolicyMatchesServerTests.cs`).
+
+**Running a check against another checkout (gate 4.3).** To find out whether a failure is new, clone the repo to a SHORT path (for example `D:\PLB`, because the Android build fails on long paths), check out the older commit, run `dotnet build` there, then run the check from your normal folder with `PL_CHECK_REPO_ROOT=D:\PLB`: the check builds and installs THAT checkout's app and starts THAT checkout's server, but this folder's check code runs. Do not run the check program from the clone itself: Windows Firewall asks once per program path and an unanswered prompt becomes a Block rule that only an Administrator can remove (it breaks Part D of 3.8 and Part B of 3.5, which listen for the phone). Never check out another commit in your working folder.
+
+**423 Locked after a cut (gate 4.3).** When the Wi-Fi goes off and on in the middle of a piece, the server may still hold the upload for the old request for a while and answers HEAD or PATCH with 423. The backup engine waits (3 s steps, 5 minutes at most) and keeps the upload; check 3.8 Part D prints how often it saw a 423 and, if it fails, the big file's own server-log lines (`UploadLogReader.ExplainFile`).
 
 ### 3.4 The dev login
 
@@ -565,7 +586,7 @@ or the task notes; "not timed" means nobody wrote it down.
 | `2.5` | Photo viewer: next/previous over every month, download, video, Back, zoom, swipe, taps | dev server | `... --server http://localhost:5080 --check 2.5` | not timed (it walks the whole library) |
 | `2.6` | Trash on temp copies of `.devdata` (it deletes, so never on the real one) | dev server only for the login | `... --server http://localhost:5080 --check 2.6` | not timed (it copies `.devdata`) |
 | `2.7` | Video posters on a temp copy, without and with FFmpeg | dev server for the login, `ffmpeg` on PATH | `... --server http://localhost:5080 --check 2.7` | about 2 min + the copy |
-| `3.1` | The app installs and starts on the phone; Connect screen | phone | `... --server http://localhost:5091 --check 3.1 --device <serial>` | about 1 min |
+| `3.1` | The app installs and starts on the phone; Connect screen; the Content-Security-Policy is live in the page (an inline script is blocked, task 4.3b) | phone | `... --server http://localhost:5091 --check 3.1 --device <serial>` | about 1 min |
 | `3.2` | Connect, login, wrong addresses, saved login safe, other server, log out | phone, `dotnet build` first | `... --check 3.2 --device <serial>` | about 3.5 min |
 | `3.3` | Photos, viewer, video, Download, trash, Back (Part A over home Wi-Fi on the dev library, Part B on its own small library) | phone **on the home Wi-Fi**, dev server | `... --server http://localhost:5080 --check 3.3 --device <serial>` | 8 to 15 min |
 | `3.4` | "Server is on / off" chip (and "library not found", step 9) | phone, `dotnet build` first | `... --check 3.4 --device <serial>` | 12 to 15 min |

@@ -2,6 +2,12 @@
 <html lang="en">
 <head>
     <meta charset="utf-8" />
+    <!-- Task 4.3b: the same policy as the server (Server/Security/SecurityHeaders.cs), as a meta tag, because this page is served by the
+         app itself and not by the server. It must come BEFORE every link and script. Differences from the server policy, on purpose:
+         (1) no 'wasm-unsafe-eval': the app has no WebAssembly; (2) no frame-ancestors: a meta tag cannot set it (the browser ignores
+         it and writes a console error), and this page is the app's own WebView, no website can put it in a frame.
+         Photos, videos and the API all go to this page's own address (the app fetches the server's files for it), so 'self' is enough. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <title>PhotoLibrary</title>
     <base href="/" />

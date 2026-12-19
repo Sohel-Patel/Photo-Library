@@ -168,6 +168,7 @@ public sealed partial class BackupEngine
         // B. Ask where the server is, send what is missing, and check. Round and round until it ends.
         var failuresWithoutProgress = 0;
         var resumes = 0; // "the server has fewer bytes than I sent" after a send that looked complete: a server that keeps doing that must not loop for ever
+        DateTimeOffset? lockedSince = null; // since when the server answers 423 ("busy with an earlier request"), null when it does not
         long? lastSeenOffset = null; // what HEAD said last time: more bytes now is progress, also when the answer of the piece was lost
         while (true)
         {
@@ -179,6 +180,21 @@ public sealed partial class BackupEngine
                 // Finished and removed (the app died before it confirmed), or expired. The check says which.
                 return await SettleByCheckAsync(run, item, sentByThisPhone: true, "The server lost the half upload.", ct);
             }
+
+            if (head.Problem == ServerProblem.Locked)
+            {
+                // The server still holds the upload for an earlier request that was cut (Wi-Fi off and on): it lets go after a while. The
+                // upload is fine; wait and ask again. Never a try, never a new upload.
+                lockedSince ??= _time.GetUtcNow();
+                if (!await WaitWhileLockedAsync(run, lockedSince.Value, ct))
+                {
+                    return Attempt.Failed("The server kept the upload locked for too long.");
+                }
+
+                continue;
+            }
+
+            lockedSince = null;
 
             if (!head.Ok)
             {
@@ -302,6 +318,16 @@ public sealed partial class BackupEngine
 
                     continue; // HEAD says where the server is
 
+                case ServerProblem.Locked:
+                    // A piece was answered 423: the same as a locked HEAD. HEAD (at the top of the loop) says where the server is.
+                    lockedSince ??= _time.GetUtcNow();
+                if (!await WaitWhileLockedAsync(run, lockedSince.Value, ct))
+                    {
+                        return Attempt.Failed("The server kept the upload locked for too long.");
+                    }
+
+                    continue;
+
                 case ServerProblem.LoginEnded:
                     throw new RunEndedException(new BackupRunResult(
                         BackupRunKind.LoginEnded, "You are logged out. Log in again to go on with the backup."));
@@ -321,6 +347,23 @@ public sealed partial class BackupEngine
                     return Attempt.Failed($"The server did not take the file: {sent.Message ?? sent.Problem.ToString()}");
             }
         }
+    }
+
+    /// <summary>
+    /// The server answered 423 (still busy with an earlier, cut request for this upload). Waits a few seconds (gate 4.3). False: it has been
+    /// locked for longer than <see cref="BackupEngineOptions.UploadLockedWaitLimit"/>; the caller counts one try.
+    /// </summary>
+    private async Task<bool> WaitWhileLockedAsync(RunState run, DateTimeOffset since, CancellationToken ct)
+    {
+        if (_time.GetUtcNow() - since >= _options.UploadLockedWaitLimit)
+        {
+            return false;
+        }
+
+        await GateAsync(run, ct);
+        run.Progress.Update(p => p with { Stage = BackupStage.WaitingForServer, Reason = null }); // the next HEAD and piece put "Uploading" back
+        await Task.Delay(_options.UploadLockedRetryInterval, _time, ct);
+        return true;
     }
 
     private void OnBytesHanded(RunState run, BackupItemInfo item, long total, ref long handed)

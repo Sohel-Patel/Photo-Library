@@ -49,6 +49,16 @@ public sealed class BackupEngineOptions
     public int MaxServerFailuresInARow { get; init; } = 5;
 
     /// <summary>
+    /// A request for an upload answered 423 (the server still holds the upload for an earlier, cut request): how long to wait before asking again
+    /// (3 seconds). Not a try, and the upload is NOT thrown away. Gate 4.3: after the Wi-Fi came back the server still held the old request for
+    /// about 40 seconds, and the app started the 85 MB file again from byte 0.
+    /// </summary>
+    public TimeSpan UploadLockedRetryInterval { get; init; } = TimeSpan.FromSeconds(3);
+
+    /// <summary>How long the engine keeps asking while the upload stays locked (5 minutes), before it counts one try.</summary>
+    public TimeSpan UploadLockedWaitLimit { get; init; } = TimeSpan.FromMinutes(5);
+
+    /// <summary>
     /// How many DIFFERENT files in a row the phone may refuse to give before the run ends as "media not allowed" (3). The usual cause is
     /// that the photo permission was removed while the run was going; that is not the fault of any one file. One unreadable file is only a try.
     /// </summary>

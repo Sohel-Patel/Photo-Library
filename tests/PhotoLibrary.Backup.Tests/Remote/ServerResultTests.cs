@@ -21,6 +21,7 @@ public sealed class ServerResultTests
     [InlineData(500, ServerProblem.ServerError)]
     [InlineData(502, ServerProblem.ServerError)]
     [InlineData(503, ServerProblem.ServerError)]
+    [InlineData(423, ServerProblem.Locked)]
     [InlineData(408, ServerProblem.ServerError)]
     [InlineData(429, ServerProblem.ServerError)]
     public void EveryStatusCode_HasOneClearMeaning(int status, ServerProblem expected)
