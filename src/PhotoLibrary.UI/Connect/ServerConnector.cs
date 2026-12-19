@@ -99,11 +99,17 @@ public sealed class ServerConnector
             // library). For the phone that is "the server is off", NOT "this is another server": the saved login stays.
             if (response.StatusCode == System.Net.HttpStatusCode.ServiceUnavailable)
             {
+                await DrainAsync(response, linked.Token);
                 return Failed(ConnectProblem.CannotReach, ConnectTexts.CannotReach(address), address);
             }
 
-            var info = response.IsSuccessStatusCode ? await ReadInfoAsync(response, linked.Token) : null;
-            return Judge(address, info);
+            if (!response.IsSuccessStatusCode)
+            {
+                await DrainAsync(response, linked.Token);
+                return Judge(address, null);
+            }
+
+            return Judge(address, await ReadInfoAsync(response, linked.Token));
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -141,6 +147,30 @@ public sealed class ServerConnector
         }
 
         return new ConnectResult(ConnectProblem.None, null, address, info);
+    }
+
+    /// <summary>
+    /// Reads and throws away the body of an answer we do not use. The response is read with <c>ResponseHeadersRead</c>: disposing it
+    /// with the body unread makes Android's HTTP stack finish the body by a BLOCKING read on the thread that disposes it, which is the
+    /// app's main thread at start ("NetworkOnMainThreadException", found by check 3.4 step 9 with a 503 answer). Reading it here,
+    /// asynchronously, avoids that. A body that is too big or breaks is simply dropped.
+    /// </summary>
+    private static async Task DrainAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await using var body = await response.Content.ReadAsStreamAsync(cancellationToken);
+            var chunk = new byte[8192];
+            long total = 0;
+            int read;
+            while ((read = await body.ReadAsync(chunk, cancellationToken)) > 0 && (total += read) <= MaxAnswerBytes)
+            {
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or ObjectDisposedException)
+        {
+            // Nothing is needed from this body.
+        }
     }
 
     /// <summary>The answer as server info, or null when it is not one (not JSON, wrong shape, or far too big).</summary>

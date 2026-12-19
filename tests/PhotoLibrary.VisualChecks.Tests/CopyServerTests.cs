@@ -45,6 +45,16 @@ public sealed class CopyServerTests
     }
 
     [Fact]
+    public void CopyServer_ConfigIsEmptyUnlessALibraryIdIsGiven()
+    {
+        var id = new string('a', 32);
+
+        Assert.Equal("{ }", CopyServer.ConfigText(null));
+        using var json = System.Text.Json.JsonDocument.Parse(CopyServer.ConfigText(id));
+        Assert.Equal(id, json.RootElement.GetProperty("LibraryId").GetString());
+    }
+
+    [Fact]
     public void CopyServer_ArgumentsUseTheCopyAndStayOnThisComputer()
     {
         var arguments = CopyServer.BuildArguments(@"C:\t\config.json", @"C:\t\storage", 51234, ["--AssetPageSize", "5"]);

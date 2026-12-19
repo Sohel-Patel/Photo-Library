@@ -40,6 +40,39 @@ public sealed class LibraryNotFoundAnswerTests : IDisposable
         Assert.Equal(ConnectProblem.CannotReach, result.Problem);
     }
 
+    // Found on the real phone (check 3.4 step 9): a 503 answer whose body was NOT read made Android finish the body on the main thread
+    // when the answer was disposed ("NetworkOnMainThreadException"). The connector must read the body itself, to the end.
+    [Theory]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    [InlineData(HttpStatusCode.NotFound)]
+    public async Task ConnectScreen_AnswerWeDoNotUse_HasItsBodyReadToTheEnd(HttpStatusCode status)
+    {
+        var body = new EndWatchingStream("{\"reason\":\"NotFound\"}"u8.ToArray());
+        _app.Server.InfoAnswer = _ => Task.FromResult(new HttpResponseMessage(status) { Content = new StreamContent(body) });
+
+        await _app.Connector.ConnectAsync("192.168.1.20", CancellationToken.None);
+
+        Assert.True(body.ReachedEnd);
+    }
+
+    private sealed class EndWatchingStream(byte[] bytes) : MemoryStream(bytes)
+    {
+        public bool ReachedEnd { get; private set; }
+
+        public override int Read(byte[] buffer, int offset, int count) => Watch(base.Read(buffer, offset, count));
+
+        public override int Read(Span<byte> buffer) => Watch(base.Read(buffer));
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+            Watch(await base.ReadAsync(buffer, cancellationToken));
+
+        private int Watch(int read)
+        {
+            ReachedEnd |= read == 0;
+            return read;
+        }
+    }
+
     [Fact]
     public async Task TrustQuestion_503FromTheServer_IsCannotReach_AndNoDifferentServerWarning()
     {

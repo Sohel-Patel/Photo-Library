@@ -552,7 +552,7 @@ or the task notes; "not timed" means nobody wrote it down.
 | `3.1` | The app installs and starts on the phone; Connect screen | phone | `... --server http://localhost:5091 --check 3.1 --device <serial>` | about 1 min |
 | `3.2` | Connect, login, wrong addresses, saved login safe, other server, log out | phone, `dotnet build` first | `... --check 3.2 --device <serial>` | about 3.5 min |
 | `3.3` | Photos, viewer, video, Download, trash, Back (Part A over home Wi-Fi on the dev library, Part B on its own small library) | phone **on the home Wi-Fi**, dev server | `... --server http://localhost:5080 --check 3.3 --device <serial>` | 8 to 15 min |
-| `3.4` | "Server is on / off" chip | phone, `dotnet build` first | `... --check 3.4 --device <serial>` | 12 to 15 min |
+| `3.4` | "Server is on / off" chip (and "library not found", step 9) | phone, `dotnet build` first | `... --check 3.4 --device <serial>` | 12 to 15 min |
 | `3.5` | QR pairing: A web, B phone with the real scanner, C Release app has no debug code. `PL_CHECK_35_PARTS=A,B,C` | phone for B | `... --server http://localhost:5091 --check 3.5 --device <serial>` | A about 3 min; A+B+C about 12 min |
 | `3.7` | The backup engine on the phone (fingerprints, upload, resume after kills) | phone | `... --check 3.7 --device <serial>` | about 25 min on the Oppo with `PL_CHECK_37_4GB=1`; the emulator runs fewer steps |
 | `3.8` | Backup on the phone: permissions, real backup run, the Backup tab, Doze, Wi-Fi off/on (D), the Release app (R) | phone, `dotnet build` first | `... --check 3.8 --device <serial>` | Part A about 8 min; the whole check is not timed |

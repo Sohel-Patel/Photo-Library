@@ -108,7 +108,7 @@ public sealed class ScreenFitWebCheck : IVisualCheck
                 _report.Skipped("The browser's text size cannot be set with Page.setFontSizes in this Chrome: the \"bigger text\" sizes were not run.");
             }
 
-            _sizeCount = sizes.Count + (string.IsNullOrWhiteSpace(only) ? 2 + 4 : 0); // + the two text sizes + the wizard at four sizes
+            _sizeCount = sizes.Count + (string.IsNullOrWhiteSpace(only) ? 2 + 4 + 4 : 0); // + the two text sizes + the wizard at four sizes + "library not found" at four sizes
             foreach (var size in sizes)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -122,6 +122,10 @@ public sealed class ScreenFitWebCheck : IVisualCheck
             }
 
             await WizardScreensAsync(string.IsNullOrWhiteSpace(only));
+            if (string.IsNullOrWhiteSpace(only))
+            {
+                await LibraryNotFoundScreensAsync();
+            }
         }
         finally
         {
@@ -509,6 +513,35 @@ public sealed class ScreenFitWebCheck : IVisualCheck
         {
             _token.ThrowIfCancellationRequested();
             await WizardAtAsync(name, width, height, touch);
+        }
+    }
+
+    // Task 4.2c: the "library not found" page (the server's library folder is missing), at the same four sizes as the wizard.
+    // A temporary server makes its library, is stopped, the folder is renamed away (a "disk that is not connected"), and it starts again.
+    private async Task LibraryNotFoundScreensAsync()
+    {
+        _run.Note("==== library not found: the page of a server whose library folder is missing ====");
+        await using var server = await TempServer.StartAsync(_run.Server, _token, makeConfigJson: (folder, port) =>
+            new System.Text.Json.Nodes.JsonObject { ["StorageRoot"] = Path.Combine(folder, "library"), ["Port"] = port }.ToJsonString());
+        await server.StopServerAsync();
+        var library = Path.Combine(server.Folder, "library");
+        Directory.Move(library, library + "-away");
+        await server.StartServerAsync(_token);
+        _run.ExpectErrorAnswer("/api/v1/", 503);
+
+        foreach (var (name, width, height, touch) in new[] { ("libnotfound-320x568", 320, 568, true), ("libnotfound-568x320", 568, 320, true), ("libnotfound-768x1024", 768, 1024, false), ("libnotfound-1280x800", 1280, 800, false) })
+        {
+            _token.ThrowIfCancellationRequested();
+            _sizeName = name;
+            _step = 0;
+            _touch = touch;
+            Progress(name);
+            var page = await _run.NewPageAsync(width, height, touch);
+            await page.GotoAsync(_run.Url("/"));
+            if (await TryAsync("library-not-found", async () => await page.Locator("[data-testid=library-not-found]").WaitForAsync(Opts)))
+            {
+                await MeasureAsync(page, "library-not-found");
+            }
         }
     }
 

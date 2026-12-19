@@ -463,10 +463,111 @@ public sealed class PhoneOnlineStatusCheck : IVisualCheck
         await d.WaitConditionAsync("document.querySelectorAll('[data-testid=month]').length > 0", TimeSpan.FromSeconds(30));
         await d.ShotAsync("7-after-tap");
 
+        // ---- 9. library not found (task 4.2c) ----
+        await LibraryNotFoundStepAsync();
+
         // ---- 8. no Blazor error bar ----
         run.Note("---- 8. the end ----");
         await AssertNoRedAsync("8");
     }
+
+    // ---- 9. the server's library folder is gone ("the disk is unplugged"): the server is in "library not found" mode ----
+    // The phone must say "Server is off" (calm), never "different server", never ask for a login, and be back by itself when the folder
+    // is back. The library folder of the check's own small server is renamed away and back (a temp folder, never .devdata).
+    private async Task LibraryNotFoundStepAsync()
+    {
+        var run = _run;
+        var d = _d;
+        var copy = _copy!;
+        run.Note("---- 9. library not found (the library folder is renamed away, then back) ----");
+
+        var markerFile = Path.Combine(copy.StorageRoot, "photolibrary-library.json");
+        string? libraryId = null;
+        if (File.Exists(markerFile))
+        {
+            using var marker = System.Text.Json.JsonDocument.Parse(await File.ReadAllTextAsync(markerFile, _token));
+            libraryId = marker.RootElement.GetProperty("libraryId").GetString();
+        }
+
+        run.Check(libraryId is { Length: 32 }, $"9. The check's library has its marker file with a library id (the server wrote it at its first start; {(libraryId is null ? "no marker" : "id found")})");
+        if (libraryId is null)
+        {
+            return;
+        }
+
+        var away = copy.StorageRoot + "-away";
+        await StopServerAsync();
+        Directory.Move(copy.StorageRoot, away);
+        try
+        {
+            // The recheck is every 3 s here (the default is 30 s), so the check does not wait for long.
+            _server = await CopyServer.StartAsync(_repoRoot, copy, ["--LibraryRecheckSeconds", "3"], _token, libraryId, acceptLibraryNotFound: true);
+            await d.LinkAsync(_phonePort, _server.Address.Port);
+            using var http = new HttpClient { BaseAddress = _server.Address };
+            using var info = await http.GetAsync("api/v1/server/info", _token);
+            run.Check(info.StatusCode == System.Net.HttpStatusCode.ServiceUnavailable, $"9. The server is in \"library not found\" mode: server/info answers 503 (answers {(int)info.StatusCode})");
+            run.Check(!Directory.Exists(copy.StorageRoot), "9. The server did not create the missing library folder");
+
+            // The phone, already open: the chip goes grey with the calm words, the app stays on Photos and asks for no login.
+            var offSeconds = await WaitChipAsync("off", 50);
+            var chip = await ChipAsync();
+            run.Check(offSeconds is not null && offSeconds <= 40, $"9. The phone's chip turns off within 40 s while the library is not found (took {offSeconds:0.0} s; says \"{chip?.Text}\")");
+            run.Check(chip is not null && chip.Text.StartsWith("Server is off", StringComparison.Ordinal), $"9. The chip says \"Server is off\", not \"different server\": \"{chip?.Text}\"");
+            run.Check(!await OnConnectOrLoginAsync() && await d.ExistsAsync("tab-photos"), "9. The app stays on Photos: no Connect screen, no Login screen, no \"different server\" question");
+            await AssertNoRedAsync("9 off");
+            await d.ShotAsync("9-library-not-found");
+
+            // A tap on the chip asks again: it must still be calm.
+            await d.TapAsync("[data-testid=server-chip]");
+            await Task.Delay(4000, _token);
+            run.Check((await ChipAsync())?.Status == "off" && !await OnConnectOrLoginAsync(), "9. A tap on the chip: still off, still no login or Connect screen");
+
+            // A fresh start of the app while the library is not found: the same calm box with the SAVED last-seen time.
+            await d.RestartAppAsync();
+            HookPage();
+            run.Check(await d.WaitAsync("tab-photos", 30), "9. A fresh start of the app while the library is not found opens Photos (still logged in)");
+            var boxShown = await d.WaitConditionAsync("document.querySelector('[data-testid=server-off-box]') !== null", TimeSpan.FromSeconds(20));
+            var words = await TryTextAsync("server-off-text");
+            run.Check(boxShown && !await OnConnectOrLoginAsync(), $"9. Fresh start: the calm box is shown, no Connect or Login screen (\"{words}\")");
+            run.Check(!(await Page.EvaluateAsync<string>("() => document.body.innerText")).Contains("different server", StringComparison.OrdinalIgnoreCase), "9. Fresh start: the page does not say \"different server\"");
+            await AssertNoRedAsync("9 fresh start");
+            await d.ShotAsync("9-fresh-start-library-not-found");
+        }
+        finally
+        {
+            // Whatever happened above: the library goes back where the server looks for it.
+            if (Directory.Exists(away) && !Directory.Exists(copy.StorageRoot))
+            {
+                Directory.Move(away, copy.StorageRoot);
+            }
+        }
+
+        // The folder is back: the SAME server process notices (every 3 s) and opens the library; the phone is on again with no tap.
+        var backClock = Stopwatch.StartNew();
+        run.Note("the library folder is back where the server looks for it");
+        var backOn = await WaitChipAsync("on", 60);
+        run.Check(backOn is not null && backOn <= 45, $"9. The library is back: the chip turns on again with no tap within 45 s (took {backOn:0.0} s)");
+        BackOn();
+        var gridBack = await d.WaitConditionAsync("document.querySelectorAll('[data-testid=month]').length > 0", TimeSpan.FromSeconds(45));
+        run.Check(gridBack && !await d.ExistsAsync("server-off-box"), "9. The grid fills by itself, the calm box is gone");
+        run.Check(!await OnConnectOrLoginAsync(), "9. No new login was asked: the phone's login is still good");
+        using (var http = new HttpClient { BaseAddress = _server!.Address })
+        {
+            using var info = await http.GetAsync("api/v1/server/info", _token);
+            run.Check(info.IsSuccessStatusCode, $"9. server/info answers 200 again at the same address (took {backClock.Elapsed.TotalSeconds:0} s from the move back)");
+        }
+
+        foreach (var line in _server.ReadLog().Where(l => l.Contains("ibrary", StringComparison.Ordinal)).Take(6))
+        {
+            run.Note($"server log: {line.Trim()}");
+        }
+
+        await AssertNoRedAsync("9 back");
+        await d.ShotAsync("9-library-back");
+    }
+
+    private Task<bool> OnConnectOrLoginAsync() =>
+        Page.EvaluateAsync<bool>("() => document.querySelector('[data-testid=connect-title], [data-testid=login-notice], input[type=password]') !== null");
 
     private async Task CheckFreeSpaceAsync()
     {

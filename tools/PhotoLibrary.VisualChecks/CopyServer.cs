@@ -75,11 +75,23 @@ public sealed class CopyServer : IAsyncDisposable
         .. extra,
     ];
 
+    /// <summary>The copy's own config file: empty, or with the <c>LibraryId</c> of the copy's marker (task 4.2c).</summary>
+    public static string ConfigText(string? libraryId) =>
+        libraryId is null ? "{ }" : $"{{ \"LibraryId\": \"{libraryId}\" }}";
+
     /// <summary>Starts the built server on <paramref name="copy"/>'s storage and waits until it answers.</summary>
     /// <param name="extraArguments">More command-line settings, such as <c>["--AssetPageSize", "5"]</c>.</param>
     /// <exception cref="VisualCheckException">The storage root is not in the temp folder, the server is not built, or it did not start.</exception>
+    /// <param name="libraryId">
+    /// Task 4.2c: when given, the config file is written with this <c>LibraryId</c> (a copy's marker id), so a MISSING library folder
+    /// is a refusal ("library not found" mode) and not a new library. Without it the config is empty, as always.
+    /// </param>
+    /// <param name="acceptLibraryNotFound">
+    /// Task 4.2c: the server counts as started when <c>server/info</c> answers 503 (the "library not found" mode), not only 200.
+    /// </param>
     public static async Task<CopyServer> StartAsync(
-        string repoRoot, StorageCopy copy, IEnumerable<string> extraArguments, CancellationToken cancellationToken)
+        string repoRoot, StorageCopy copy, IEnumerable<string> extraArguments, CancellationToken cancellationToken,
+        string? libraryId = null, bool acceptLibraryNotFound = false)
     {
         EnsureInsideTempFolder(copy.StorageRoot, StorageCopy.DefaultParent);
 
@@ -89,7 +101,7 @@ public sealed class CopyServer : IAsyncDisposable
             throw new VisualCheckException("The server is not built. Run 'dotnet build' first, then run this check again.");
         }
 
-        await File.WriteAllTextAsync(copy.ConfigFile, "{ }", cancellationToken);
+        await File.WriteAllTextAsync(copy.ConfigFile, ConfigText(libraryId), cancellationToken);
 
         var port = PublishedServer.FindFreePort();
         var address = new Uri($"http://localhost:{port}/");
@@ -98,7 +110,7 @@ public sealed class CopyServer : IAsyncDisposable
         var server = new CopyServer(copy, address, process, log, logFile);
         try
         {
-            await server.WaitUntilAnswersAsync(cancellationToken);
+            await server.WaitUntilAnswersAsync(acceptLibraryNotFound, cancellationToken);
             return server;
         }
         catch
@@ -162,7 +174,7 @@ public sealed class CopyServer : IAsyncDisposable
         }
     }
 
-    private async Task WaitUntilAnswersAsync(CancellationToken cancellationToken)
+    private async Task WaitUntilAnswersAsync(bool acceptLibraryNotFound, CancellationToken cancellationToken)
     {
         // The trash purge's first pass runs before the server accepts requests, so a copy with leftovers can take a moment.
         using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(2) };
@@ -176,8 +188,14 @@ public sealed class CopyServer : IAsyncDisposable
 
             try
             {
-                var info = await http.GetFromJsonAsync<ServerInfoResponse>(new Uri(Address, "api/v1/server/info"), cancellationToken);
-                if (info is not null)
+                using var response = await http.GetAsync(new Uri(Address, "api/v1/server/info"), cancellationToken);
+                if (response.IsSuccessStatusCode
+                    && await response.Content.ReadFromJsonAsync<ServerInfoResponse>(cancellationToken) is not null)
+                {
+                    return;
+                }
+
+                if (acceptLibraryNotFound && response.StatusCode == System.Net.HttpStatusCode.ServiceUnavailable)
                 {
                     return;
                 }
