@@ -392,6 +392,19 @@ console error. **When you change one policy, change the other and the tests** (`
 
 **423 Locked after a cut (gate 4.3).** When the Wi-Fi goes off and on in the middle of a piece, the server may still hold the upload for the old request for a while and answers HEAD or PATCH with 423. The backup engine waits (3 s steps, 5 minutes at most) and keeps the upload; check 3.8 Part D prints how often it saw a 423 and, if it fails, the big file's own server-log lines (`UploadLogReader.ExplainFile`).
 
+### 3.3f The README for the family PC (task 4.4a)
+
+`README.md` (repo root) is written for the person who installs PhotoLibrary at home, not for developers. **When you change something it
+says, change the README in the same commit**: the installer file name (`PhotoLibrary-Setup-<version>.exe`), the port, the paths
+(`C:\ProgramData\PhotoLibrary\config.json`, `...\logs`, `C:\Program Files\PhotoLibrary`), a screen text it quotes (wizard steps,
+"Connect a phone", "Scan QR code", "Backup now", "Server is off", "Your photo library was not found"), the 4 GB limit, the 30 s recheck. `ReadmeTests`
+(`Server.Tests/WindowsService/`) fail when the port, the paths, the service name, the installer name, the limits or the "library not found"
+heading no longer match the code. The router (DHCP reservation) part is general advice and the Jio Fiber paragraph is written from public
+information, not tested on a Jio router.
+
+**FFmpeg on an installed server (optional).** The server makes small pictures for videos only if FFmpeg is found. Without it videos still work and show a grey box in the grid. A Windows service does not see a user's personal PATH, so on an installed server put the full path of `ffmpeg.exe` in `C:\ProgramData\PhotoLibrary\config.json` as `"FfmpegPath"` (write backslashes twice), then restart the **PhotoLibrary** service. (The README for family members does not mention this on purpose; the licence question of bundling FFmpeg is on the Backlog.)
+
+
 ### 3.4 The dev login
 
 The dev account is the admin you made in the setup wizard (3.3). Its name and password are in `PL_DEV_USER` and
