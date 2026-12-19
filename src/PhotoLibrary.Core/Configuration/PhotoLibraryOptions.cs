@@ -13,6 +13,13 @@ public sealed class PhotoLibraryOptions
     /// <summary>Absolute path of the folder that holds photos, thumbnails, database and logs.</summary>
     public string StorageRoot { get; set; } = "";
 
+    /// <summary>
+    /// The id of the library that <see cref="StorageRoot"/> must hold: 32 hex characters, the same as in the folder's
+    /// marker file (<c>photolibrary-library.json</c>, task 4.2). The setup wizard writes it. Empty: not known yet (a config
+    /// from before task 4.2, or no library chosen yet).
+    /// </summary>
+    public string LibraryId { get; set; } = "";
+
     /// <summary>HTTP port the server listens on.</summary>
     public int Port { get; set; }
 

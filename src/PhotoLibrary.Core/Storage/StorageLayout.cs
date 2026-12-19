@@ -7,6 +7,7 @@ namespace PhotoLibrary.Core.Storage;
 /// so the rest of the code never joins folder names by hand.
 /// <code>
 /// StorageRoot/
+///   photolibrary-library.json   the library marker: this folder's library id (task 4.2, LibraryMarker)
 ///   library/        originals, never changed
 ///   thumbs/         rebuilt automatically, safe to delete
 ///     ab/           &lt;assetId&gt;-small.webp, &lt;assetId&gt;-preview.webp (ab = first 2 characters of the id)
@@ -27,6 +28,7 @@ public sealed class StorageLayout
         }
 
         Root = Path.GetFullPath(storageRoot);
+        MarkerFile = Path.Combine(Root, MarkerFileName);
         Library = Path.Combine(Root, "library");
         Thumbs = Path.Combine(Root, "thumbs");
         ThumbsTmp = Path.Combine(Thumbs, "tmp");
@@ -40,7 +42,13 @@ public sealed class StorageLayout
 
     public static StorageLayout FromOptions(PhotoLibraryOptions options) => new(options.StorageRoot);
 
+    /// <summary>The name of the library marker file in the top of the storage root.</summary>
+    public const string MarkerFileName = "photolibrary-library.json";
+
     public string Root { get; }
+
+    /// <summary>The library marker (<see cref="LibraryMarker"/>): which library this folder holds.</summary>
+    public string MarkerFile { get; }
     public string Library { get; }
     public string Thumbs { get; }
 

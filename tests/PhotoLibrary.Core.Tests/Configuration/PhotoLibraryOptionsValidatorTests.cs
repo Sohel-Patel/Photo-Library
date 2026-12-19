@@ -359,4 +359,31 @@ public class PhotoLibraryOptionsValidatorTests
         Assert.True(result.Failed);
         Assert.Contains("ThumbnailCheckIntervalMinutes", result.FailureMessage);
     }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("0123456789abcdef0123456789abcdef")]
+    [InlineData("0123456789ABCDEF0123456789ABCDEF")]
+    public void LibraryId_EmptyOr32Hex_IsAllowed(string libraryId)
+    {
+        var options = ValidOptions();
+        options.LibraryId = libraryId;
+
+        Assert.True(Validator.Validate(null, options).Succeeded);
+    }
+
+    [Theory]
+    [InlineData("abc")]
+    [InlineData("01234567-89ab-cdef-0123-456789abcdef")]
+    [InlineData("0123456789abcdef0123456789abcdeZ")]
+    public void LibraryId_ThatIsNot32Hex_Fails(string libraryId)
+    {
+        var options = ValidOptions();
+        options.LibraryId = libraryId;
+
+        var result = Validator.Validate(null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains("LibraryId must be empty or 32 hex characters", result.FailureMessage);
+    }
 }

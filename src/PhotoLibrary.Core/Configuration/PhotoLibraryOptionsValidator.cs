@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Options;
 using PhotoLibrary.Core.Auth;
+using PhotoLibrary.Core.Storage;
 
 namespace PhotoLibrary.Core.Configuration;
 
@@ -17,6 +18,12 @@ public sealed class PhotoLibraryOptionsValidator : IValidateOptions<PhotoLibrary
         if (!string.IsNullOrWhiteSpace(options.StorageRoot) && !Path.IsPathFullyQualified(options.StorageRoot))
         {
             errors.Add($"StorageRoot must be an absolute path, but it is '{options.StorageRoot}'.");
+        }
+
+        // Empty = not known yet. Anything else must be a real library id, or it could never match a marker.
+        if (!string.IsNullOrEmpty(options.LibraryId) && !LibraryMarker.IsValidId(options.LibraryId))
+        {
+            errors.Add($"LibraryId must be empty or 32 hex characters (0-9, a-f), but it is '{options.LibraryId}'.");
         }
 
         if (options.Port is < 1 or > 65535)

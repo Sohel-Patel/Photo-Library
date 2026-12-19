@@ -1,5 +1,5 @@
 # Codebase Map
-_Last updated: 2026-12-19 (task 4.1d: check 4.1 Parts A and B; task 4.1c: Windows installer; task 4.1b: self-contained Windows build; task 4.1a: Windows service host, start-up log, dev config file; Phase 3 gate 3.9c passed, next Phase 4; ScreenEdges.ApplyBarStyle re-applies bar icon style; T20 fixes; Phase 3: tasks 3.1, 3.2a-c, 3.3a-f, 3.4a-d, 3.5a-e, 3.R (a to e), 3.6, 3.7a-d done; 3.8a, 3.8b built; 3.8c built; 3.8d built; 3.8e final gate done)_
+_Last updated: 2026-12-19 (task 4.2a: library marker rules + the wizard writes the marker and LibraryId; task 4.1d: check 4.1 Parts A and B; task 4.1c: Windows installer; task 4.1b: self-contained Windows build; task 4.1a: Windows service host, start-up log, dev config file; Phase 3 gate 3.9c passed, next Phase 4; ScreenEdges.ApplyBarStyle re-applies bar icon style; T20 fixes; Phase 3: tasks 3.1, 3.2a-c, 3.3a-f, 3.4a-d, 3.5a-e, 3.R (a to e), 3.6, 3.7a-d done; 3.8a, 3.8b built; 3.8c built; 3.8d built; 3.8e final gate done)_
 
 ## Stack
 - .NET 10 (SDK pinned in `global.json`), C#, nullable on, warnings are errors (`Directory.Build.props`)
@@ -61,6 +61,7 @@ _Last updated: 2026-12-19 (task 4.1d: check 4.1 Parts A and B; task 4.1c: Window
 - `Core/Storage/StorageLayout.cs` — the ONLY place that builds folder paths inside StorageRoot (library, thumbs, uploads/tmp, data, backups, logs)
 - `Core/Storage/LibraryPathBuilder.cs`, `SafeName.cs`, `LibraryRelativePath.cs` — server-built original paths
 - `Core/Storage/StorageInitializer.cs`, `DiskSpace.cs` / `IDiskSpace.cs` — create folders, free-space checks
+- Library marker (task 4.2a; NOT yet used at server start, that is 4.2b): `Core/Storage/LibraryMarker.cs` (the file `StorageLayout.MarkerFile` = `<StorageRoot>/photolibrary-library.json`, `{ libraryId, createdUtc, format: 1 }`; `ReadAsync` → `MarkerReadResult` Missing / Found / Broken / Unreadable, only reads; `CreateAsync` temp file + rename, never overwrites (`LibraryMarkerExistsException`); `NewId`, `IsValidId` = 32 hex) and `Core/Storage/LibraryIdentityRules.cs` (`LibraryFolderFacts.ReadAsync` reads the folder without writing; `Decide(root, facts, configuredId)` → `LibraryIdentityDecision`: Ok, Adopt, UpgradeOldLibrary, NewLibrary, RefuseOtherLibrary, RefuseNotFound, RefuseBrokenMarker, RefuseCannotRead, with the message text). Config key `LibraryId` (`PhotoLibraryOptions`, validated empty or 32 hex; `ConfigFileWriter.SetStorageAsync` writes it with `StorageRoot`, `SetLibraryIdAsync` alone). The setup wizard (`Server/Setup/StorageChoiceService.ChooseAsync`) refuses a broken marker before making folders, keeps the id of a folder that has a marker, else makes a new marker, then writes `StorageRoot` + `LibraryId` in one write. Tests: `Core.Tests/Storage/LibraryMarkerTests.cs`, `LibraryIdentityRulesTests.cs`, `Server.Tests/Setup/SetupLibraryMarkerTests.cs`
 - `Server/Storage/StorageSetup.cs` — DI registration
 
 ### Database

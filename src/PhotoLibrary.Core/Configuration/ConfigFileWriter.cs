@@ -7,12 +7,13 @@ namespace PhotoLibrary.Core.Configuration;
 public sealed class ConfigFileException(string message, Exception? inner = null) : Exception(message, inner);
 
 /// <summary>
-/// Writes the setup wizard's storage folder into the config file. This is the only place where the
+/// Writes the setup wizard's storage folder and the library id into the config file. This is the only place where the
 /// app writes its own config file (the rule: the app writes only inside StorageRoot, plus its config file).
 /// </summary>
 public static class ConfigFileWriter
 {
     public const string StorageRootKey = nameof(PhotoLibraryOptions.StorageRoot);
+    public const string LibraryIdKey = nameof(PhotoLibraryOptions.LibraryId);
 
     // The config system also accepts comments and a comma after the last value, so we accept them too.
     private static readonly JsonDocumentOptions ReadOptions = new()
@@ -29,20 +30,43 @@ public static class ConfigFileWriter
     /// NOT overwritten: the admin may have typed settings into it.
     /// </summary>
     /// <exception cref="ConfigFileException">The file is broken, or the server may not write it.</exception>
-    public static async Task SetStorageRootAsync(string configFile, string storageRoot, CancellationToken cancellationToken)
+    public static Task SetStorageRootAsync(string configFile, string storageRoot, CancellationToken cancellationToken) =>
+        SetValuesAsync(configFile, [(StorageRootKey, storageRoot)], cancellationToken);
+
+    /// <summary>
+    /// Sets <c>StorageRoot</c> AND <c>LibraryId</c> in one write (the setup wizard), so the file never names a folder
+    /// without its library id. Otherwise like <see cref="SetStorageRootAsync"/>.
+    /// </summary>
+    /// <exception cref="ConfigFileException">The file is broken, or the server may not write it.</exception>
+    public static Task SetStorageAsync(string configFile, string storageRoot, string libraryId, CancellationToken cancellationToken) =>
+        SetValuesAsync(configFile, [(StorageRootKey, storageRoot), (LibraryIdKey, libraryId)], cancellationToken);
+
+    /// <summary>
+    /// Sets only <c>LibraryId</c> (a library that had no id in the config yet: "Adopt" and "Upgrade old library" of
+    /// task 4.2). Otherwise like <see cref="SetStorageRootAsync"/>.
+    /// </summary>
+    /// <exception cref="ConfigFileException">The file is broken, or the server may not write it.</exception>
+    public static Task SetLibraryIdAsync(string configFile, string libraryId, CancellationToken cancellationToken) =>
+        SetValuesAsync(configFile, [(LibraryIdKey, libraryId)], cancellationToken);
+
+    private static async Task SetValuesAsync(
+        string configFile, IReadOnlyList<(string Key, string Value)> values, CancellationToken cancellationToken)
     {
         try
         {
             var settings = await ReadAsync(configFile, cancellationToken);
 
-            // Setting names are not case sensitive ("storageRoot" = "StorageRoot"). Remove every spelling,
-            // or the file would have the setting twice and the server could not read it.
-            foreach (var key in settings.Select(pair => pair.Key).Where(IsStorageRootKey).ToList())
+            foreach (var (key, value) in values)
             {
-                settings.Remove(key);
-            }
+                // Setting names are not case sensitive ("storageRoot" = "StorageRoot"). Remove every spelling,
+                // or the file would have the setting twice and the server could not read it.
+                foreach (var spelling in settings.Select(pair => pair.Key).Where(name => SameKey(name, key)).ToList())
+                {
+                    settings.Remove(spelling);
+                }
 
-            settings[StorageRootKey] = storageRoot;
+                settings[key] = value;
+            }
 
             var folder = Path.GetDirectoryName(Path.GetFullPath(configFile));
             if (!string.IsNullOrEmpty(folder))
@@ -57,9 +81,10 @@ public static class ConfigFileWriter
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            var settingNames = string.Join(" and ", values.Select(value => $"\"{value.Key}\""));
             throw new ConfigFileException(
                 $"The server cannot write its config file '{configFile}': {ex.Message} " +
-                "Give the server permission to write it, or write \"StorageRoot\" into it yourself and restart the server.", ex);
+                $"Give the server permission to write it, or write {settingNames} into it yourself and restart the server.", ex);
         }
     }
 
@@ -87,7 +112,7 @@ public static class ConfigFileWriter
         }
     }
 
-    private static bool IsStorageRootKey(string key) => string.Equals(key, StorageRootKey, StringComparison.OrdinalIgnoreCase);
+    private static bool SameKey(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
     private static string NotValidMessage(string configFile) =>
         $"The config file '{configFile}' is not valid JSON, so the server did not change it. Fix it or delete it, then try again.";

@@ -67,6 +67,7 @@ The phone and the browser never touch files directly. Every read and write goes 
 
 ```text
 <StorageRoot>/                  e.g. D:/PhotoLibrary or /srv/photos
+├── photolibrary-library.json    library marker: { libraryId, createdUtc, format } (task 4.2; never changed)
 ├── library/<username>/<yyyy>/<MM>/   originals, never changed
 ├── thumbs/                      rebuilt automatically, safe to delete
 │   ├── <ab>/                    <assetId>-small.webp, <assetId>-preview.webp (ab = first 2 characters of the id)
@@ -77,11 +78,12 @@ The phone and the browser never touch files directly. Every read and write goes 
 └── logs/
 ```
 
-Config file: Windows `%ProgramData%/PhotoLibrary/config.json`, Linux `/etc/photolibrary/config.json`, Docker env vars. Another file can be given with the setting `ConfigFile` (`--ConfigFile <path>`) or the variable `PHOTOLIBRARY_CONFIG_FILE`; tests and visual checks always do this, so they never touch the real file. The setup wizard writes `StorageRoot` into this file (the only time the app writes its own config); every other key in the file is kept.
+Config file: Windows `%ProgramData%/PhotoLibrary/config.json`, Linux `/etc/photolibrary/config.json`, Docker env vars. Another file can be given with the setting `ConfigFile` (`--ConfigFile <path>`) or the variable `PHOTOLIBRARY_CONFIG_FILE`; tests and visual checks always do this, so they never touch the real file. The setup wizard writes `StorageRoot` and `LibraryId` (the id in the folder's marker file, task 4.2a) into this file in one write (the only time the app writes its own config); every other key in the file is kept.
 
 ```json
 {
   "StorageRoot": "D:/PhotoLibrary",
+  "LibraryId": "0123456789abcdef0123456789abcdef",
   "Port": 5080,
   "MaxStorageGb": 290,
   "MinFreeSpaceGb": 5
