@@ -1,0 +1,23 @@
+@using PhotoLibrary.Contracts.Server
+
+@* The "library not found" page (task 4.2b): the server runs, but the folder with the photos is not there (or it is another
+   library). Easy words: what happened, what to do. The server texts come ready-made in LibraryNotFoundResponse. *@
+<main class="center-page">
+    <div class="card card-wide library-problem" data-testid="library-not-found" data-reason="@Problem.Reason">
+        <h1 data-testid="library-not-found-headline">@Problem.Headline</h1>
+        <p data-testid="library-not-found-explanation">@Problem.Explanation</p>
+        <h2>What to do</h2>
+        <ol data-testid="library-not-found-steps">
+            @foreach (var step in Problem.Steps)
+            {
+                <li>@step</li>
+            }
+        </ol>
+        <p class="status-text" data-testid="library-not-found-wait">This page opens the photos by itself when the library is back.</p>
+    </div>
+</main>
+
+@code {
+    [Parameter, EditorRequired]
+    public LibraryNotFoundResponse Problem { get; set; } = default!;
+}

@@ -33,5 +33,6 @@ public static class CheckList
         new GateProofCheck(),
         new WindowsServiceCheck(),
         new InstalledServiceCheck(),
+        new LibraryNotFoundCheck(),
     ];
 }

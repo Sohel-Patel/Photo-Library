@@ -528,3 +528,19 @@ input[type=checkbox] {
     align-items: center;
     min-height: 44px;
 }
+
+/* ---- "Library not found" page (task 4.2b) ---- */
+
+.library-problem p,
+.library-problem li {
+    overflow-wrap: anywhere;
+}
+
+.library-problem ol {
+    margin: 0 0 16px;
+    padding-left: 24px;
+}
+
+.library-problem li {
+    margin-bottom: 8px;
+}

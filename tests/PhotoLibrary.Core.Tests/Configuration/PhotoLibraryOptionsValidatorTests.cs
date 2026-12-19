@@ -28,6 +28,7 @@ public class PhotoLibraryOptionsValidatorTests
         TrashPurgeIntervalMinutes = 60,
         VideoFrameTimeoutSeconds = 30,
         ShutdownTimeoutSeconds = 15,
+        LibraryRecheckSeconds = 30,
     };
 
     [Fact]
@@ -261,7 +262,7 @@ public class PhotoLibraryOptionsValidatorTests
 
         var result = Validator.Validate(null, options);
 
-        Assert.Equal(20, result.Failures!.Count());
+        Assert.Equal(21, result.Failures!.Count()); // 20 older settings + LibraryRecheckSeconds (0 here)
     }
 
     [Fact]
@@ -325,6 +326,20 @@ public class PhotoLibraryOptionsValidatorTests
 
         Assert.True(result.Failed);
         Assert.Contains("ShutdownTimeoutSeconds", result.FailureMessage);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(3601)]
+    public void LibraryRecheck_MustBeBetween1And3600Seconds(int seconds)
+    {
+        var options = ValidOptions();
+        options.LibraryRecheckSeconds = seconds;
+
+        var result = Validator.Validate(null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains("LibraryRecheckSeconds", result.FailureMessage);
     }
 
     [Fact]

@@ -37,7 +37,7 @@ public static class ConfigurationSetup
     /// 1. appsettings.json, 2. appsettings.{Environment}.json (added by ASP.NET Core),
     /// 3. the OS config file (or the file given with --ConfigFile), 4. PHOTOLIBRARY_ environment variables, 5. command line.
     /// </summary>
-    public static WebApplicationBuilder AddPhotoLibraryConfiguration(this WebApplicationBuilder builder, string[] args)
+    public static ConfigFileInfo AddPhotoLibraryConfiguration(this WebApplicationBuilder builder, string[] args)
     {
         // The command line is already read here (ASP.NET Core adds it first), so "--ConfigFile <path>" works.
         var configFile = ResolveConfigFile(
@@ -54,7 +54,8 @@ public static class ConfigurationSetup
             .AddEnvironmentVariables(PhotoLibraryOptions.EnvironmentPrefix)
             .AddCommandLine(args);
 
-        builder.Services.AddSingleton(new ConfigFileInfo(configFile, configFileSource));
+        var configFileInfo = new ConfigFileInfo(configFile, configFileSource);
+        builder.Services.AddSingleton(configFileInfo);
 
         builder.Services.AddSingleton<IValidateOptions<PhotoLibraryOptions>, PhotoLibraryOptionsValidator>();
         builder.Services.AddOptions<PhotoLibraryOptions>()
@@ -70,14 +71,9 @@ public static class ConfigurationSetup
         // against the project folder. Installed servers must use an absolute path.
         if (builder.Environment.IsDevelopment())
         {
-            var contentRoot = builder.Environment.ContentRootPath;
+            var environment = builder.Environment;
             builder.Services.PostConfigure<PhotoLibraryOptions>(options =>
-            {
-                if (!string.IsNullOrWhiteSpace(options.StorageRoot) && !Path.IsPathFullyQualified(options.StorageRoot))
-                {
-                    options.StorageRoot = Path.GetFullPath(options.StorageRoot, contentRoot);
-                }
-            });
+                options.StorageRoot = ResolveStorageRoot(options.StorageRoot, environment));
         }
 
         // Kestrel listens on the configured port. ListenOnNetwork true: on all network interfaces (so phones on the
@@ -96,8 +92,18 @@ public static class ConfigurationSetup
                 }
             });
 
-        return builder;
+        return configFileInfo;
     }
+
+    /// <summary>
+    /// The storage folder as the server uses it: in the Development environment a relative path (for example
+    /// "../../.devdata") is resolved against the project folder; every other path is kept as it is (the validator
+    /// refuses a relative one outside Development).
+    /// </summary>
+    public static string ResolveStorageRoot(string storageRoot, IHostEnvironment environment) =>
+        environment.IsDevelopment() && !string.IsNullOrWhiteSpace(storageRoot) && !Path.IsPathFullyQualified(storageRoot)
+            ? Path.GetFullPath(storageRoot, environment.ContentRootPath)
+            : storageRoot;
 }
 
 /// <summary>The config file this server reads (and the setup wizard writes), and its place among the config sources.</summary>

@@ -43,6 +43,12 @@ public sealed class PhotoLibraryOptions
     /// </summary>
     public int ShutdownTimeoutSeconds { get; set; }
 
+    /// <summary>
+    /// While the server is in "library not found" mode (the library disk is missing, or the folder holds another
+    /// library), it looks again after this many seconds and starts normally by itself when the right library is back.
+    /// </summary>
+    public int LibraryRecheckSeconds { get; set; }
+
     /// <summary>Total storage limit in GB. Null means no limit.</summary>
     public int? MaxStorageGb { get; set; }
 

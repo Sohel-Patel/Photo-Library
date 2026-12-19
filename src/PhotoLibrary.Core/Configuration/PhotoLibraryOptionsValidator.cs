@@ -36,6 +36,11 @@ public sealed class PhotoLibraryOptionsValidator : IValidateOptions<PhotoLibrary
             errors.Add($"ShutdownTimeoutSeconds must be between 1 and 120, but it is {options.ShutdownTimeoutSeconds}.");
         }
 
+        if (options.LibraryRecheckSeconds is < 1 or > 3600)
+        {
+            errors.Add($"LibraryRecheckSeconds must be between 1 and 3600, but it is {options.LibraryRecheckSeconds}.");
+        }
+
         if (options.MaxStorageGb is <= 0)
         {
             errors.Add($"MaxStorageGb must be greater than 0 (or left empty for no limit), but it is {options.MaxStorageGb}.");

@@ -19,17 +19,22 @@ namespace PhotoLibrary.VisualChecks;
 /// </summary>
 public sealed class TempServer : IAsyncDisposable
 {
+    /// <summary>The folder name prefix of the setup wizard check (2.3). Another check gives its own.</summary>
+    public const string DefaultPrefix = "2.3-";
+
     private readonly string _repoRoot;
+    private readonly string _prefix;
     private Process _process;
     private StreamWriter _log;
 
-    private TempServer(string folder, Uri address, string repoRoot, Process process, StreamWriter log)
+    private TempServer(string folder, Uri address, string repoRoot, Process process, StreamWriter log, string prefix)
     {
         Folder = folder;
         Address = address;
         _repoRoot = repoRoot;
         _process = process;
         _log = log;
+        _prefix = prefix;
     }
 
     public string Folder { get; }
@@ -62,7 +67,8 @@ public sealed class TempServer : IAsyncDisposable
 
     /// <summary>Starts the server on <paramref name="address"/>'s port and waits until it answers.</summary>
     /// <exception cref="VisualCheckException">The port is in use, the server is not built, or it did not start.</exception>
-    public static async Task<TempServer> StartAsync(Uri address, CancellationToken cancellationToken)
+    public static async Task<TempServer> StartAsync(
+        Uri address, CancellationToken cancellationToken, string prefix = DefaultPrefix, Func<string, int, string>? makeConfigJson = null)
     {
         await EnsurePortIsFreeAsync(address.Port, cancellationToken);
 
@@ -73,13 +79,13 @@ public sealed class TempServer : IAsyncDisposable
             throw new VisualCheckException("The server is not built. Run 'dotnet build' first, then run this check again.");
         }
 
-        var folder = Path.Combine(Path.GetTempPath(), "PhotoLibrary.VisualChecks", "2.3-" + Guid.NewGuid().ToString("N"));
+        var folder = Path.Combine(Path.GetTempPath(), "PhotoLibrary.VisualChecks", prefix + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         var configFile = Path.Combine(folder, "config.json");
-        await File.WriteAllTextAsync(configFile, BuildConfigJson(address.Port), cancellationToken);
+        await File.WriteAllTextAsync(configFile, makeConfigJson?.Invoke(folder, address.Port) ?? BuildConfigJson(address.Port), cancellationToken);
 
         var (process, log) = StartProcess(repoRoot, configFile, Path.Combine(folder, "server.log"), append: false);
-        var server = new TempServer(folder, address, repoRoot, process, log);
+        var server = new TempServer(folder, address, repoRoot, process, log, prefix);
         try
         {
             await server.WaitUntilAnswersAsync(cancellationToken);
@@ -174,7 +180,19 @@ public sealed class TempServer : IAsyncDisposable
     /// </summary>
     public async Task RestartAsync(CancellationToken cancellationToken)
     {
-        await StopProcessAsync();
+        await StopServerAsync();
+        await StartServerAsync(cancellationToken);
+    }
+
+    /// <summary>Stops the server process (the config file and the folders stay). Check 4.2 uses it to "unplug the disk" while the server is off.</summary>
+    public Task StopServerAsync() => StopProcessAsync();
+
+    /// <summary>
+    /// Starts the server again with the same config file and waits until it answers. An answer of 503 counts: that is the
+    /// "library not found" mode (task 4.2b), which is a running server too.
+    /// </summary>
+    public async Task StartServerAsync(CancellationToken cancellationToken)
+    {
         (_process, _log) = StartProcess(_repoRoot, ConfigFile, LogFile, append: true);
         await WaitUntilAnswersAsync(cancellationToken);
     }
@@ -228,8 +246,8 @@ public sealed class TempServer : IAsyncDisposable
 
             try
             {
-                var info = await http.GetFromJsonAsync<ServerInfoResponse>(new Uri(Address, "api/v1/server/info"), cancellationToken);
-                if (info is not null)
+                using var response = await http.GetAsync(new Uri(Address, "api/v1/server/info"), cancellationToken);
+                if (response.IsSuccessStatusCode || response.StatusCode == System.Net.HttpStatusCode.ServiceUnavailable)
                 {
                     return;
                 }
@@ -290,13 +308,13 @@ public sealed class TempServer : IAsyncDisposable
         _process.Dispose();
     }
 
-    // Only ever deletes a folder this class made: inside the temp folder, in the PhotoLibrary.VisualChecks folder, named 2.3-<id>.
+    // Only ever deletes a folder this class made: inside the temp folder, in the PhotoLibrary.VisualChecks folder, named <prefix><id> (2.3- for the wizard check, 4.2- for the library check).
     private void DeleteFolder()
     {
         var full = Path.GetFullPath(Folder);
         var safeParent = Path.Combine(Path.GetFullPath(Path.GetTempPath()), "PhotoLibrary.VisualChecks");
         if (!full.StartsWith(safeParent + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
-            || !Path.GetFileName(full).StartsWith("2.3-", StringComparison.Ordinal))
+            || !Path.GetFileName(full).StartsWith(_prefix, StringComparison.Ordinal))
         {
             return;
         }

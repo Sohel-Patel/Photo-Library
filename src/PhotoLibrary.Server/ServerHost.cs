@@ -1,7 +1,10 @@
+using PhotoLibrary.Core.Configuration;
+using PhotoLibrary.Core.Storage;
 using PhotoLibrary.Server.Api;
 using PhotoLibrary.Server.Auth;
 using PhotoLibrary.Server.Configuration;
 using PhotoLibrary.Server.Database;
+using PhotoLibrary.Server.Library;
 using PhotoLibrary.Server.Logging;
 using PhotoLibrary.Server.Networking;
 using PhotoLibrary.Server.Settings;
@@ -18,9 +21,11 @@ using Serilog;
 namespace PhotoLibrary.Server;
 
 /// <summary>
-/// Builds the server in one of two modes:
+/// Builds the server in one of three modes:
 /// <list type="bullet">
 /// <item>setup mode (no StorageRoot yet): the web app and the storage step of the setup wizard only;</item>
+/// <item>"library not found" mode (task 4.2b): a StorageRoot is set but the folder is not the right library: the web app and
+/// <c>server/info</c> (503) only, nothing is opened or made in the folder, it looks again by itself;</item>
 /// <item>normal mode: everything (storage, database, login, uploads, jobs).</item>
 /// </list>
 /// </summary>
@@ -31,8 +36,16 @@ public static class ServerHost
         var builder = WebApplication.CreateBuilder(WindowsServiceSetup.CreateOptions(args));
         builder.UsePhotoLibraryWindowsService(); // does nothing unless the Windows service manager started this process
 
-        builder.AddPhotoLibraryConfiguration(args);
+        var configFile = builder.AddPhotoLibraryConfiguration(args);
         var mode = ServerMode.From(builder.Configuration);
+
+        // Task 4.2b: before ANYTHING is made in the storage folder, ask whether it is the right library.
+        var libraryProblem = mode.IsSetupMode ? null : CheckLibrary(builder, configFile);
+        if (libraryProblem is not null)
+        {
+            mode = mode with { IsLibraryNotFound = true };
+        }
+
         builder.Services.AddPhotoLibrarySetupBasics(mode);
         builder.Services.AddPhotoLibraryNetworking();
 
@@ -43,6 +56,10 @@ public static class ServerHost
         if (mode.IsSetupMode)
         {
             builder.Services.AddPhotoLibrarySetupMode(builder.Configuration);
+        }
+        else if (libraryProblem is not null)
+        {
+            builder.Services.AddPhotoLibraryLibraryNotFoundMode(libraryProblem); // no storage, no database, no logs folder
         }
         else
         {
@@ -81,6 +98,10 @@ public static class ServerHost
         {
             SetupModeEndpoints.Map(app);
         }
+        else if (mode.IsLibraryNotFound)
+        {
+            LibraryNotFoundMode.Map(app);
+        }
         else
         {
             app.UseAuthentication(); // reads the access token, if there is one
@@ -92,5 +113,33 @@ public static class ServerHost
         app.MapPhotoLibraryWebApp(mode); // after the API: "/" and every other non-API address load the web app
         app.LogStartupInfo(mode);
         return app;
+    }
+
+    /// <summary>
+    /// Reads the folder (writes nothing for a refusal) and decides. Null: open the library normally. A state: stay in
+    /// "library not found" mode. The settings are not validated yet at this point: when one is wrong, the check is skipped
+    /// and the options validator stops the start with its own clear message.
+    /// </summary>
+    private static LibraryProblemState? CheckLibrary(WebApplicationBuilder builder, ConfigFileInfo configFile)
+    {
+        var storageRoot = ConfigurationSetup.ResolveStorageRoot(
+            builder.Configuration[nameof(PhotoLibraryOptions.StorageRoot)] ?? "", builder.Environment);
+        var configuredId = builder.Configuration[nameof(PhotoLibraryOptions.LibraryId)];
+        var recheckSeconds = builder.Configuration.GetValue<int>(nameof(PhotoLibraryOptions.LibraryRecheckSeconds));
+
+        var settingsAreValid = Path.IsPathFullyQualified(storageRoot)
+            && (string.IsNullOrEmpty(configuredId) || LibraryMarker.IsValidId(configuredId))
+            && recheckSeconds is >= 1 and <= 3600;
+        if (!settingsAreValid)
+        {
+            return null;
+        }
+
+        // Only small reads and writes of files: waiting for them here is fine (there is no UI thread to block).
+        var result = LibraryStartCheck
+            .RunAsync(storageRoot, configuredId, configFile.Path, TimeProvider.System, Log.Logger, CancellationToken.None)
+            .GetAwaiter().GetResult();
+
+        return result.Decision.IsRefusal ? new LibraryProblemState(storageRoot, configuredId, recheckSeconds, result) : null;
     }
 }

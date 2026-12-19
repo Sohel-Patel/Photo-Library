@@ -1,3 +1,4 @@
+using PhotoLibrary.Server.Library;
 using PhotoLibrary.Server.Setup;
 
 namespace PhotoLibrary.Server.WebApp;
@@ -18,9 +19,13 @@ public static class WebAppSetup
 
         // An unknown API address must stay a clear answer for the apps, not the web app's HTML page.
         // In setup mode, most of the API does not exist yet: 503 "come back after setup".
-        app.MapFallback("/api/{**rest}", () => mode.IsSetupMode
-            ? TypedResults.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: SetupNotFinished)
-            : TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, title: "There is no such API endpoint."));
+        // In "library not found" mode (task 4.2b) the same: nothing but server/info exists, and it says why.
+        app.MapFallback("/api/{**rest}", () => mode switch
+        {
+            { IsSetupMode: true } => TypedResults.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: SetupNotFinished),
+            { IsLibraryNotFound: true } => TypedResults.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: LibraryNotFoundMode.Title),
+            _ => TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, title: "There is no such API endpoint."),
+        });
 
         // Every other address (/login, /setup, ...) loads the web app; its router shows the right page.
         // "no-cache": the browser must ask each time whether index.html changed, so after an update it loads

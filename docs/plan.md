@@ -506,6 +506,9 @@ Open: app name, license (MIT or AGPL-3.0), iOS scope, public or private repo, de
 Small things to look at later; no phase owns them yet.
 
 **From Phase 4, not in Phase 4A (moved 2026-12-18):**
+- **"Library not found" mode re-reads the config file** (found in 4.2b): the 30-second recheck uses the `StorageRoot` and
+  `LibraryId` read at start, so a fixed config file needs a restart of the service. Re-reading the file in the recheck would
+  make the page recover after the owner edits the config, too.
 - **Automatic Move library (copy and verify from an admin page)**: the server copies the library to a new folder
   (database with the SQLite backup API), checks file count, sizes and the marker, switches `StorageRoot` and restarts;
   the old folder is left untouched. Phase 4A only has the written manual move guide (owner's answer Q4, 2026-12-18).

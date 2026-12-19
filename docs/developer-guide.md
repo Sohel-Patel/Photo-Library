@@ -317,6 +317,44 @@ What the installer does:
   this fix (task 4.1d) a published exe started from another folder stopped at once with "ShutdownTimeoutSeconds must be
   between 1 and 120, but it is 0".
 
+
+### 3.3d The library check and "library not found" mode (task 4.2)
+
+Every start of the server (normal mode) first asks whether the `StorageRoot` folder is the right library (`LibraryIdentityRules`,
+task 4.2a), **before any folder is made**. The folder holds a small marker file `photolibrary-library.json` with the library id; the
+config file has the same id in `LibraryId`. What the server does (each decision is logged in the start-up log with the word
+"Library check"):
+
+| The folder | Config `LibraryId` | The server |
+| --- | --- | --- |
+| marker, same id | same | starts normally |
+| marker | none | **adopts**: writes the folder's id into the config file, starts |
+| old library (has `data/library.db`), no marker | none | makes the marker and writes the id into the config, starts (once) |
+| missing, empty or no library | none | a new library: makes the folders and a marker, writes the id |
+| no marker (missing, empty, other files) | an id | **library not found** |
+| marker with another id | an id | **a different library** |
+| marker broken (bad JSON, unknown format) or unreadable | any | refused, never a new id |
+
+A refusal puts the server into **"library not found" mode**: it opens no library, makes no database, no folder and no file
+in the storage folder (it only logs to the console and to the start-up log), and it answers:
+
+- `GET /api/v1/server/info` with **503** and a JSON body (`LibraryNotFoundResponse`: reason, headline, explanation, steps,
+  folder), plus `Retry-After`. Every other `/api/...` address answers 503 "Library not found". The phone app sees the 503 and shows
+  "Server is off" (it does not log out and does not think it is another server).
+- the web app as usual: its start gate reads the 503 and shows the message in easy English (which folder, "the disk may not be
+  connected", what to do), and asks again every 5 seconds, so the page opens the photos by itself when the library is back.
+
+The server looks at the folder again every `LibraryRecheckSeconds` (setting, default 30, 1 to 3600). When the right library is
+back it asks for the same restart the setup wizard uses (in the same process; as a Windows service it stops with exit code 3 and the
+service manager starts it again), so no restart by hand is needed. The recheck uses the settings read at start: after you change
+`StorageRoot` or `LibraryId` in the config file you must restart the server. A new refusal reason is logged once (and, as a
+service, written to the Event Log as event 2); "still not found" is not repeated.
+
+**Never test this on `.devdata`:** the first start of the dev server on `.devdata` (a library from before markers) adds a marker file
+there and writes `LibraryId` into `config.development.json` ("old library" row). Use a temp folder and `--ConfigFile` (the tests and
+check 4.2 do). To try it by hand: start the server with its own config file, stop it, rename the library folder, start it again, open
+the page, rename the folder back and watch the page open by itself.
+
 ### 3.4 The dev login
 
 The dev account is the admin you made in the setup wizard (3.3). Its name and password are in `PL_DEV_USER` and
@@ -522,6 +560,7 @@ or the task notes; "not timed" means nobody wrote it down.
 | `3.R-restore` | A helper: puts a phone back (size, density, rotation) after a killed 3.R | phone | `... --check 3.R-restore --device <serial>` | seconds |
 | `3.R-web` | The web app at 10 window sizes, zoom 200 %, bigger text; report | nothing running | `... --server http://localhost:5091 --check 3.R-web` | not timed |
 | `4.1` | Windows server. A: the published exe on a temp config (setup and normal mode, web app at 2 sizes, writes nothing outside its temp folder). B (only with `PL_CHECK_41_OWNER_PRESENT=1`): installs the real service on port 5092, checks it, uninstalls, puts the PC back (section 7.3) | `build-installer.ps1 -Publish` first; for B the owner at the PC (UAC prompt) | `... --server http://localhost:5091 --check 4.1` | A about 1 min; A + B about 4 min |
+| `4.2` | Library not found (task 4.2b). A real server on a temp folder: normal start (marker + `LibraryId` made), the library folder renamed away (503, the page says why at desktop and phone size, nothing created), renamed back (the open page leaves the message by itself, 3 s recheck), another library, a broken marker | `dotnet build` first; no login, no dev server | `... --server http://localhost:5091 --check 4.2` | about 1 min |
 | `emulator-start` / `emulator-stop` | Start / stop the emulator (5.3) | HAP enabled | see 5.3 | 20 to 90 s |
 | `3.9-seed` / `3.9-unseed` / `3.9-proof` | Gate helpers: put the test library on the phone, take it away, read-only proof of counts and resumes | phone, gate server | see the task file `docs/tasks/3.9-phase-3-gate.md` | minutes |
 

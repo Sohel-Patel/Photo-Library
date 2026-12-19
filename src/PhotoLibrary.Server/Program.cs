@@ -40,17 +40,17 @@ try
         {
             // A Windows service cannot run a second host in this process (the service manager saw the first one
             // stop). The service reported "stopped with an error", so its recovery settings start it again.
-            Log.Information("Storage folder chosen. As a Windows service the server stops now, and the service manager starts it again");
+            Log.Information("A restart was asked for (storage folder chosen, or the library is back). As a Windows service the server stops now, and the service manager starts it again");
             break;
         }
 
         if (!restartInProcess)
         {
-            Log.Information("Storage folder chosen. RestartInProcess is false: the server stops now and must be started again");
+            Log.Information("A restart was asked for (storage folder chosen, or the library is back). RestartInProcess is false: the server stops now and must be started again");
             break;
         }
 
-        Log.Information("Restarting with the storage folder chosen in the setup wizard");
+        Log.Information("Restarting: the storage folder was chosen in the setup wizard, or the library is back");
     }
 }
 catch (Exception ex) when (ex is not HostAbortedException) // HostAbortedException is normal in tests

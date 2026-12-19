@@ -94,6 +94,14 @@ public sealed class ServerConnector
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(address, "api/v1/server/info"));
             using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, linked.Token);
+
+            // 503 = "the server is there, but not working right now" (task 4.2b: its library disk is missing, or it is another
+            // library). For the phone that is "the server is off", NOT "this is another server": the saved login stays.
+            if (response.StatusCode == System.Net.HttpStatusCode.ServiceUnavailable)
+            {
+                return Failed(ConnectProblem.CannotReach, ConnectTexts.CannotReach(address), address);
+            }
+
             var info = response.IsSuccessStatusCode ? await ReadInfoAsync(response, linked.Token) : null;
             return Judge(address, info);
         }

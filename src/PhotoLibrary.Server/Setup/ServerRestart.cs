@@ -28,7 +28,11 @@ public sealed class ServerRestart(IHostApplicationLifetime lifetime, IHostLifeti
 
 /// <summary>Which of the two modes this host runs in.</summary>
 /// <param name="IsSetupMode">No StorageRoot yet: only the web app and the storage step of the wizard work.</param>
-public sealed record ServerMode(bool IsSetupMode)
+/// <param name="IsLibraryNotFound">
+/// A StorageRoot is set, but the folder is not the right library (task 4.2b): the server opens nothing and answers
+/// <c>server/info</c> with 503 until the right library is back. Never true together with <paramref name="IsSetupMode"/>.
+/// </param>
+public sealed record ServerMode(bool IsSetupMode, bool IsLibraryNotFound = false)
 {
     /// <summary>Setup mode when no StorageRoot is set by any config source.</summary>
     public static ServerMode From(IConfiguration configuration) =>

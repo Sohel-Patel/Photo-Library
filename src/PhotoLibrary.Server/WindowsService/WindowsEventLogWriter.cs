@@ -16,14 +16,24 @@ public static class WindowsEventLogWriter
     // The Event Log refuses very long texts.
     private const int MaxMessageLength = 8000;
 
-    public static void TryWriteFatalStop(Exception exception)
+    public const int LibraryProblemEventId = 2;
+
+    public static void TryWriteFatalStop(Exception exception) =>
+        TryWrite($"PhotoLibrary server stopped because of an error.{Environment.NewLine}{Environment.NewLine}{exception}",
+            isError: true, FatalStopEventId);
+
+    /// <summary>One line when the server did not open the library folder (task 4.2b): the disk is missing, or it is another library.</summary>
+    public static void TryWriteLibraryProblem(string reason) =>
+        TryWrite($"PhotoLibrary did not open the library. The server is running and looks again by itself.{Environment.NewLine}{Environment.NewLine}{reason}",
+            isError: false, LibraryProblemEventId);
+
+    private static void TryWrite(string message, bool isError, int eventId)
     {
         if (!OperatingSystem.IsWindows())
         {
             return;
         }
 
-        var message = $"PhotoLibrary server stopped because of an error.{Environment.NewLine}{Environment.NewLine}{exception}";
         if (message.Length > MaxMessageLength)
         {
             message = message[..MaxMessageLength];
@@ -31,7 +41,7 @@ public static class WindowsEventLogWriter
 
         try
         {
-            EventLog.WriteEntry(Source, message, EventLogEntryType.Error, FatalStopEventId);
+            EventLog.WriteEntry(Source, message, isError ? EventLogEntryType.Error : EventLogEntryType.Warning, eventId);
         }
         catch (Exception)
         {

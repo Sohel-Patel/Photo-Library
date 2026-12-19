@@ -1,9 +1,12 @@
+@using PhotoLibrary.Contracts.Server
 @implements IDisposable
 @inject ServerInfoState ServerInfo
 @inject NavigationManager Navigation
 
 @* The first thing the app does: asks the server (server/info) whether it is reachable and whether setup is done.
    - not reachable: a message with a "Try again" button
+   - the server runs but its library folder is not there (task 4.2b): the reason in easy words; the gate asks again by
+     itself every few seconds and lets the person in when the library is back
    - setup not done: every address goes to /setup (the setup wizard)
    - otherwise: the app (ChildContent)
    The answer lives in ServerInfoState. When the wizard finishes setup it asks again, and this gate lets the person in. *@
@@ -12,6 +15,10 @@
     <main class="center-page">
         <p class="status-text">Loading...</p>
     </main>
+}
+else if (_state == GateState.LibraryNotFound)
+{
+    <LibraryNotFoundCard Problem="_problem!" />
 }
 else if (_state == GateState.Unreachable)
 {
@@ -31,9 +38,16 @@ else if (_state == GateState.Ready || IsSetupPage)
 @code {
     private const string SetupPath = "setup";
 
-    private enum GateState { Loading, Unreachable, SetupNeeded, Ready }
+    // While the library is missing, the gate asks again this often (the server itself looks again every 30 seconds).
+    private static readonly TimeSpan LibraryRetryEvery = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan QuestionTimeout = TimeSpan.FromSeconds(10);
+
+    private enum GateState { Loading, Unreachable, LibraryNotFound, SetupNeeded, Ready }
 
     private GateState _state = GateState.Loading;
+    private LibraryNotFoundResponse? _problem;
+    private readonly CancellationTokenSource _disposed = new();
+    private bool _polling;
 
     [Parameter]
     public RenderFragment? ChildContent { get; set; }
@@ -55,9 +69,67 @@ else if (_state == GateState.Ready || IsSetupPage)
         {
             await ServerInfo.RefreshAsync(CancellationToken.None); // OnServerInfoChanged sets the state
         }
+        catch (LibraryNotFoundException ex) when (ex.Details is not null)
+        {
+            _problem = ex.Details;
+            _state = GateState.LibraryNotFound;
+            _ = PollWhileLibraryIsMissingAsync();
+        }
         catch (HttpRequestException)
         {
             _state = GateState.Unreachable;
+        }
+    }
+
+    // Asks again every few seconds while the message is shown, so the page opens the photos by itself when the library is
+    // back. No flicker: the message stays while a question is on its way. A question gets 10 seconds; an answer that is
+    // neither "library not found" nor a good one counts as a failure, and after 3 in a row the page says "Cannot reach the server".
+    private async Task PollWhileLibraryIsMissingAsync()
+    {
+        if (_polling)
+        {
+            return;
+        }
+
+        _polling = true;
+        var failures = 0;
+        try
+        {
+            while (_state == GateState.LibraryNotFound)
+            {
+                await Task.Delay(LibraryRetryEvery, _disposed.Token);
+                using var timeLimit = CancellationTokenSource.CreateLinkedTokenSource(_disposed.Token);
+                timeLimit.CancelAfter(QuestionTimeout);
+                try
+                {
+                    await ServerInfo.RefreshAsync(timeLimit.Token); // a good answer: OnServerInfoChanged sets the state, the loop ends
+                    failures = 0;
+                }
+                catch (LibraryNotFoundException ex) when (ex.Details is not null)
+                {
+                    _problem = ex.Details; // the reason may have changed
+                    failures = 0;
+                }
+                catch (Exception) when (!_disposed.IsCancellationRequested)
+                {
+                    // The server may be restarting right now.
+                    failures++;
+                    if (failures >= 3)
+                    {
+                        _state = GateState.Unreachable;
+                    }
+                }
+
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The page was closed.
+        }
+        finally
+        {
+            _polling = false;
         }
     }
 
@@ -82,6 +154,8 @@ else if (_state == GateState.Ready || IsSetupPage)
 
     public void Dispose()
     {
+        _disposed.Cancel();
+        _disposed.Dispose();
         ServerInfo.Changed -= OnServerInfoChanged;
         Navigation.LocationChanged -= OnLocationChanged;
     }

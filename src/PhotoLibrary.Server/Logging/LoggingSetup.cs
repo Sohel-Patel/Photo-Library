@@ -118,6 +118,12 @@ public static class LoggingSetup
                     "Setup needed: open http://localhost:{Port} in a browser to choose the storage folder and create the admin account",
                     options.Port);
             }
+            else if (mode.IsLibraryNotFound)
+            {
+                app.Logger.LogWarning(
+                    "PhotoLibrary {Version} started in \"library not found\" mode: the folder {StorageRoot} is not the right library, so nothing is opened. Port: {Port}, Environment: {Environment}",
+                    AppVersion.Full, options.StorageRoot, options.Port, app.Environment.EnvironmentName);
+            }
             else
             {
                 app.Logger.LogInformation(
