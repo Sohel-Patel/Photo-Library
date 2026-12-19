@@ -7,6 +7,7 @@ using PhotoLibrary.Server.Database;
 using PhotoLibrary.Server.Library;
 using PhotoLibrary.Server.Logging;
 using PhotoLibrary.Server.Networking;
+using PhotoLibrary.Server.Security;
 using PhotoLibrary.Server.Settings;
 using PhotoLibrary.Server.Setup;
 using PhotoLibrary.Server.StartupCheck;
@@ -78,6 +79,8 @@ public static class ServerHost
         builder.Services.AddPhotoLibraryErrorHandling(); // every unexpected exception: a 500 AND an error line with the exception
 
         var app = builder.Build();
+
+        app.UsePhotoLibrarySecurityHeaders(); // task 4.3a: the first middleware, so every answer has the browser safety headers
 
         // One log line per HTTP request. Use the host's logger (console + file), not the
         // static start-up logger, which writes to the console only.

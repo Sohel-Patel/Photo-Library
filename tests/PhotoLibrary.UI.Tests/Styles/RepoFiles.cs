@@ -5,6 +5,8 @@ internal static class RepoFiles
 {
     private static readonly string Root = FindRoot();
 
+    public static string PathOf(params string[] relativePath) => Path.Combine([Root, .. relativePath]);
+
     public static string Read(params string[] relativePath) => File.ReadAllText(Path.Combine([Root, .. relativePath]));
 
     // Walks up from the test's folder until it finds the solution file.

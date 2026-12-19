@@ -65,7 +65,7 @@
                     <div class="viewer-zoom" data-testid="@(shown ? "viewer-zoom" : "viewer-neighbour-zoom")">
                         <img class="viewer-img" data-testid="@(shown ? "viewer-small" : "viewer-neighbour-small")"
                              src="@slide.PlaceholderUrl" alt="" draggable="false" />
-                        <img class="viewer-img viewer-preview" data-testid="@(shown ? "viewer-preview" : "viewer-neighbour-preview")" onload="this.classList.add('loaded')"
+                        <img class="viewer-img viewer-preview" data-testid="@(shown ? "viewer-preview" : "viewer-neighbour-preview")"
                              src="@slide.PreviewUrl" alt="@(shown ? State.DateText : "")" draggable="false" />
                         @if (slide.SharpUrl is { } sharpUrl)
                         {
@@ -79,7 +79,7 @@
                 {
                     <img class="viewer-img" data-testid="@(shown ? "viewer-small" : "viewer-neighbour-small")"
                          src="@slide.PosterPlaceholderUrl" alt="" draggable="false" />
-                    <img class="viewer-img viewer-preview" data-testid="@(shown ? "viewer-preview" : "viewer-neighbour-preview")" onload="this.classList.add('loaded')"
+                    <img class="viewer-img viewer-preview" data-testid="@(shown ? "viewer-preview" : "viewer-neighbour-preview")"
                          src="@slide.PosterUrl" alt="@(shown ? State.DateText : "")" draggable="false" />
                 }
                 <p class="viewer-message viewer-fail">This picture could not be loaded. You can still download it.</p>

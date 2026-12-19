@@ -413,7 +413,7 @@
     opacity: 1;
 }
 
-/* The preview lies on top of the small thumbnail and fades in when it has loaded (onload adds "loaded"). */
+/* The preview lies on top of the small thumbnail and fades in when it has loaded (viewer.js adds "loaded"). */
 .viewer-preview {
     opacity: 0;
     transition: opacity 0.15s ease-out;

@@ -465,6 +465,21 @@ export function start(dotNet, root) {
     };
     root.addEventListener('error', onError, true);
 
+    // ---- A preview that has loaded fades in (task 4.3a) ----
+    // This was an inline onload="..." attribute on the <img>; the Content-Security-Policy forbids inline event handlers. "load" does not
+    // bubble either, so it is caught on the way down. A preview that was already loaded before this code started (cached) is marked now.
+    const onPreviewLoad = event => {
+        if (event.target instanceof HTMLImageElement && event.target.classList.contains('viewer-preview')) {
+            event.target.classList.add('loaded');
+        }
+    };
+    root.addEventListener('load', onPreviewLoad, true);
+    for (const image of root.querySelectorAll('img.viewer-preview')) {
+        if (image.complete && image.naturalWidth > 0) {
+            image.classList.add('loaded');
+        }
+    }
+
     // ---- Zoom (task 3.3f-2) ----
     // Only the shown PHOTO zooms: the pictures of its slide lie in a .viewer-zoom layer, and this code writes that layer's transform
     // (Blazor never writes a style on it). A video, a photo with no picture yet and the neighbour slides have no zoom.
@@ -718,6 +733,7 @@ export function start(dotNet, root) {
             pending = null;
             root.removeEventListener('wheel', onWheel);
             root.removeEventListener('error', onError, true);
+            root.removeEventListener('load', onPreviewLoad, true);
             root.removeEventListener('pointerdown', onZoomDown);
             root.removeEventListener('pointermove', onZoomMove);
             root.removeEventListener('pointerup', onZoomEnd);

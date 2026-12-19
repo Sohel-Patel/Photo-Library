@@ -355,6 +355,22 @@ there and writes `LibraryId` into `config.development.json` ("old library" row).
 check 4.2 do). To try it by hand: start the server with its own config file, stop it, rename the library folder, start it again, open
 the page, rename the folder back and watch the page open by itself.
 
+### 3.3e Browser safety headers and the Content-Security-Policy (task 4.3a)
+
+Every answer of the server (web app files, API answers, file links, the setup wizard, the "library not found" page, error answers)
+carries three headers, set by the first middleware (`Server/Security/SecurityHeaders.cs`; the policy is ONE string there):
+
+- `Content-Security-Policy`: `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:;
+  media-src 'self' blob:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`.
+  Scripts only from the server itself; `'wasm-unsafe-eval'` only lets the browser compile WebAssembly (Blazor needs it), it does not allow
+  `eval()`. `'unsafe-inline'` is for **styles only** (Blazor writes `style` attributes). No `*`, no other site.
+- `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`.
+
+If the web app is blocked by the policy the browser console says "Refused to ... because it violates the following Content Security
+Policy directive". Every visual check fails on a console error, so a block is found by the checks. When you add something that loads
+from another address (a font, a map, a script), change the policy string AND the tests in `Server.Tests/Security/SecurityHeadersTests.cs`.
+The phone app's own page is not served by the server and has its own policy (task 4.3b).
+
 ### 3.4 The dev login
 
 The dev account is the admin you made in the setup wizard (3.3). Its name and password are in `PL_DEV_USER` and
