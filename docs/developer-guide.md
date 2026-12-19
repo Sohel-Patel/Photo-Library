@@ -716,7 +716,7 @@ Never: type the password in a command, write it in a file, a script, a commit me
 
 ### 8.2 Raise the version code
 
-Open `src/PhotoLibrary.Mobile/PhotoLibrary.Mobile.csproj` and raise `<ApplicationVersion>` by one (it is a whole number; now 2).
+Open `src/PhotoLibrary.Mobile/PhotoLibrary.Mobile.csproj` and raise `<ApplicationVersion>` by one (it is a whole number; now 3).
 Android only installs a higher number and never lets it go down (a test fails if it goes below 2). Change
 `<ApplicationDisplayVersion>` (the text people see, now `0.1`) when you want. Never change `<ApplicationId>`
 (`com.suhel.photos`): a new id is a new app.
@@ -765,6 +765,60 @@ keytool **asks** for the password and your name fields. (`-validity 10000` is ab
 - Write the key's SHA-256 down with the backups (8.4 shows it).
 - The key lives in `D:\Android\keys`, **outside the repo**. `.gitignore` also blocks `*.keystore` and `*.jks` as a safety net.
   Never commit it (section 12).
+
+### 8.6 Releasing a version for a USB stick (task 4.4b)
+
+One script makes everything a family PC and phone need: the Windows installer, the signed APK, the README and the checksums.
+No GitHub Releases (owner's answer Q7): the folder is copied to a USB stick.
+
+1. **Raise the numbers** (all three, in one commit with your changes):
+   - `<Version>` in `Directory.Build.props` (`0.1.0` → for example `0.1.1`): the installer file name, `server/info`.
+   - `<ApplicationDisplayVersion>` in `src/PhotoLibrary.Mobile/PhotoLibrary.Mobile.csproj`: must be the first two numbers of
+     `Version` (`0.1`). The script refuses a different one.
+   - `<ApplicationVersion>` in the same file (8.2): a whole number, **higher than the one of every earlier release**.
+2. **Commit** everything (the script warns if the working tree is not clean). Set the signing variables (8.1). Close
+   anything that locks the Android build (Visual Studio, a running emulator build). No Administrator rights are needed.
+3. **Run it** (about 5 to 8 minutes, most of it the Android build):
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File deploy\windows\build-release.ps1
+   ```
+
+   `-CheckOnly` runs only the checks of step 1 below (a few seconds, no build).
+
+   What it does, in this order, and stops with the words `RELEASE STOPPED: ...` at the first problem:
+   1. **Checks before any build:** `PL_ANDROID_KEYSTORE` and `PL_ANDROID_KEYSTORE_PASSWORD` are set and the file exists
+      (it never prints, asks for or writes the password); the key file's SHA-256 fingerprint is the release key's
+      (`F3:F6:67:70:AA:88:CB:20:...:53:75:01`, written in the script; this is public, not a secret); `Version` is `x.y.z`;
+      `ApplicationDisplayVersion` is `x.y`; `ApplicationVersion` is a whole number; and, when git tags `v<version>` of
+      earlier releases exist, the code is **higher** than theirs (or equal to the tag of the same version: a rebuild).
+   2. `publish.ps1` (3.3b), then `build-installer.ps1` (3.3c). The installer is only built, never run.
+   3. `dotnet build src/PhotoLibrary.Mobile -c Release -p:AndroidPackageFormat=apk` (an old APK file is deleted first, so an
+      old one can never be copied).
+   4. **The APK is checked:** `apksigner verify` is valid, exactly one signer and its SHA-256 equals the release key's (the
+      debug key would also build, so this is the real guard); `aapt2` says package `com.suhel.photos`, the version code and
+      version name of the project.
+   5. Copies the installer, `com.suhel.photos-Signed.apk` and `README.md` into `artifacts\release\<version>` (the folder is
+      made new each time; `artifacts\` is git-ignored) and writes `SHA256SUMS.txt` (`<hash>  <file name>`, one line per file,
+      the same format as `sha256sum`), then prints the file list and the checksums.
+   It installs nothing on a phone and does not touch `.devdata`, the gate library or the real `%ProgramData%` config.
+4. **Look at the folder:** three files + `SHA256SUMS.txt`, the sizes look right (installer about 70 MB, APK about 35 MB in version 0.1.0).
+5. **Tag it** (this is what the script's version-code rule reads next time):
+   `git tag v<version>` (and `git push origin v<version>` when you use a remote).
+6. **Copy the folder's four files to the USB stick.**
+7. **On the family PC, check the files** before running the installer (PowerShell, in the stick's folder):
+
+   ```powershell
+   Get-FileHash .\PhotoLibrary-Setup-<version>.exe, .\com.suhel.photos-Signed.apk -Algorithm SHA256 | Format-Table Hash, Path
+   Get-Content .\SHA256SUMS.txt
+   ```
+
+   Each hash must equal the one in `SHA256SUMS.txt` for the same file name (`Get-FileHash` prints capital letters, the file
+   has small letters: it is the same number). If one differs, copy the stick again; do not install.
+8. The phone steps are those of section 9 (and the README). Test on a development phone with section 5, never with
+   `-t:Install` on a family phone.
+
+Check 4.1 Part B (the real installer on a PC) can be run on the built installer with the owner present (section 7.3).
 
 ---
 
