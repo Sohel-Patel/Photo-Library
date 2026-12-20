@@ -50,8 +50,21 @@ public sealed class PhoneApp(Adb adb)
         Emulator.IsEmulator(serial) ? "-p:RuntimeIdentifier=android-x64" : "-p:RuntimeIdentifier=android-arm64",
     ];
 
+    /// <summary>
+    /// The build's own note "the app is already on the device" (<c>upload.flag</c>, one per configuration and ABI; gate 4.5a). The Install
+    /// target skips its upload step while this file is newer than the app, but the file lives on THIS computer and does not know the
+    /// device: after an emulator start from its Quick Boot snapshot the device has the app of the day the snapshot was made (gate 4.5a:
+    /// version code 1 of 2026-12-13, half its fast-deployment files missing), the upload was skipped and the app crashed at start.
+    /// </summary>
+    public static string UploadFlagPath(string repoRoot, string serial, bool release = false) =>
+        Path.Combine(repoRoot, "src", "PhotoLibrary.Mobile", "obj", release ? "Release" : "Debug", "net10.0-android",
+            Emulator.IsEmulator(serial) ? "android-x64" : "android-arm64", "upload.flag");
+
     public static async Task<(bool Ok, string Tail)> InstallAsync(string repoRoot, Adb device, CancellationToken cancellationToken, bool release = false)
     {
+        // Always upload: the device may not have what this computer last sent it (see UploadFlagPath).
+        File.Delete(UploadFlagPath(repoRoot, device.Serial, release));
+
         var info = new ProcessStartInfo("dotnet")
         {
             WorkingDirectory = repoRoot,

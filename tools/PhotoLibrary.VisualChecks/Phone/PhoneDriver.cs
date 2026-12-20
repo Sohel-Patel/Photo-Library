@@ -93,9 +93,13 @@ public sealed class PhoneDriver(CheckRun run, Adb adb, PhoneApp app, DevCredenti
         await ConnectViewAsync(pid);
     }
 
+    /// <summary>True when the check started the emulator cold for this run (check 3.R): the debug link then gets 60 s (gate 4.5a).</summary>
+    public bool AfterColdStart { get; set; }
+
     private async Task ConnectViewAsync(int pid, TimeSpan? limit = null)
     {
-        _view = await PhoneAppCheck.ConnectAsync(run, adb, pid, token, limit) ?? throw new VisualCheckException("The check cannot look into the app's page.");
+        _view = await PhoneAppCheck.ConnectAsync(run, adb, pid, token, Emulator.DebugLinkLimit(AfterColdStart, limit))
+            ?? throw new VisualCheckException("The check cannot look into the app's page.");
         Page.Console += (_, message) =>
         {
             if (message.Text.Contains("Mixed Content", StringComparison.OrdinalIgnoreCase))

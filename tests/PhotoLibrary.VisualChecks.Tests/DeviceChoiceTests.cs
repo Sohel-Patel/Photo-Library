@@ -21,6 +21,38 @@ public sealed class DeviceChoiceTests
     }
 
     [Fact]
+    public void InstallFlag_IsTheOneOfTheBuildThatIsInstalled()
+    {
+        // The build skips the upload while its upload.flag is new; the check deletes exactly that file before every install (gate 4.5a).
+        var root = Path.Combine("D:", "repo");
+        var app = Path.Combine(root, "src", "PhotoLibrary.Mobile", "obj");
+
+        Assert.Equal(Path.Combine(app, "Debug", "net10.0-android", "android-x64", "upload.flag"), PhoneApp.UploadFlagPath(root, "emulator-5554"));
+        Assert.Equal(Path.Combine(app, "Debug", "net10.0-android", "android-arm64", "upload.flag"), PhoneApp.UploadFlagPath(root, "DM9PU8JRDEEIBQOF"));
+        Assert.Equal(Path.Combine(app, "Release", "net10.0-android", "android-arm64", "upload.flag"), PhoneApp.UploadFlagPath(root, "DM9PU8JRDEEIBQOF", release: true));
+    }
+
+    [Fact]
+    public void InstallFlag_UsesTheAppsRealTargetFramework()
+    {
+        // If the app moves to another .NET version, the folder name of the flag changes too.
+        var project = File.ReadAllText(Path.Combine(RepoRoot(), "src", "PhotoLibrary.Mobile", "PhotoLibrary.Mobile.csproj"));
+
+        Assert.Contains("<TargetFramework>net10.0-android</TargetFramework>", project);
+    }
+
+    private static string RepoRoot()
+    {
+        var folder = new DirectoryInfo(AppContext.BaseDirectory);
+        while (folder is not null && !File.Exists(Path.Combine(folder.FullName, "PhotoLibrary.slnx")))
+        {
+            folder = folder.Parent;
+        }
+
+        return folder?.FullName ?? throw new InvalidOperationException("PhotoLibrary.slnx not found above the test folder.");
+    }
+
+    [Fact]
     public void PhoneAndEmulator_WithoutDevice_IsStillRefused()
     {
         var found = Adb.TryPickPhone(PhoneAndEmulator, out _, out var error);
@@ -187,6 +219,35 @@ public sealed class DeviceChoiceTests
     public void QuickBoot_IsTriedOnlyWhenASnapshotExistsAndNobodyAskedForAColdStart(bool snapshotExists, string? coldVariable, bool expected)
     {
         Assert.Equal(expected, Emulator.ShouldQuickBoot(snapshotExists, coldVariable));
+    }
+
+    [Fact]
+    public void Check3R_NeverUsesQuickBoot_EvenWithASnapshot()
+    {
+        // Gate 4.5a: after a Quick Boot, Android's "Digital Wellbeing isn't responding" covered the app in 3 of 7 slices.
+        Assert.False(Emulator.ShouldQuickBoot(snapshotExists: true, coldBootVariable: null, forceCold: true));
+    }
+
+    [Fact]
+    public void Check3R_StartsTheEmulatorCold_ButNeverRestartsARealPhone()
+    {
+        Assert.True(Emulator.NeedsColdStartFor3R("emulator-5554"));
+        Assert.False(Emulator.NeedsColdStartFor3R("DM9PU8JRDEEIBQOF"));
+    }
+
+    [Fact]
+    public void AfterAColdStart_TheDebugLinkGetsAtLeast60Seconds()
+    {
+        Assert.Equal(TimeSpan.FromSeconds(60), Emulator.DebugLinkLimit(afterColdStart: true, asked: null));
+        Assert.Equal(TimeSpan.FromSeconds(60), Emulator.DebugLinkLimit(afterColdStart: true, asked: TimeSpan.FromSeconds(20)));
+        Assert.Equal(TimeSpan.FromMinutes(2), Emulator.DebugLinkLimit(afterColdStart: true, asked: TimeSpan.FromMinutes(2)));
+    }
+
+    [Fact]
+    public void WithoutAColdStart_TheDebugLinkLimitStaysAsAsked()
+    {
+        Assert.Null(Emulator.DebugLinkLimit(afterColdStart: false, asked: null));
+        Assert.Equal(TimeSpan.FromSeconds(20), Emulator.DebugLinkLimit(afterColdStart: false, asked: TimeSpan.FromSeconds(20)));
     }
 
     [Fact]

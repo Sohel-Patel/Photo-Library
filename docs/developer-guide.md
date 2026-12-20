@@ -520,6 +520,10 @@ dotnet run --project tools/PhotoLibrary.VisualChecks -- --server http://localhos
   does not update. It reaches the PC at `10.0.2.2`, not at the PC's Wi-Fi address.
 - If the app crashes at start with "File does not contain a valid CIL image" after an interrupted install:
   `adb -s emulator-5554 uninstall com.suhel.photos`, then install again.
+- **A snapshot start brings back the app of the snapshot's day.** Loading `default_boot` also puts the virtual phone's storage back,
+  but the build keeps its own note "already installed" on the PC (`src\PhotoLibrary.Mobile\obj\Debug\net10.0-android\android-x64\upload.flag`),
+  so a plain `dotnet build ... -t:Install` after a restart says "up-to-date", skips the upload, and the old app crashes at start. The checks
+  delete that file before every install (since gate 4.5a), so they always upload. By hand: delete the file, then run `-t:Install`.
 
 ---
 
@@ -606,7 +610,7 @@ or the task notes; "not timed" means nobody wrote it down.
 | `3.5` | QR pairing: A web, B phone with the real scanner, C Release app has no debug code. `PL_CHECK_35_PARTS=A,B,C` | phone for B | `... --server http://localhost:5091 --check 3.5 --device <serial>` | A about 3 min; A+B+C about 12 min |
 | `3.7` | The backup engine on the phone (fingerprints, upload, resume after kills) | phone | `... --check 3.7 --device <serial>` | about 25 min on the Oppo with `PL_CHECK_37_4GB=1`; the emulator runs fewer steps |
 | `3.8` | Backup on the phone: permissions, real backup run, the Backup tab, Doze, Wi-Fi off/on (D), the Release app (R) | phone, `dotnet build` first | `... --check 3.8 --device <serial>` | Part A about 8 min; the whole check is not timed |
-| `3.R` | The app on every screen size (pretend phones), rules R1 to R9, writes a report | phone or emulator, `dotnet build` first | `... --check 3.R --device <serial>` | about 10 min on the Oppo, much longer on the emulator (run in slices with `PL_CHECK_3R_PROFILES`) |
+| `3.R` | The app on every screen size (pretend phones), rules R1 to R9, writes a report. On an emulator it first restarts the emulator **cold** (never Quick Boot; since gate 4.5a) and gives the WebView debug link 60 s instead of 20 s | phone or emulator, `dotnet build` first | `... --check 3.R --device <serial>` | about 10 min on the Oppo, much longer on the emulator (run in slices with `PL_CHECK_3R_PROFILES`; each slice adds a cold start of about 1.5 to 2 min) |
 | `3.R-restore` | A helper: puts a phone back (size, density, rotation) after a killed 3.R | phone | `... --check 3.R-restore --device <serial>` | seconds |
 | `3.R-web` | The web app at 10 window sizes, zoom 200 %, bigger text; report | nothing running | `... --server http://localhost:5091 --check 3.R-web` | not timed |
 | `4.1` | Windows server. A: the published exe on a temp config (setup and normal mode, web app at 2 sizes, writes nothing outside its temp folder). B (only with `PL_CHECK_41_OWNER_PRESENT=1`): installs the real service on port 5092, checks it, uninstalls, puts the PC back (section 7.3) | `build-installer.ps1 -Publish` first; for B the owner at the PC (UAC prompt) | `... --server http://localhost:5091 --check 4.1` | A about 1 min; A + B about 4 min |

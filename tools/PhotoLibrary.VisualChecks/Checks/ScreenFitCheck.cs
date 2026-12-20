@@ -80,7 +80,19 @@ public sealed partial class ScreenFitCheck : IVisualCheck
             run.Note($"deleted {leftovers} leftover temp folder(s) of an earlier run that crashed");
         }
 
-        _adb = await Adb.ConnectAsync(Environment.GetEnvironmentVariable("ANDROID_HOME"), run.Device, cancellationToken);
+        var androidHome = Environment.GetEnvironmentVariable("ANDROID_HOME");
+        _adb = await Adb.ConnectAsync(androidHome, run.Device, cancellationToken);
+        var coldStarted = false;
+        if (Emulator.NeedsColdStartFor3R(_adb.Serial))
+        {
+            // Always a cold start on the emulator (gate 4.5a): a Quick Boot left Android's own apps hanging a minute later.
+            var log = Path.Combine(Path.GetTempPath(), "PhotoLibrary.VisualChecks", "emulator.log");
+            var serial = await Emulator.RestartColdAsync(androidHome, log, Environment.GetEnvironmentVariable("PL_EMULATOR_WINDOW") == "1", run.Note, cancellationToken);
+            run.Check(true, $"The emulator is started cold for this check ({serial}, no Quick Boot snapshot)");
+            _adb = await Adb.ConnectAsync(androidHome, serial, cancellationToken);
+            coldStarted = true;
+        }
+
         _app = new PhoneApp(_adb);
         _isEmulator = Emulator.IsEmulator(_adb.Serial);
         run.Check(true, $"One device is connected ({_adb.Serial})");
@@ -97,7 +109,7 @@ public sealed partial class ScreenFitCheck : IVisualCheck
             run.Note($"WARNING: {warning}");
         }
 
-        _d = new PhoneDriver(run, _adb, _app, _credentials, cancellationToken);
+        _d = new PhoneDriver(run, _adb, _app, _credentials, cancellationToken) { AfterColdStart = coldStarted };
         try
         {
             await DescribeDeviceAsync();

@@ -112,8 +112,34 @@ public static class Emulator
     /// <summary>
     /// Whether to try the Quick Boot snapshot at all: only when one exists and nobody asked for a cold start (<c>PL_EMULATOR_COLD=1</c>).
     /// </summary>
-    public static bool ShouldQuickBoot(bool snapshotExists, string? coldBootVariable) =>
-        snapshotExists && coldBootVariable != "1";
+    public static bool ShouldQuickBoot(bool snapshotExists, string? coldBootVariable, bool forceCold = false) =>
+        !forceCold && snapshotExists && coldBootVariable != "1";
+
+    /// <summary>
+    /// Check 3.R always starts the emulator cold (gate 4.5a, owner's choice): after a Quick Boot, Android's own apps sometimes hang a minute
+    /// later ("Digital Wellbeing isn't responding") and the question box covers the app. A real phone is never restarted.
+    /// </summary>
+    public static bool NeedsColdStartFor3R(string serial) => IsEmulator(serial);
+
+    /// <summary>How long the WebView debug link may take right after a cold start (gate 4.5a: 20 s were not enough on a freshly booted emulator).</summary>
+    public static readonly TimeSpan DebugLinkTimeoutAfterColdStart = TimeSpan.FromSeconds(60);
+
+    /// <summary>
+    /// The time limit for the WebView debug link: what the step asked for (null = the usual 20 s), but at least
+    /// <see cref="DebugLinkTimeoutAfterColdStart"/> when the emulator was started cold for this run.
+    /// </summary>
+    public static TimeSpan? DebugLinkLimit(bool afterColdStart, TimeSpan? asked) =>
+        !afterColdStart ? asked
+        : asked is { } given && given > DebugLinkTimeoutAfterColdStart ? given
+        : DebugLinkTimeoutAfterColdStart;
+
+    /// <summary>Stops the emulator if it runs and starts it again COLD (no snapshot). Gives the serial.</summary>
+    public static async Task<string> RestartColdAsync(string? androidHome, string logFile, bool showWindow, Action<string> note, CancellationToken cancellationToken)
+    {
+        var stopped = await StopAsync(androidHome, cancellationToken);
+        note(stopped is null ? "no emulator was running" : $"stopped {stopped} for a cold start");
+        return await StartAsync(androidHome, logFile, showWindow, TimeSpan.FromMinutes(5), note, cancellationToken, forceCold: true);
+    }
 
     /// <summary>
     /// A snapshot is saved only from a healthy emulator: Android has started, and no "isn't responding" box has the focus
@@ -141,7 +167,7 @@ public static class Emulator
     /// The emulator keeps running after the check ends (stop it with <c>--check emulator-stop</c>).
     /// </summary>
     /// <returns>The serial of the running emulator, for example "emulator-5554".</returns>
-    public static async Task<string> StartAsync(string? androidHome, string logFile, bool showWindow, TimeSpan timeout, Action<string> note, CancellationToken cancellationToken)
+    public static async Task<string> StartAsync(string? androidHome, string logFile, bool showWindow, TimeSpan timeout, Action<string> note, CancellationToken cancellationToken, bool forceCold = false)
     {
         var already = await FindRunningAsync(androidHome, cancellationToken);
         if (already is not null)
@@ -170,7 +196,7 @@ public static class Emulator
                 $"The virtual phone {AvdName} was not found in ANDROID_AVD_HOME ('{avdFolder}'). Create it first (see task 3.Ra in docs/tasks/3.R-every-screen.md).");
         }
 
-        var quick = ShouldQuickBoot(SnapshotExists(avdFolder), Environment.GetEnvironmentVariable("PL_EMULATOR_COLD"));
+        var quick = ShouldQuickBoot(SnapshotExists(avdFolder), Environment.GetEnvironmentVariable("PL_EMULATOR_COLD"), forceCold);
         var total = Stopwatch.StartNew();
         string serial;
         if (quick)

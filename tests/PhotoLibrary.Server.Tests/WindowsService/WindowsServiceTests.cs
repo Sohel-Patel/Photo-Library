@@ -180,8 +180,61 @@ public sealed class WindowsServiceTests : IDisposable
     [Fact]
     public void EventLogWriter_NeverThrows_EvenWithoutTheEventSource()
     {
-        // The source "PhotoLibrary" is registered by the installer; on a PC without it nothing is written and nothing fails.
-        WindowsEventLogWriter.TryWriteFatalStop(new InvalidOperationException("test: no real error"));
+        // A fake Event Log that fails like a PC without the "PhotoLibrary" source (or without the right to write). The real Event Log is
+        // never touched: run by an Administrator, the real one would CREATE the source (gate 4.5a).
+        var tries = 0;
+        void MissingSource(string source, string message, bool isError, int eventId)
+        {
+            tries++;
+            throw new ArgumentException("The source 'PhotoLibrary' is not registered.");
+        }
+
+        WindowsEventLogWriter.TryWriteFatalStop(new InvalidOperationException("test: no real error"), MissingSource);
+        WindowsEventLogWriter.TryWriteLibraryProblem("test: no real problem", MissingSource);
+
+        Assert.Equal(OperatingSystem.IsWindows() ? 2 : 0, tries);
+    }
+
+    [Fact]
+    public void EventLogWriter_WritesOneShortEntry_WithTheInstallersSourceAndTheRightId()
+    {
+        var written = new List<(string Source, string Message, bool IsError, int Id)>();
+        void Fake(string source, string message, bool isError, int eventId) => written.Add((source, message, isError, eventId));
+
+        WindowsEventLogWriter.TryWriteFatalStop(new InvalidOperationException(new string('x', 20_000)), Fake);
+        WindowsEventLogWriter.TryWriteLibraryProblem("the disk may not be connected", Fake);
+
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Empty(written);
+            return;
+        }
+
+        Assert.Equal(2, written.Count);
+        Assert.Equal(("PhotoLibrary", true, 1), (written[0].Source, written[0].IsError, written[0].Id));
+        Assert.Equal(WindowsEventLogWriter.MaxMessageLength, written[0].Message.Length);
+        Assert.Equal(("PhotoLibrary", false, 2), (written[1].Source, written[1].IsError, written[1].Id));
+        Assert.Contains("the disk may not be connected", written[1].Message);
+    }
+
+    [Fact]
+    public void NoTest_WritesToTheRealEventLog()
+    {
+        // Every test call of the writer must give a fake (a second argument). A call with one argument, or EventLog itself, would write to
+        // the real Windows Event Log of the PC that runs the tests and, as an Administrator, create the "PhotoLibrary" source there.
+        var testsFolder = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
+        var realCalls = Directory.EnumerateFiles(testsFolder, "*.cs", SearchOption.AllDirectories)
+            .Where(file => !file.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
+                && !file.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
+            .SelectMany(file => File.ReadLines(file).Select(line => (file, line)))
+            .Where(x => System.Text.RegularExpressions.Regex.IsMatch(x.line, @"TryWrite(FatalStop|LibraryProblem)\([^,;]*\);")
+                || x.line.Contains("EventLog" + ".WriteEntry", StringComparison.Ordinal)
+                || x.line.Contains("EventLog" + ".CreateEventSource", StringComparison.Ordinal))
+            .Select(x => $"{Path.GetFileName(x.file)}: {x.line.Trim()}")
+            .ToList();
+
+        Assert.True(Directory.Exists(Path.Combine(testsFolder, "PhotoLibrary.Server.Tests")), $"tests folder not found: {testsFolder}");
+        Assert.Empty(realCalls);
     }
 
     private static IHostEnvironment Environment(string name, string contentRoot) =>

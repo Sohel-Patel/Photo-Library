@@ -530,6 +530,10 @@ Small things to look at later; no phase owns them yet.
   check 4.1 starts check `4.1-service` with `runas`, the owner clicks Yes, the lines come back through `part-b.log`. In 4.1d the
   shell was already Administrator, so Part B ran in the same process and this path never ran for real (only its command line is
   unit-tested).
+- **Run check 3.5 Part C in the Phase 4A gate** (owner's choice, 2026-12-20): the Release app has no scan-file code, no engine page, no
+  engine host and no `PhotoLibrary.Backup.dll`. Not in the 4.5a run (not in the owner's list).
+- **Run the Android 10 emulator in the Phase 4A gate** (owner's choice, 2026-12-20): check 3.8 Part A on `PL_Pixel5_API29`
+  (`PL_EMULATOR_AVD=PL_Pixel5_API29`, the native path). Not in the 4.5a run (not in the owner's list).
 
 - Investigate the file-proxy download variance (876 ms through the app vs ~10 ms from the server in gate 3.9c). (Gate 3.9c, check 3.3
   step A6l: a 3.8 MB original took 876 ms through the app's file proxy in one run and 262 to 577 ms in the next, while the server alone sends
