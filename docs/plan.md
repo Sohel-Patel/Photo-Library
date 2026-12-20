@@ -407,7 +407,7 @@ are in `docs/tasks/2.7-video-improvements.md` (approved plan; it also says what 
 - **Visual check 2.7** (one temporary copy of `.devdata`, two servers on it): without FFmpeg (`FfmpegPath` pointing at an empty folder) the log says so with the path, nothing is tried and every video stays a grey cell; with FFmpeg all 23 videos and 2 made-up clips get posters in about 15 s, the broken clip fails with a reason, a trashed video waits and gets its poster after Restore. Every poster is a 200 WebP, small enough and upright like `ffprobe` says (21 of the 24 are portrait). Grid, viewer (a poster before Play, a touch swipe on the phone) and Trash page work at desktop and phone size; `.devdata` was not changed. Checks 2.5 (109 steps) and 2.6 (161 steps) pass. Check 2.4 needed a third run: the first two each had ONE Release frame of 100.x ms in "fast jumps" (limit: at most 100 ms; not loosened), the third passed with 58.6 to 58.7 frames/s and 83 ms at most. Details: `docs/tasks/2.7-video-improvements.md`.
 - **Phone test (by the project owner, 2026-12-07): passed.** A month full of videos shows pictures with a play badge; the poster shows before Play; swiping works on a paused and on a playing video; dragging the seek bar does not change the item (64 px bar zone is right on the owner's phone); trash and restore work.
 - **HDR poster:** one video of the library is HDR (`IMG_5623.MOV`) and its poster is a little flat. Decided: leave it. Tone-mapping is in the Phase 5 ideas (roadmap table).
-- **Where the checks' temp copies go (decided 2026-12-07):** C: is almost full (about 12 GB free) and each copy is 4.7 GB, so the visual checks now put their copies in `PhotoLibrary.VisualChecks` next to the repo (`D:\Workspace\PhotoLibrary.VisualChecks`; `PL_VISUALCHECKS_FOLDER` chooses another place). The 100 ms limit of check 2.4 stays. After the change check 2.4 passed in its one run (Release 58.2 to 58.7 frames/s, slowest frame 84 ms). One run does not prove the cause (a copy on C: plus Windows Defender was only a guess); if a single slow frame comes back, look again.
+- **Where the checks' temp copies go (decided 2026-12-07):** C: is almost full (about 12 GB free) and each copy is 4.7 GB, so the visual checks put their copies on D:, not in %TEMP% on C: (`PL_VISUALCHECKS_FOLDER` chooses another place). Since 2026-12-20 (owner's rule: everything of the project inside the repo) the folder is `.local\PhotoLibrary.VisualChecks` inside the repo (git-ignored), first it was `D:\Workspace\PhotoLibrary.VisualChecks` next to the repo. The 100 ms limit of check 2.4 stays. After the change check 2.4 passed in its one run (Release 58.2 to 58.7 frames/s, slowest frame 84 ms). One run does not prove the cause (a copy on C: plus Windows Defender was only a guess); if a single slow frame comes back, look again.
 - **Phase 2 is done.** Next: Phase 3, the Android app.
 
 - **Phase 3 is done (2026-12-18).** Gate 3.9c passed with one known cosmetic exception (rule R5, navigation pill on tablets in landscape P9L/P10L, intermittent on the emulator; see Backlog). Details: `docs/tasks/3.9-phase-3-gate.md` section 11. Next: Phase 4.
@@ -506,6 +506,13 @@ Open: app name, license (MIT or AGPL-3.0), iOS scope, public or private repo, de
 
 Small things to look at later; no phase owns them yet.
 
+**Clean-up (owner, 2026-12-20):**
+- **Every test cleans up its temp folders.** Unit tests may keep using `%TEMP%` (the only place outside the repo they may
+  write), but many leave their folders behind: on 2026-12-20 `%TEMP%\PhotoLibraryTests` held 9,461 old files, and
+  `PhotoLibrary.Backup.Tests`, `PhotoLibraryCheckTests` and `pl-*-tests-*` folders were left too. Each test (or its class
+  fixture) should delete what it made, also when it fails, and a test could check that `%TEMP%\PhotoLibraryTests` holds no
+  folder older than the test run.
+
 **From Phase 4, not in Phase 4A (moved 2026-12-18):**
 - **"Library not found" mode re-reads the config file** (found in 4.2b): the 30-second recheck uses the `StorageRoot` and
   `LibraryId` read at start, so a fixed config file needs a restart of the service. Re-reading the file in the recheck would
@@ -544,7 +551,7 @@ Small things to look at later; no phase owns them yet.
   it in about 10 ms; details in `docs/tasks/3.9-phase-3-gate.md` section 11.)
 - **Rare native crash in libmonosgen after force-stop and restart** (seen once in the Debug app in gate 3.9c attempt 7: SIGSEGV, null pointer,
   5 s after the start that followed a force-stop, on a WebView worker thread running C# code; never again in 29 more kills; the library has
-  no symbols, so the function is unknown; logs in `D:\Workspace\PhotoLibrary.VisualChecks\gate-3.9c\attempt8`; details in
+  no symbols, so the function is unknown; logs in `.local\PhotoLibrary.VisualChecks\gate-3.9c\attempt8` (moved there from `D:\Workspace\PhotoLibrary.VisualChecks` on 2026-12-20); details in
   `docs/tasks/3.9-phase-3-gate.md` section 11). The owner accepted it as a known Debug-app risk. **If it ever happens again, it becomes top priority.**
 - **Navigation pill pale or missing on tablets in landscape (P9L/P10L), intermittent, emulator; two fixes tried (3.8d, 3.9c); revisit with a real tablet.**
   Rule R5 of check 3.R; a known cosmetic exception of gate 3.9c for P9L and P10L only (details in `docs/tasks/3.9-phase-3-gate.md` section 11.x).

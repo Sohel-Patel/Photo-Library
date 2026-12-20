@@ -6,17 +6,17 @@ namespace PhotoLibrary.VisualChecks.Tests;
 public sealed class VisualCheckOptionsTests
 {
     private static readonly string[] KnownChecks = ["2.1d", "2.2"];
-    private static readonly string Pictures = Path.Combine(Path.GetTempPath(), "Pictures");
+    private static readonly string Shots = Path.Combine(Path.GetTempPath(), "repo", ".local", "shots");
 
     [Fact]
-    public void ServerAndCheck_AreRead_AndScreenshotsGoToPicturesFolder()
+    public void ServerAndCheck_AreRead_AndScreenshotsGoToTheShotsFolderInsideTheRepository()
     {
-        var ok = VisualCheckOptions.TryParse(["--server", "http://localhost:5080", "--check", "2.1d"], KnownChecks, Pictures, out var options, out var error);
+        var ok = VisualCheckOptions.TryParse(["--server", "http://localhost:5080", "--check", "2.1d"], KnownChecks, Shots, out var options, out var error);
 
         Assert.True(ok, error);
         Assert.Equal(new Uri("http://localhost:5080/"), options!.Server);
         Assert.Equal("2.1d", options.CheckName);
-        Assert.Equal(Path.Combine(Pictures, "PhotoLibrary-visual-checks", "2.1d"), options.OutputFolder);
+        Assert.Equal(Path.Combine(Shots, "2.1d"), options.OutputFolder);
     }
 
     [Fact]
@@ -24,7 +24,7 @@ public sealed class VisualCheckOptionsTests
     {
         var folder = Path.Combine(Path.GetTempPath(), "my-shots");
 
-        var ok = VisualCheckOptions.TryParse(["--server", "http://localhost:5080", "--check", "2.1d", "--out", folder], KnownChecks, Pictures, out var options, out _);
+        var ok = VisualCheckOptions.TryParse(["--server", "http://localhost:5080", "--check", "2.1d", "--out", folder], KnownChecks, Shots, out var options, out _);
 
         Assert.True(ok);
         Assert.Equal(folder, options!.OutputFolder);
@@ -35,7 +35,7 @@ public sealed class VisualCheckOptionsTests
     {
         string[] checks = ["signed-links"];
 
-        var ok = VisualCheckOptions.TryParse(["--server", "http://localhost:5080", "--check", "Signed-Links"], checks, Pictures, out var options, out _);
+        var ok = VisualCheckOptions.TryParse(["--server", "http://localhost:5080", "--check", "Signed-Links"], checks, Shots, out var options, out _);
 
         Assert.True(ok);
         Assert.Equal("signed-links", options!.CheckName);
@@ -44,7 +44,7 @@ public sealed class VisualCheckOptionsTests
     [Fact]
     public void UnknownCheck_IsAnError_ThatListsTheKnownChecks()
     {
-        var ok = VisualCheckOptions.TryParse(["--server", "http://localhost:5080", "--check", "9.9"], KnownChecks, Pictures, out _, out var error);
+        var ok = VisualCheckOptions.TryParse(["--server", "http://localhost:5080", "--check", "9.9"], KnownChecks, Shots, out _, out var error);
 
         Assert.False(ok);
         Assert.Contains("2.1d, 2.2", error);
@@ -55,7 +55,7 @@ public sealed class VisualCheckOptionsTests
     [InlineData("--server", "http://localhost:5080")]
     public void MissingServerOrCheck_IsAnError(string name, string value)
     {
-        var ok = VisualCheckOptions.TryParse([name, value], KnownChecks, Pictures, out _, out var error);
+        var ok = VisualCheckOptions.TryParse([name, value], KnownChecks, Shots, out _, out var error);
 
         Assert.False(ok);
         Assert.Contains("required", error);
@@ -66,7 +66,7 @@ public sealed class VisualCheckOptionsTests
     [InlineData("ftp://localhost")]
     public void ServerThatIsNotAWebAddress_IsAnError(string server)
     {
-        var ok = VisualCheckOptions.TryParse(["--server", server, "--check", "2.1d"], KnownChecks, Pictures, out _, out var error);
+        var ok = VisualCheckOptions.TryParse(["--server", server, "--check", "2.1d"], KnownChecks, Shots, out _, out var error);
 
         Assert.False(ok);
         Assert.Contains("http://", error);
@@ -75,7 +75,7 @@ public sealed class VisualCheckOptionsTests
     [Fact]
     public void UnknownArgument_IsAnError()
     {
-        var ok = VisualCheckOptions.TryParse(["--server", "http://localhost:5080", "--check", "2.1d", "--colour", "red"], KnownChecks, Pictures, out _, out var error);
+        var ok = VisualCheckOptions.TryParse(["--server", "http://localhost:5080", "--check", "2.1d", "--colour", "red"], KnownChecks, Shots, out _, out var error);
 
         Assert.False(ok);
         Assert.Contains("--colour", error);

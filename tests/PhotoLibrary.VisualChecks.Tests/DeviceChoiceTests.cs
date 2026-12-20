@@ -9,7 +9,7 @@ public sealed class DeviceChoiceTests
     private const string PhoneAndEmulator = "List of devices attached\nDM9PU8JRDEEIBQOF\tdevice\nemulator-5554\tdevice\n\n";
 
     private static readonly string[] KnownChecks = ["3.1"];
-    private static readonly string Pictures = Path.Combine(Path.GetTempPath(), "Pictures");
+    private static readonly string Shots = Path.Combine(Path.GetTempPath(), "repo", ".local", "shots");
 
     [Fact]
     public void InstallForEmulator_AsksForTheX64Build_AndForAPhoneTheArm64Build()
@@ -119,7 +119,7 @@ public sealed class DeviceChoiceTests
     [Fact]
     public void DeviceOption_IsRead()
     {
-        var ok = VisualCheckOptions.TryParse(["--server", "http://x:1", "--check", "3.1", "--device", "emulator-5554"], KnownChecks, Pictures, out var options, out var error);
+        var ok = VisualCheckOptions.TryParse(["--server", "http://x:1", "--check", "3.1", "--device", "emulator-5554"], KnownChecks, Shots, out var options, out var error);
 
         Assert.True(ok, error);
         Assert.Equal("emulator-5554", options!.Device);
@@ -128,7 +128,7 @@ public sealed class DeviceChoiceTests
     [Fact]
     public void NoDeviceOption_MeansNoDevice()
     {
-        var ok = VisualCheckOptions.TryParse(["--server", "http://x:1", "--check", "3.1"], KnownChecks, Pictures, out var options, out _);
+        var ok = VisualCheckOptions.TryParse(["--server", "http://x:1", "--check", "3.1"], KnownChecks, Shots, out var options, out _);
 
         Assert.True(ok);
         Assert.Null(options!.Device);
@@ -137,7 +137,7 @@ public sealed class DeviceChoiceTests
     [Fact]
     public void DeviceVariable_IsUsed_WhenNoOptionIsGiven()
     {
-        var ok = VisualCheckOptions.TryParse(["--server", "http://x:1", "--check", "3.1"], KnownChecks, Pictures, out var options, out _, deviceFromEnvironment: "ABC123");
+        var ok = VisualCheckOptions.TryParse(["--server", "http://x:1", "--check", "3.1"], KnownChecks, Shots, out var options, out _, deviceFromEnvironment: "ABC123");
 
         Assert.True(ok);
         Assert.Equal("ABC123", options!.Device);
@@ -146,7 +146,7 @@ public sealed class DeviceChoiceTests
     [Fact]
     public void DeviceOption_WinsOverTheVariable()
     {
-        var ok = VisualCheckOptions.TryParse(["--server", "http://x:1", "--check", "3.1", "--device", "emulator-5554"], KnownChecks, Pictures, out var options, out _, deviceFromEnvironment: "ABC123");
+        var ok = VisualCheckOptions.TryParse(["--server", "http://x:1", "--check", "3.1", "--device", "emulator-5554"], KnownChecks, Shots, out var options, out _, deviceFromEnvironment: "ABC123");
 
         Assert.True(ok);
         Assert.Equal("emulator-5554", options!.Device);

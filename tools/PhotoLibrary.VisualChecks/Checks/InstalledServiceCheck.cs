@@ -19,7 +19,7 @@ namespace PhotoLibrary.VisualChecks.Checks;
 /// the Event Log source, the firewall rule (Private only, TCP 5092, the installed exe), the config file and its folder rights, the start-up log;</item>
 /// <item>B8 the web app answers on 5092; B9 a normal stop is NOT a failure (no restart), start again;</item>
 /// <item>B10 the setup wizard's storage step: the service stops with exit code 3 and the service manager starts it again by itself, the wizard goes on
-/// (the library is a temp folder in the check folder, never D:\PhotoLibraryGate);</item>
+/// (the library is a temp folder in the check folder);</item>
 /// <item>B11 a forced kill: the service comes back by itself (the second failure in the hour: after 60 s);</item>
 /// <item>B12 upgrade (the installer again, WITHOUT /PORT): config, port and library kept; B13 uninstall: service, rule, Event Log source and
 /// "Installed apps" entry gone, config and library kept.</item>

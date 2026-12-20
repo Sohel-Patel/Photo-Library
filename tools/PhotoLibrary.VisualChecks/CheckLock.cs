@@ -15,8 +15,8 @@ namespace PhotoLibrary.VisualChecks;
 /// </summary>
 public sealed class CheckLock : IDisposable
 {
-    /// <summary>The lock file for every check of this user: one file in the temp folder, the same for every clone and worktree of the repo.</summary>
-    public static string DefaultFile { get; } = Path.Combine(Path.GetTempPath(), "PhotoLibrary.VisualChecks.lock");
+    /// <summary>The lock file of every check of this repository: <c>&lt;repo&gt;\.local\check.lock</c> (see <see cref="LocalFolders"/>).</summary>
+    public static string DefaultFile => LocalFolders.LockFile;
 
     private readonly FileStream _file;
 

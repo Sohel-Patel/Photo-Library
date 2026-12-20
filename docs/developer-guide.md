@@ -71,7 +71,27 @@ PowerShell window.
 | `PL_ANDROID_KEYSTORE_PASSWORD` | the key's password | signed Release build (section 8) |
 | `PL_ANDROID_KEY_ALIAS` | optional, the key's alias (default `photolibrary`) | signed Release build |
 | `PL_DEVICE` | optional, a default phone serial for the phone checks | phone checks |
-| `PL_VISUALCHECKS_FOLDER` | optional, where the checks put their big temp copies (default `D:\Workspace\PhotoLibrary.VisualChecks`) | checks that copy `.devdata` |
+| `PL_VISUALCHECKS_FOLDER` | optional, where the checks put their big temp copies (default `.local\PhotoLibrary.VisualChecks` in the repo); leave it unset: the project keeps everything inside the repo | checks that copy `.devdata` |
+| `PL_GATE_PHOTOS` | the folder with your test photos and videos; **no default** (`3.9-seed` and `3.9-proof` stop with a message without it) | Phase 3 gate helpers |
+| `PL_GATE_STORAGE` | optional, the gate server's storage folder (default `.local\gate3\storage` in the repo) | `3.9-proof` |
+
+### 1.2a Where the project keeps its files (`.local`)
+
+Everything this project makes lives inside the repo. Data, logs, screenshots and temp copies go to the git-ignored folder
+`.local\` at the repo root (owner's rule, 2026-12-20; also in CLAUDE.md):
+
+| Folder or file | What is in it |
+| --- | --- |
+| `.local\shots\<check>\` | screenshots and reports of every visual check (the default of `--out`) |
+| `.local\check.lock` | the "one check at a time" lock |
+| `.local\PhotoLibrary.VisualChecks\` | the checks' temp copies and small new libraries (`<prefix><id>`), `device-state\` of check 3.R, old gate logs |
+| `.local\PhotoLibrary.VisualChecks\temp\` | the small temp servers (`2.3-`, `4.2-` ...), test pages, touch scripts, `emulator.log` |
+| `.local\gate3\storage` | the default storage folder of a Phase 3 gate server (`PL_GATE_STORAGE`) |
+
+The only places outside the repo are: `D:\Android` (SDK, virtual phones, JDK, signing key), `C:\Users\<you>\.android`
+(adb's key), `%TEMP%` for the unit tests' temp folders only, the normal .NET / NuGet / Inno Setup / Chrome install folders,
+and the family's real server (`D:\PhotoLibraryHome`, `C:\ProgramData\PhotoLibrary`, `C:\Program Files\PhotoLibrary`, the
+service). The test `NoPathsOutsideTheRepoTests` fails when code in `src`, `tools` or `deploy` names any other place.
 
 Set a normal (non-secret) path variable like this, then open a new window:
 
@@ -234,10 +254,10 @@ To start from an empty server, **rename, don't delete** (so you can get it back)
    `PL_DEV_USER` / `PL_DEV_PASSWORD`, so the visual checks can log in.
 4. Happy with it? Delete `.devdata-old` later. Not happy? Stop the server, delete the new `.devdata`, rename back.
 
-To fill a new server with photos (the Phase 1 test library was `D:\TestPhotos`):
+To fill a new server with photos from a folder of test photos (your own folder; the tool only reads it):
 
 ```powershell
-dotnet run --project tools/PhotoLibrary.UploadTool -- --server http://localhost:5080 --user <your dev user> --folder D:\TestPhotos --recursive
+dotnet run --project tools/PhotoLibrary.UploadTool -- --server http://localhost:5080 --user <your dev user> --folder <your test photo folder> --recursive
 ```
 
 It asks for the password. Run it again any time: files the server already has are skipped.
@@ -388,7 +408,7 @@ listener, not an inline attribute). Debug inspection (`WebViewCheck`, Playwright
 console error. **When you change one policy, change the other and the tests** (`Mobile.Tests/PagePolicyTests.cs`,
 `Server.Tests/Security/PhonePagePolicyMatchesServerTests.cs`).
 
-**Running a check against another checkout (gate 4.3).** To find out whether a failure is new, clone the repo to a SHORT path (for example `D:\PLB`, because the Android build fails on long paths), check out the older commit, run `dotnet build` there, then run the check from your normal folder with `PL_CHECK_REPO_ROOT=D:\PLB`: the check builds and installs THAT checkout's app and starts THAT checkout's server, but this folder's check code runs. Do not run the check program from the clone itself: Windows Firewall asks once per program path and an unanswered prompt becomes a Block rule that only an Administrator can remove (it breaks Part D of 3.8 and Part B of 3.5, which listen for the phone). Never check out another commit in your working folder.
+**Running a check against another checkout (gate 4.3).** To find out whether a failure is new, clone the repo into the git-ignored `.local` folder on a SHORT path (for example `D:\Workspace\PhotoLibraryDev\.local\old`; the Android build fails on long paths, so not deeper than that), check out the older commit, run `dotnet build` there, then run the check from your normal folder with `PL_CHECK_REPO_ROOT=D:\Workspace\PhotoLibraryDev\.local\old`: the check builds and installs THAT checkout's app and starts THAT checkout's server, but this folder's check code runs. Do not run the check program from the clone itself: Windows Firewall asks once per program path and an unanswered prompt becomes a Block rule that only an Administrator can remove (it breaks Part D of 3.8 and Part B of 3.5, which listen for the phone). Never check out another commit in your working folder.
 
 **423 Locked after a cut (gate 4.3).** When the Wi-Fi goes off and on in the middle of a piece, the server may still hold the upload for the old request for a while and answers HEAD or PATCH with 423. The backup engine waits (3 s steps, 5 minutes at most) and keeps the upload; check 3.8 Part D prints how often it saw a 423 and, if it fails, the big file's own server-log lines (`UploadLogReader.ExplainFile`).
 
@@ -580,10 +600,10 @@ dotnet run --project tools/PhotoLibrary.VisualChecks -- --server http://localhos
 - `dotnet run --project tools/PhotoLibrary.VisualChecks -- --help` lists every check.
 - **Run `dotnet build` first** for any check that starts the built server or installs the app.
 - **Only ONE check runs at a time** (a lock file); a second one refuses to start and names the running one.
-- **Screenshots** go to your Pictures folder, `...\Pictures\PhotoLibrary-visual-checks\<check name>\` (change with `--out`). The reports of
+- **Screenshots** go to `.local\shots\<check name>\` in the repo (change with `--out`). The reports of
   3.R are `report-<device>.md` and `report-web.md` in the check's folder.
 - `--device <serial>` (or `$env:PL_DEVICE`): needed when more than one phone or emulator is connected. The check never guesses.
-- Big temp copies go to `D:\Workspace\PhotoLibrary.VisualChecks` (not C:), or `PL_VISUALCHECKS_FOLDER`.
+- Big temp copies go to `.local\PhotoLibrary.VisualChecks` in the repo (not C:), small temp servers to its `temp` folder (section 1.2a).
 - Switches like `PL_CHECK_33_ONLY_B=1` or `PL_CHECK_3R_PROFILES=P0,P1` run only a part: that is **not a formal run**. Use them only
   to hunt a failure.
 
@@ -616,7 +636,7 @@ or the task notes; "not timed" means nobody wrote it down.
 | `4.1` | Windows server. A: the published exe on a temp config (setup and normal mode, web app at 2 sizes, writes nothing outside its temp folder). B (only with `PL_CHECK_41_OWNER_PRESENT=1`): installs the real service on port 5092, checks it, uninstalls, puts the PC back (section 7.3) | `build-installer.ps1 -Publish` first; for B the owner at the PC (UAC prompt) | `... --server http://localhost:5091 --check 4.1` | A about 1 min; A + B about 4 min |
 | `4.2` | Library not found (task 4.2b). A real server on a temp folder: normal start (marker + `LibraryId` made), the library folder renamed away (503, the page says why at desktop and phone size, nothing created), renamed back (the open page leaves the message by itself, 3 s recheck), another library, a broken marker | `dotnet build` first; no login, no dev server | `... --server http://localhost:5091 --check 4.2` | about 1 min |
 | `emulator-start` / `emulator-stop` | Start / stop the emulator (5.3) | HAP enabled | see 5.3 | 20 to 90 s |
-| `3.9-seed` / `3.9-unseed` / `3.9-proof` | Gate helpers: put the test library on the phone, take it away, read-only proof of counts and resumes | phone; `3.9-proof` needs `PL_GATE_STORAGE` (the gate server and its folder are gone) | see the task file `docs/tasks/3.9-phase-3-gate.md` | minutes |
+| `3.9-seed` / `3.9-unseed` / `3.9-proof` | Gate helpers: put the test library on the phone, take it away, read-only proof of counts and resumes | phone; `3.9-seed` and `3.9-proof` need `PL_GATE_PHOTOS` (no default); `3.9-proof` reads the gate server's logs from `PL_GATE_STORAGE` (default `.local\gate3\storage`) | see the task file `docs/tasks/3.9-phase-3-gate.md` | minutes |
 
 (`...` means `dotnet run --project tools/PhotoLibrary.VisualChecks --`.)
 The ColorOS Oppo refuses `wm size`, `wm density` and font scale, so check 3.R on the Oppo runs only P0 and P0L; the emulator
@@ -663,8 +683,7 @@ Administrator PowerShell there is no prompt and Part B runs in the same process.
 
 It refuses to start next to a real installation (a `PhotoLibrary` service, `C:\Program Files\PhotoLibrary`, a firewall rule
 `PhotoLibrary`, `%ProgramData%\PhotoLibrary\config.json`, an "Installed apps" entry, or something on port 5092; since 4.5c also the folder `D:\PhotoLibraryHome` and anything on port 5090, the owner's real server). It uses port
-**5092** (never the dev server's 5080) and a temp library in `D:\Workspace\PhotoLibrary.VisualChecks\4.1-<id>` (never
-`D:\PhotoLibraryGate`). Steps: silent install `/PORT=5092`; Automatic (Delayed Start), `NT SERVICE\PhotoLibrary` (also read from
+**5092** (never the dev server's 5080) and a temp library in `.local\PhotoLibrary.VisualChecks\4.1-<id>`. Steps: silent install `/PORT=5092`; Automatic (Delayed Start), `NT SERVICE\PhotoLibrary` (also read from
 the running process), recovery 5 s / 60 s / 60 s with a reset after 1 hour, failure flag, SID type; Event Log source; ONE firewall
 rule, Private only, TCP 5092, the installed exe; the config file with the port, and Modify rights on its folder; the start-up
 log; the web app on 5092; a normal `sc stop` does NOT restart it; the wizard's storage step: the service stops with exit code 3
@@ -968,7 +987,7 @@ Before every commit: `dotnet build` (0 warnings) and `dotnet test` (all pass).
   Look before you add: `git status` must not list any of them. If you ever commit one by mistake, **do not just delete it in a
   new commit**: it is still in the history. Stop, treat the key/password as leaked, and change it.
 - **`.devdata/`** (your dev library, database and logs), `bin/`, `obj/`, `.vs/`, build outputs. They are in `.gitignore`.
-- Anything from `D:\PhotoLibraryPhase3Gate` or your photo test folders.
+- Anything from `.local\` (gate data, temp copies, screenshots) or your photo test folders.
 
 Check that nothing secret is tracked: `git ls-files | Select-String "keystore|\.jks|\.env|\.devdata"` should print nothing
 that is a key or a data folder (source files such as `SigningKeyStore.cs` are fine: they are code, not keys).

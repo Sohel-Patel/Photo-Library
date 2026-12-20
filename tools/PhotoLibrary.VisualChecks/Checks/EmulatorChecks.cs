@@ -19,7 +19,7 @@ public sealed class EmulatorStartCheck : IVisualCheck
     {
         var androidHome = Environment.GetEnvironmentVariable("ANDROID_HOME");
         var window = Environment.GetEnvironmentVariable("PL_EMULATOR_WINDOW") == "1";
-        var log = Path.Combine(Path.GetTempPath(), "PhotoLibrary.VisualChecks", "emulator.log");
+        var log = LocalFolders.EmulatorLog;
         var serial = await Emulator.StartAsync(androidHome, log, window, TimeSpan.FromMinutes(5), run.Note, cancellationToken);
         run.Check(true, $"The emulator {Emulator.AvdName} is running and Android has started: use --device {serial}");
 

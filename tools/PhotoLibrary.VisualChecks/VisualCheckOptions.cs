@@ -17,7 +17,7 @@ public sealed record VisualCheckOptions(Uri Server, string CheckName, string Out
         Options:
           --server <url>    Server address, for example http://localhost:5080
           --check <name>    The check to run (see the list below)
-          --out <folder>    Screenshot folder (default: <Pictures>\PhotoLibrary-visual-checks\<check name>)
+          --out <folder>    Screenshot folder (default: <repo>\.local\shots\<check name>)
           --device <serial> The phone or emulator for the phone checks (see "adb devices"; also the variable PL_DEVICE).
                             Without it exactly one device must be connected: the check never guesses.
 
@@ -31,11 +31,11 @@ public sealed record VisualCheckOptions(Uri Server, string CheckName, string Out
 
     /// <summary>Reads the arguments. If something is wrong, <paramref name="error"/> says what.</summary>
     /// <param name="knownChecks">The names of the checks that exist.</param>
-    /// <param name="picturesFolder">The user's Pictures folder, for the default screenshot folder.</param>
+    /// <param name="shotsFolder">The folder of every check's screenshots (<c>&lt;repo&gt;\.local\shots</c>), for the default screenshot folder.</param>
     public static bool TryParse(
         string[] args,
         IReadOnlyCollection<string> knownChecks,
-        string picturesFolder,
+        string shotsFolder,
         out VisualCheckOptions? options,
         out string error,
         string? deviceFromEnvironment = null)
@@ -85,7 +85,7 @@ public sealed record VisualCheckOptions(Uri Server, string CheckName, string Out
         }
 
         var checkName = knownChecks.First(known => string.Equals(known, check, StringComparison.OrdinalIgnoreCase));
-        output ??= Path.Combine(picturesFolder, "PhotoLibrary-visual-checks", checkName);
+        output ??= Path.Combine(shotsFolder, checkName);
 
         var serverText = serverUri.AbsoluteUri;
         options = new VisualCheckOptions(

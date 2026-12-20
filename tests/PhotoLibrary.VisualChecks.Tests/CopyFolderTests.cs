@@ -3,19 +3,19 @@ using PhotoLibrary.VisualChecks;
 namespace PhotoLibrary.VisualChecks.Tests;
 
 /// <summary>
-/// Where the checks put their big temporary copies of the dev library. They must not go to the system drive's %TEMP%
-/// (it can be nearly full, and a 4.7 GB copy there made check 2.4 unreliable). Nothing is copied here.
+/// Where the checks put their big temporary copies of the dev library: inside the repository, in its git-ignored
+/// <c>.local</c> folder (owner's rule, 2026-12-20), never on the system drive's %TEMP%. Nothing is copied here.
 /// </summary>
 public sealed class CopyFolderTests
 {
     private static readonly string Repo = Path.Combine(Path.GetTempPath(), "somewhere", "PhotoLibraryDev");
 
     [Fact]
-    public void CopyFolder_IsNextToTheRepository_ByDefault()
+    public void CopyFolder_IsInTheRepositorysDotLocalFolder_ByDefault()
     {
         var parent = StorageCopy.ResolveParent(null, Repo);
 
-        Assert.Equal(Path.Combine(Path.GetTempPath(), "somewhere", StorageCopy.ParentFolderName), parent);
+        Assert.Equal(Path.Combine(Repo, ".local", StorageCopy.ParentFolderName), parent);
     }
 
     [Fact]
@@ -29,28 +29,27 @@ public sealed class CopyFolderTests
     }
 
     [Fact]
-    public void CopyFolder_FallsBackToTemp_WhenTheRepositoryIsNotFound()
+    public void CopyFolder_AnEmptyVariable_IsTheSameAsNoVariable()
     {
-        var parent = StorageCopy.ResolveParent("  ", null);
+        var parent = StorageCopy.ResolveParent("  ", Repo);
 
-        Assert.Equal(Path.Combine(Path.GetTempPath(), StorageCopy.ParentFolderName), parent);
+        Assert.Equal(Path.Combine(Repo, ".local", StorageCopy.ParentFolderName), parent);
     }
 
     [Fact]
     public void CopyFolder_IsAlwaysCalledPhotoLibraryVisualChecks_SoOnlyThatFolderIsCleanedUp()
     {
         Assert.Equal(StorageCopy.ParentFolderName, Path.GetFileName(StorageCopy.ResolveParent(null, Repo)));
-        Assert.Equal(StorageCopy.ParentFolderName, Path.GetFileName(StorageCopy.ResolveParent(@"C:\x", null)));
+        Assert.Equal(StorageCopy.ParentFolderName, Path.GetFileName(StorageCopy.ResolveParent(@"C:\x", Repo)));
         Assert.Equal(StorageCopy.ParentFolderName, Path.GetFileName(StorageCopy.DefaultParent));
     }
 
     [Fact]
-    public void CopyFolder_OfTheRealRepository_IsOnTheSameDrive_AndOutsideTheRepository()
+    public void CopyFolder_OfTheRealRepository_IsInsideTheRepository()
     {
-        var repoRoot = TempServer.FindRepoRoot(AppContext.BaseDirectory);
+        var repoRoot = TempServer.FindRepoRoot(AppContext.BaseDirectory, otherCheckout: null);
         var parent = StorageCopy.ResolveParent(null, repoRoot);
 
-        Assert.Equal(Path.GetPathRoot(repoRoot), Path.GetPathRoot(parent));
-        Assert.False(parent.StartsWith(repoRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
+        Assert.StartsWith(Path.Combine(repoRoot, ".local") + Path.DirectorySeparatorChar, parent, StringComparison.OrdinalIgnoreCase);
     }
 }

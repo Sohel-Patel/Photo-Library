@@ -309,7 +309,8 @@ public sealed class PhoneApp(Adb adb)
     public async Task RunTouchScriptAsync(string script, CancellationToken cancellationToken)
     {
         const string RemoteFile = "/data/local/tmp/photolibrary-check-touch.json";
-        var local = Path.Combine(Path.GetTempPath(), $"photolibrary-check-touch-{Guid.NewGuid():N}.json");
+        Directory.CreateDirectory(LocalFolders.Temp);
+        var local = Path.Combine(LocalFolders.Temp, $"photolibrary-check-touch-{Guid.NewGuid():N}.json");
         await File.WriteAllTextAsync(local, script, cancellationToken);
         try
         {

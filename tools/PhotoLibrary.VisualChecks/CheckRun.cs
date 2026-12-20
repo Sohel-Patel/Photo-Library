@@ -114,12 +114,12 @@ public sealed class CheckRun(IBrowser browser, Uri server, string outputFolder, 
     }
 
     /// <summary>
-    /// Writes a temporary HTML test page outside the repository and returns its address.
+    /// Writes a temporary HTML test page into the check folder's temp folder (<see cref="LocalFolders.Temp"/>) and returns its address.
     /// It is deleted when the run ends.
     /// </summary>
     public async Task<string> WriteTestPageAsync(string html, CancellationToken cancellationToken)
     {
-        var folder = Path.Combine(Path.GetTempPath(), "PhotoLibrary.VisualChecks", Guid.NewGuid().ToString("N"));
+        var folder = Path.Combine(LocalFolders.Temp, Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         _tempFolders.Add(folder);
 

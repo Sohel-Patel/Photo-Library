@@ -155,41 +155,30 @@ public sealed class StorageCopy
     public const string FolderVariable = "PL_VISUALCHECKS_FOLDER";
 
     /// <summary>
-    /// Where the copies go: a folder called <c>PhotoLibrary.VisualChecks</c> NEXT TO the repository (same drive, outside it),
-    /// for example <c>D:\Workspace\PhotoLibrary.VisualChecks</c>. The copies are several GB, and the system drive may be
-    /// nearly full (a copy there plus busy Windows Defender gave slow frames in check 2.4). Set
-    /// <see cref="FolderVariable"/> to put the folder somewhere else. Falls back to %TEMP% when the repository is not found.
+    /// Where the copies go: <c>&lt;repo&gt;\.local\PhotoLibrary.VisualChecks</c>, inside the repository in its git-ignored
+    /// <c>.local</c> folder (owner's rule, 2026-12-20), for example <c>D:\Workspace\PhotoLibraryDev\.local\PhotoLibrary.VisualChecks</c>.
+    /// The copies are several GB, so they stay on the repository's drive, not on the nearly full system drive. Set
+    /// <see cref="FolderVariable"/> to put the folder somewhere else. The repository is the one this tool was built in
+    /// (never <c>PL_CHECK_REPO_ROOT</c>), see <see cref="LocalFolders"/>.
     /// </summary>
-    public static string DefaultParent { get; } = ResolveParent(
-        Environment.GetEnvironmentVariable(FolderVariable), FindRepoRootOrNull());
+    public static string DefaultParent => DefaultParentValue.Value;
+
+    private static readonly Lazy<string> DefaultParentValue = new(() => ResolveParent(
+        Environment.GetEnvironmentVariable(FolderVariable), LocalFolders.RepoRoot));
 
     /// <summary>
     /// The parent folder of the copies: <c>&lt;overrideFolder&gt;\PhotoLibrary.VisualChecks</c> if an override is given,
-    /// else <c>&lt;folder above the repository&gt;\PhotoLibrary.VisualChecks</c>, else <c>%TEMP%\PhotoLibrary.VisualChecks</c>.
+    /// else <c>&lt;repoRoot&gt;\.local\PhotoLibrary.VisualChecks</c>.
     /// The last folder is always named <see cref="ParentFolderName"/>: only a folder with that name is ever cleaned up.
     /// </summary>
-    public static string ResolveParent(string? overrideFolder, string? repoRoot)
+    public static string ResolveParent(string? overrideFolder, string repoRoot)
     {
         if (!string.IsNullOrWhiteSpace(overrideFolder))
         {
             return Path.Combine(Path.GetFullPath(overrideFolder.Trim()), ParentFolderName);
         }
 
-        return repoRoot is not null && Directory.GetParent(repoRoot) is { } above
-            ? Path.Combine(above.FullName, ParentFolderName)
-            : Path.Combine(Path.GetTempPath(), ParentFolderName);
-    }
-
-    private static string? FindRepoRootOrNull()
-    {
-        try
-        {
-            return TempServer.FindRepoRoot(AppContext.BaseDirectory);
-        }
-        catch (VisualCheckException)
-        {
-            return null;
-        }
+        return Path.Combine(LocalFolders.RootOf(repoRoot), ParentFolderName);
     }
 
     /// <summary>

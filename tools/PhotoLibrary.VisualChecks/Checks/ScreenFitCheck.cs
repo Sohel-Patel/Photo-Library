@@ -86,7 +86,7 @@ public sealed partial class ScreenFitCheck : IVisualCheck
         if (Emulator.NeedsColdStartFor3R(_adb.Serial))
         {
             // Always a cold start on the emulator (gate 4.5a): a Quick Boot left Android's own apps hanging a minute later.
-            var log = Path.Combine(Path.GetTempPath(), "PhotoLibrary.VisualChecks", "emulator.log");
+            var log = LocalFolders.EmulatorLog;
             var serial = await Emulator.RestartColdAsync(androidHome, log, Environment.GetEnvironmentVariable("PL_EMULATOR_WINDOW") == "1", run.Note, cancellationToken);
             run.Check(true, $"The emulator is started cold for this check ({serial}, no Quick Boot snapshot)");
             _adb = await Adb.ConnectAsync(androidHome, serial, cancellationToken);

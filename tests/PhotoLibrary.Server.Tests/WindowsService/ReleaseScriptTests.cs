@@ -144,11 +144,10 @@ public sealed class ReleaseScriptTests
     }
 
     [Fact]
-    public void ReleaseScript_NeverTouchesTheDevLibraryTheGateLibraryOrTheRealConfig()
+    public void ReleaseScript_NeverTouchesTheDevLibraryOrTheRealConfig()
     {
         var script = Script();
         Assert.DoesNotContain(".devdata", script);
-        Assert.DoesNotContain("PhotoLibraryGate", script);
         Assert.DoesNotContain("ProgramData", script);
     }
 

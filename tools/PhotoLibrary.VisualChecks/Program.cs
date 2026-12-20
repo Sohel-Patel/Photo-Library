@@ -15,8 +15,19 @@ if (args is [] or ["--help"] or ["-h"])
     return 0;
 }
 
-var pictures = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
-if (!VisualCheckOptions.TryParse(args, checks.Select(check => check.Name).ToList(), pictures, out var options, out var error, Environment.GetEnvironmentVariable("PL_DEVICE")))
+// Screenshots, temp copies, temp servers and the lock all live in <repo>\.local (see LocalFolders).
+string shots;
+try
+{
+    shots = LocalFolders.Shots;
+}
+catch (VisualCheckException ex)
+{
+    Console.Error.WriteLine(ex.Message);
+    return 2;
+}
+
+if (!VisualCheckOptions.TryParse(args, checks.Select(check => check.Name).ToList(), shots, out var options, out var error, Environment.GetEnvironmentVariable("PL_DEVICE")))
 {
     Console.Error.WriteLine(error);
     Console.Error.WriteLine("Run with --help to see all options.");

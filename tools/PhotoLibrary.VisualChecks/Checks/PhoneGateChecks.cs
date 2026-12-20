@@ -5,17 +5,33 @@ using PhotoLibrary.VisualChecks.Phone;
 namespace PhotoLibrary.VisualChecks.Checks;
 
 /// <summary>
-/// The settings of the Phase 3 gate helpers (task 3.9a). Every one has a default for the real gate; the names are for a small test run.
+/// The settings of the Phase 3 gate helpers (task 3.9a). Every one but PL_GATE_PHOTOS has a default for the real gate; the names are for a
+/// small test run.
 /// </summary>
 internal static class GateSettings
 {
+    /// <summary>The variable that names the test library on this PC. It has NO default (owner's decision, 2026-12-20).</summary>
+    public const string PhotosVariable = "PL_GATE_PHOTOS";
+
     private static string? Text(string name) => Environment.GetEnvironmentVariable(name) is { Length: > 0 } value ? value : null;
 
     private static long Number(string name, long fallback) =>
         long.TryParse(Text(name), NumberStyles.None, CultureInfo.InvariantCulture, out var value) ? value : fallback;
 
-    /// <summary>The test library on this PC (PL_GATE_PHOTOS).</summary>
-    public static string PhotosFolder => Text("PL_GATE_PHOTOS") ?? @"D:\TestPhotos";
+    /// <summary>The test library on this PC (PL_GATE_PHOTOS, required).</summary>
+    /// <exception cref="VisualCheckException">PL_GATE_PHOTOS is not set.</exception>
+    public static string PhotosFolder => PhotosFolderFrom(Text(PhotosVariable));
+
+    /// <summary>
+    /// The test library from the value of PL_GATE_PHOTOS. The test photos are the owner's own folder, which may be moved or deleted
+    /// any time, so there is no default: without the variable the helper stops with a clear message.
+    /// </summary>
+    public static string PhotosFolderFrom(string? value) =>
+        string.IsNullOrWhiteSpace(value)
+            ? throw new VisualCheckException(
+                $"Set {PhotosVariable} to the folder with your test photos and videos first (in PowerShell: $env:{PhotosVariable} = '<your test photo folder>'). " +
+                "The gate helpers 3.9-seed and 3.9-proof have no default folder.")
+            : Path.GetFullPath(value.Trim());
 
     /// <summary>The most big videos (PL_GATE_BIG_COUNT, default 8) and the size of each (PL_GATE_BIG_MB, default 3072).</summary>
     public static int BigCount => (int)Number("PL_GATE_BIG_COUNT", 8);
@@ -28,8 +44,8 @@ internal static class GateSettings
     /// <summary>How much of the phone must stay free (PL_GATE_KEEP_FREE_GB, default 10).</summary>
     public static long KeepFreeBytes => Number("PL_GATE_KEEP_FREE_GB", 10) * 1024 * 1024 * 1024;
 
-    /// <summary>The gate server's storage folder, only to READ its logs (PL_GATE_STORAGE).</summary>
-    public static string GateStorage => Text("PL_GATE_STORAGE") ?? @"D:\PhotoLibraryPhase3Gate\storage";
+    /// <summary>The gate server's storage folder, only to READ its logs (PL_GATE_STORAGE, default <c>&lt;repo&gt;\.local\gate3\storage</c>).</summary>
+    public static string GateStorage => Text("PL_GATE_STORAGE") ?? LocalFolders.GateStorage;
 
     /// <summary>The phone's camera folder, for the proof of real camera files (PL_GATE_CAMERA_DIR).</summary>
     public static string CameraFolder => Text("PL_GATE_CAMERA_DIR") ?? "/sdcard/DCIM/Camera";
@@ -51,8 +67,8 @@ public sealed class GateSeedCheck : IVisualCheck
 
     public async Task RunAsync(CheckRun run, DevApi? api, CancellationToken cancellationToken)
     {
+        var photos = GateSettings.PhotosFolder; // first: without PL_GATE_PHOTOS it stops before it touches the phone
         var adb = await Adb.ConnectAsync(Environment.GetEnvironmentVariable("ANDROID_HOME"), run.Device, cancellationToken);
-        var photos = GateSettings.PhotosFolder;
         run.Check(Directory.Exists(photos), $"The test library exists on this PC ({photos})");
         if (!Directory.Exists(photos))
         {
@@ -239,6 +255,7 @@ public sealed class GateProofCheck : IVisualCheck
     public async Task RunAsync(CheckRun run, DevApi? api, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(api);
+        var photos = GateSettings.PhotosFolder; // first: without PL_GATE_PHOTOS it stops before it reads anything
         var adb = await Adb.ConnectAsync(Environment.GetEnvironmentVariable("ANDROID_HOME"), run.Device, cancellationToken);
 
         // 1. The phone's own count.
@@ -264,10 +281,10 @@ public sealed class GateProofCheck : IVisualCheck
         run.Note($"SERVER: {report.Assets} items ({report.Photos} photos, {report.Videos} videos), {report.FilesInLibrary} files, {report.DuplicateHashes} duplicates, {report.RowsWithoutFile} rows without file, {report.DeletedFingerprints} fingerprints of items deleted forever, {report.PhotosFailed + report.VideosFailed} failed posters");
         run.Check(report.DuplicateHashes == 0 && report.RowsWithoutFile == 0 && report.FilesWithoutRow == 0, "The server's library is healthy (no duplicates, no row without a file, no file without a row)");
 
-        var testFiles = Directory.Exists(GateSettings.PhotosFolder)
-            ? Directory.EnumerateFiles(GateSettings.PhotosFolder, "*", SearchOption.AllDirectories).ToList()
+        var testFiles = Directory.Exists(photos)
+            ? Directory.EnumerateFiles(photos, "*", SearchOption.AllDirectories).ToList()
             : [];
-        run.Check(testFiles.Count > 0, $"The test library is on this PC ({GateSettings.PhotosFolder}: {testFiles.Count} files)");
+        run.Check(testFiles.Count > 0, $"The test library is on this PC ({photos}: {testFiles.Count} files)");
         var localHashes = new List<(string Hash, string Name)>();
         foreach (var file in testFiles)
         {

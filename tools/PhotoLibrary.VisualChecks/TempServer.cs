@@ -11,7 +11,7 @@ namespace PhotoLibrary.VisualChecks;
 /// config file, so it never reads or writes the real %ProgramData%\PhotoLibrary\config.json. When it is disposed,
 /// the server process is stopped and the whole temp folder is deleted.
 /// <code>
-/// %TEMP%\PhotoLibrary.VisualChecks\2.3-&lt;id&gt;\
+/// &lt;repo&gt;\.local\PhotoLibrary.VisualChecks\temp\2.3-&lt;id&gt;\   (see LocalFolders)
 ///   config.json    { "StorageRoot": "", "Port": 5091 }   (the wizard writes the folder here)
 ///   storage\       does not exist yet: the wizard makes it
 ///   server.log     what the server printed
@@ -97,7 +97,7 @@ public sealed class TempServer : IAsyncDisposable
             throw new VisualCheckException("The server is not built. Run 'dotnet build' first, then run this check again.");
         }
 
-        var folder = Path.Combine(Path.GetTempPath(), "PhotoLibrary.VisualChecks", prefix + Guid.NewGuid().ToString("N"));
+        var folder = Path.Combine(LocalFolders.Temp, prefix + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         var configFile = Path.Combine(folder, "config.json");
         await File.WriteAllTextAsync(configFile, makeConfigJson?.Invoke(folder, address.Port) ?? BuildConfigJson(address.Port), cancellationToken);
@@ -326,13 +326,26 @@ public sealed class TempServer : IAsyncDisposable
         _process.Dispose();
     }
 
-    // Only ever deletes a folder this class made: inside the temp folder, in the PhotoLibrary.VisualChecks folder, named <prefix><id> (2.3- for the wizard check, 4.2- for the library check).
+    /// <summary>
+    /// True only for a folder this class makes: DIRECTLY in <paramref name="safeParent"/> (the check folder's <c>temp</c> folder,
+    /// <see cref="LocalFolders.Temp"/>) and named <c>&lt;prefix&gt;&lt;id&gt;</c> (2.3- for the wizard check, 4.2- for the library check).
+    /// Nothing else is ever deleted.
+    /// </summary>
+    public static bool IsSafeToDelete(string folder, string safeParent, string prefix)
+    {
+        var full = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar);
+        var parent = Path.GetFullPath(safeParent).TrimEnd(Path.DirectorySeparatorChar);
+        var name = Path.GetFileName(full);
+        return string.Equals(Path.GetDirectoryName(full), parent, StringComparison.OrdinalIgnoreCase)
+            && name.StartsWith(prefix, StringComparison.Ordinal)
+            && name.Length > prefix.Length;
+    }
+
+    // Only ever deletes a folder this class made (see IsSafeToDelete).
     private void DeleteFolder()
     {
         var full = Path.GetFullPath(Folder);
-        var safeParent = Path.Combine(Path.GetFullPath(Path.GetTempPath()), "PhotoLibrary.VisualChecks");
-        if (!full.StartsWith(safeParent + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
-            || !Path.GetFileName(full).StartsWith(_prefix, StringComparison.Ordinal))
+        if (!IsSafeToDelete(full, LocalFolders.Temp, _prefix))
         {
             return;
         }

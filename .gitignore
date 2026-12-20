@@ -486,6 +486,9 @@ $RECYCLE.BIN/
 # PhotoLibrary: local development storage root
 .devdata/
 
+# PhotoLibrary: everything the checks and tools make (temp copies, temp servers, screenshots, logs, gate data; see CLAUDE.md)
+.local/
+
 # Claude Code worktrees (each is its own checkout)
 .claude/worktrees/
 
