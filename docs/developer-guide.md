@@ -215,7 +215,7 @@ Get-Process -Id <the OwningProcess number>          # check the name first: Phot
 Stop-Process -Id <the OwningProcess number>         # (changes things) a hard stop; the server recovers on the next start
 ```
 
-The dev server and the gate server (section 10) both use port 5080, so only one of them can run.
+The dev server and a server started by hand with the same port both use port 5080, so only one of them can run.
 A running server also **locks its DLLs**: `dotnet build` then fails with "being used by another process". Stop the
 server first.
 
@@ -245,8 +245,8 @@ It asks for the password. Run it again any time: files the server already has ar
 **The dev server never reads `%ProgramData%\PhotoLibrary\config.json`** (since task 4.1a). In the Development
 environment its own config file is `src/PhotoLibrary.Server/config.development.json` (git-ignored; it does not exist
 unless you make it; same format as the real one). So a server installed on the same PC (task 4.1c) and the dev server do
-not disturb each other. `--ConfigFile <path>` and `PHOTOLIBRARY_CONFIG_FILE` still win (the checks and the gate server,
-section 10, use them). Servers that are NOT in the Development environment (the published gate server, the installed
+not disturb each other. `--ConfigFile <path>` and `PHOTOLIBRARY_CONFIG_FILE` still win (the checks use them).
+Servers that are NOT in the Development environment (a published server, the installed
 service) read the real file unless you give them their own `--ConfigFile <path>`: never let a setup wizard write the real
 file on a dev PC.
 
@@ -432,7 +432,7 @@ You should see the same login page. If it does not load: firewall rule (1.5), a 
 isolation" blocks it), or the router gave the PC a new address (look again with `ipconfig`).
 
 **"Cannot reach the server" in the browser although the server runs:** the browser keeps old site data for
-`localhost:5080` (for example from another build or from the gate server). Fix it in section 11.6.
+`localhost:5080` (for example from another build). Fix it in section 11.6.
 
 ---
 
@@ -616,7 +616,7 @@ or the task notes; "not timed" means nobody wrote it down.
 | `4.1` | Windows server. A: the published exe on a temp config (setup and normal mode, web app at 2 sizes, writes nothing outside its temp folder). B (only with `PL_CHECK_41_OWNER_PRESENT=1`): installs the real service on port 5092, checks it, uninstalls, puts the PC back (section 7.3) | `build-installer.ps1 -Publish` first; for B the owner at the PC (UAC prompt) | `... --server http://localhost:5091 --check 4.1` | A about 1 min; A + B about 4 min |
 | `4.2` | Library not found (task 4.2b). A real server on a temp folder: normal start (marker + `LibraryId` made), the library folder renamed away (503, the page says why at desktop and phone size, nothing created), renamed back (the open page leaves the message by itself, 3 s recheck), another library, a broken marker | `dotnet build` first; no login, no dev server | `... --server http://localhost:5091 --check 4.2` | about 1 min |
 | `emulator-start` / `emulator-stop` | Start / stop the emulator (5.3) | HAP enabled | see 5.3 | 20 to 90 s |
-| `3.9-seed` / `3.9-unseed` / `3.9-proof` | Gate helpers: put the test library on the phone, take it away, read-only proof of counts and resumes | phone, gate server | see the task file `docs/tasks/3.9-phase-3-gate.md` | minutes |
+| `3.9-seed` / `3.9-unseed` / `3.9-proof` | Gate helpers: put the test library on the phone, take it away, read-only proof of counts and resumes | phone; `3.9-proof` needs `PL_GATE_STORAGE` (the gate server and its folder are gone) | see the task file `docs/tasks/3.9-phase-3-gate.md` | minutes |
 
 (`...` means `dotnet run --project tools/PhotoLibrary.VisualChecks --`.)
 The ColorOS Oppo refuses `wm size`, `wm density` and font scale, so check 3.R on the Oppo runs only P0 and P0L; the emulator
@@ -854,30 +854,9 @@ in `docs/tasks/3.9-phase-3-gate.md`.
 
 ---
 
-## 10. The gate server and `start-gate-server.cmd`
+## 10. (removed)
 
-The gate server is a second, separate server for the Phase 3 gate and for daily use of the Release app. It has its own
-library, `D:\PhotoLibraryPhase3Gate\storage`, its own config `D:\PhotoLibraryPhase3Gate\config.json` (passed with
-`--ConfigFile`, so the real `%ProgramData%\PhotoLibrary\config.json` is never made) and the published server in
-`D:\PhotoLibraryPhase3Gate\server`. It also uses port 5080, so **do not run it at the same time as the dev server**.
-
-**Start:** double-click `D:\PhotoLibraryPhase3Gate\start-gate-server.cmd` (or run it from PowerShell). A console window opens.
-You should see the server log and `Now listening on: http://[::]:5080`. The phone connects to `http://<PC address>:5080`
-(for example `http://192.168.31.5:5080`; the address may change, check with `ipconfig`).
-
-**Stop:** click the window and press **Ctrl+C**. The window says "The server has stopped" and waits for a key. Closing the
-window also stops it. A stuck one: 3.2.
-
-Check it from PowerShell: `Invoke-RestMethod http://localhost:5080/api/v1/server/info` shows the gate server's `serverName`.
-The gate server's logs are in `D:\PhotoLibraryPhase3Gate\storage\logs`.
-
-To update the gate server after a code change (**changes things**; stop it first):
-
-```powershell
-dotnet publish src/PhotoLibrary.Server -c Release -o D:\PhotoLibraryPhase3Gate\server
-```
-
-The gate library is kept until Phase 4 is set up (decision Q6 in the task file).
+The Phase 3 gate server and its `start-gate-server.cmd` were removed after gate 4.5 (task 4.5c). The numbers of the sections below stay as they are.
 
 ---
 
@@ -898,7 +877,7 @@ cd D:\pl
 
 ### 11.2 Locked DLLs ("being used by another process")
 
-A running server, a running check, or the IDE holds the DLL. Stop the dev or gate server (Ctrl+C; or 3.2 for a stuck one),
+A running server, a running check, or the IDE holds the DLL. Stop the dev server (Ctrl+C; or 3.2 for a stuck one),
 close the check (Ctrl+C), then build again. `dotnet build-server shutdown` also frees build servers that hold files.
 
 ### 11.3 NuGet security warnings (fix, do not hide)
@@ -941,7 +920,7 @@ responding", also means: stop it and start it cold. Never start a new emulator w
 ### 11.6 Old browser data on `localhost:5080`
 
 Symptoms: the page says "Cannot reach the server" or shows the wrong app although the server is fine. The browser keeps site
-data (for example the service worker or storage from the dev app) for the same address `localhost:5080`, and the gate server and
+data (for example the service worker or storage from the dev app) for the same address `localhost:5080`, and another server and the
 dev server share it. Fix: Chrome, open `http://localhost:5080`, press F12, tab **Application**, **Storage**, **Clear site data**,
 then reload with Ctrl+F5. (Or Settings, Privacy, Site settings, "View permissions and data stored across sites", search
 `localhost`, delete.)
