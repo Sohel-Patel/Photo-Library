@@ -235,6 +235,7 @@ Rule: `Core` knows nothing about HTTP or the database provider.
 | 2 Web app | Wizard, login, timeline grid, viewer, download, trash, video posters and swipe on videos (task 2.7) | Whole library scrolls smoothly in a browser. **Passed 2026-12-06** (see "Phase 2 gate result"). **Phase 2 done 2026-12-07:** task 2.7 (video posters, swipe on videos) passed its phone test |
 | 3 Android app | QR pairing, Backup now, status ("Backup complete" only after assets/check), browse, download | Full phone backs up; shutdown mid-upload resumes. **Phase 3 done 2026-12-18** (gate 3.9c passed on the Oppo and on the emulators; one known cosmetic exception: R5 navigation pill on tablets in landscape, see Backlog) (see "Phase 3 plan") |
 | 4A Family-ready on Windows | Windows service + installer (Private-only firewall rule), storage marker + a manual move guide, Content-Security-Policy header, README + Windows release steps (with a router DHCP reservation guide). Plan: "Phase 4A plan" below. The other Phase 4 ideas moved to the Backlog (2026-12-18) | Fresh Windows PC from the README alone in under 10 minutes; pair by QR; back up; PC restart brings the server back without a login; missing disk handled. **Phase 4A done 2026-12-20** (gate 4.5: automated part passed; the owner installed release 0.1.0 on a friend's Windows 11 laptop from the README: install, wizard, pairing, backup and web app worked; Smart App Control had to be turned off, now in the README; see `docs/tasks/4.5-phase-4a-gate.md`) |
+| 4C Family accounts | The admin runs the server only and never sees any photos (no library, no phone login); an admin web page to manage users (list, quota, turn off / on, reset password, sign out of all phones, delete only when empty); new family accounts only from an invite QR code scanned in the phone app; the library report shows counts and sizes only; release 0.2.0 (ApplicationVersion 4). Plan: "Phase 4C plan" below. (There is no Phase 4B) | Fresh 0.2.0 install; two family members join by invite on two phones and back up; each sees only their own photos and the admin sees none; quota, sign-out, turn off / on and password reset work. **Plan approved 2026-12-20 (answers Q1 to Q11); current phase** |
 | 5 Extras | Albums, favourites, Wi-Fi auto-backup, export, selection mode (select several items in the timeline and the trash, then act on all of them), tone-map HDR video posters (iPhone HLG videos look flat), real video fullscreen in the app (the WebView has no fullscreen for video: the button is hidden in the app; found in task 3.3b), swipe on to the next photo from the edge of a zoomed photo (left out of task 3.3f), choose which folders of the phone to back up (Phase 3 backs up all photos and videos), a real tablet layout (task 3.R only makes sure nothing is broken on a tablet), remote access via Tailscale with https (Tailscale certificates; then the Tailscale range 100.64.0.0/10 can be looked at again for the app's "home network" rule, see `docs/tasks/3.2-connect-and-login.md`), update the Google code scanner package when the MAUI workload allows the newer AndroidX versions (task 3.5d uses 116.1.0.12; the newest, 116.1.0.17, fails with NU1608) | - |
 | 6 Smart (optional) | Search, face grouping (ONNX) | - |
 
@@ -476,6 +477,15 @@ Approved 2026-12-18 with the owner's answers Q1 to Q10. Details, sub-steps, chec
 - **4.5** Phase 4A gate: 4.5a gate sheet + automated part, 4.5b the owner's install on the old Windows 11 laptop
   (library on its 300 GB partition; a USB stick library for the missing-disk test), 4.5c results; after it passes,
   `D:\PhotoLibraryPhase3Gate` is deleted.
+
+### Phase 4C plan
+
+Written 2026-12-20 from the owner's decisions C1 to C7; **approved 2026-12-20 with the owner's answers Q1 to Q11**
+(all sub-steps are priority). Details, sub-steps 4.6a to 4.6j, the access rules, API and database changes:
+`docs/tasks/4.6-phase-4c-overview.md`. In short: the admin runs the server only and never sees photos; members join by
+an invite QR code (60 minutes, works once); an admin users page (quota, turn off / on, reset password, sign out, delete
+only when empty); "change my password" for everyone on the web and the phone; `.devdata` is converted once by a
+developer tool (dev user becomes a member, new admin), after a backup copy in `.local`; release 0.2.0.
 
 ## Risks and open decisions
 
