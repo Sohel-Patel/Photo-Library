@@ -1,6 +1,6 @@
 # PhotoLibrary
 
-Your own private place for the family photos and videos. The Android phones back up to a computer at home, and you look at everything in a web browser or in the phone app. Nothing goes to the internet.
+Your own private place for the family photos and videos. The Android phones back up to a computer at home, and you look at everything in a web browser or in the phone app. Nothing goes to the internet. Every person has their own account and their own private library.
 
 This page is for the person who sets it up at home. You do not need to know programming. If you are a developer, see the last part of this page.
 
@@ -16,7 +16,12 @@ You need:
 - A **Windows 10 or 11 PC** (64-bit) that stays at home.
 - A **folder on a disk with plenty of free space** for the photos. A second drive such as `D:` is best. Do not use your user folder.
 - An **Android phone** (Android 10 or newer) on the **same Wi-Fi** as the PC.
-- The installer file `PhotoLibrary-Setup-<version>.exe` and the phone app file `com.suhel.photos-Signed.apk`. (`<version>` is the version number, for example `0.1.0`.) Your helper gives them to you, for example on a USB stick.
+- The installer file `PhotoLibrary-Setup-<version>.exe` and the phone app file `com.suhel.photos-Signed.apk`. (`<version>` is the version number, for example `0.2.0`.) Your helper gives them to you, for example on a USB stick.
+
+There are two kinds of account:
+
+- **The admin account** is only for running the server. It has no photos and no backup. It makes the invites for the family and manages the accounts. **It can never look at anybody's photos or videos.**
+- **A family account** (one for each person, you too) has its own private photos. Nobody else can see them, not even the admin.
 
 **The PC must be on for the backup to work.** The phone only backs up while the PC is on and on the same Wi-Fi. The server starts by itself when the PC starts. Nobody has to log in to Windows.
 
@@ -47,10 +52,10 @@ Some Windows 11 PCs have **Smart App Control**. It is stricter than the warning 
 Your browser opens `http://localhost:5080`. The page has five steps:
 
 1. **Where should your photos be kept?** Click a drive, or type a folder, for example `D:\PhotoLibrary`. Click **Check this folder**, then **Use this folder**. Pick a folder on a data drive with plenty of free space, not in your user folder.
-2. **Create the admin account.** Choose a user name and a password (at least 8 characters). This is the account you log in with.
+2. **Create the admin account.** Choose a user name and a password (at least 8 characters). **This account is only for running the server.** It has no photos, and it can never look at anyone's photos. Choose a name like `admin`, not your own name: you will make your own family account later. **Write the admin password down and keep it safe.** There is only one admin account, and there is no way yet to get a lost admin password back.
 3. **How much space may it use?** You can set a limit in GB, or leave it empty.
 4. **Name your server.** Any name you like.
-5. **Ready.** The page shows the address of the server for your phone and a link **Connect a phone**.
+5. **Ready.** The page shows the address of the server for your phone and a link **Invite a family member**. Click **Open the admin pages** to go on.
 
 After step 1 the server restarts by itself for a few seconds. Wait: the page goes on by itself.
 
@@ -78,26 +83,44 @@ In Windows: Settings, Network & internet, Wi-Fi, click your home network, and se
 
 **Jio Fiber router.** The router page is usually at `192.168.29.1`, but use the **Default Gateway** from step A. The login is on the sticker on the router. Look for the LAN or DHCP settings and an address reservation list, and add the MAC address and the address there. Menu names can differ between Jio router models, so follow the general steps above.
 
-**If the address changed anyway:** the phone cannot find the server. Open the web app on the PC, choose **Connect a phone** and connect the phone again with the QR code (part 4).
+**If the address changed anyway:** the phone cannot find the server. Connect the phone again: see part 7, "Another phone for the same person".
 
-## 4. Install the app on the phone and connect it
+## 4. Add your family (and yourself)
+
+Nobody can make an account without an invite. The admin makes one invite for each person, on the PC. Do this for every family member, and for yourself.
+
+1. On the PC, open `http://localhost:5080` and log in with the **admin** account. The top bar shows **Users**, **Invites**, **Report** and **Password**.
+2. Click **Invites**. You can type a note in the box **Who is it for?**, for example the person's name, so you remember whose invite it is. Click **Make an invite**.
+3. The page shows a **QR code**, the addresses and the minutes left. The person goes on with part 5 on their own phone.
+4. For the next person, click **Make another invite**. A new invite hides the code of the one before (a code cannot be shown again), so let each person scan before you make the next one.
+
+An invite **works once** and ends after **60 minutes**. If it ran out, just make a new one. The list on the **Invites** page shows each invite as **Waiting**, **Used by** a name, **Expired** or **Cancelled**. Click **Cancel invite** to stop an invite that is still waiting. Leaving the page does not cancel an invite.
+
+## 5. Install the app on the phone and create your account
 
 **Install the app**
 
 1. Copy `com.suhel.photos-Signed.apk` to the phone (USB cable, USB stick with an adapter, or a Google Drive link).
 2. Open the file on the phone (in Files or Downloads).
 3. The first time, Android says it is not allowed to install unknown apps. Tap **Settings**, switch on **Allow from this source**, go back and tap **Install**. The wording is a little different on each phone.
-4. Open the app. It shows **Connect to your server**.
+4. Open the app. It shows **Connect to your server**. The screen says: "New here? A new family member needs an invite QR code from the person who runs the server. Tap **Scan QR code** and scan it." and "Adding another phone to your own account? Log in to the web app on the computer, choose **Connect a phone**, then scan the QR code it shows."
 
-**Connect with the QR code**
+**Create your account with the invite**
 
-1. On the PC, open `http://localhost:5080` and log in. In the top bar click **Connect a phone**, then **Show QR code**.
-2. On the phone, tap **Scan QR code** and point the camera at the code on the PC screen.
-3. The phone logs in by itself. You do not type an address or a password.
+1. The phone must be on the same Wi-Fi as the PC. The admin shows the invite QR code on the PC screen (part 4).
+2. On the phone, tap **Scan QR code** and point the camera at the code.
+3. The app shows **Create your account**. Type **Your name**, a **Password** (at least 8 characters) and the password again, then tap **Create account**.
+4. The phone is logged in. Your library is empty and only yours. Go on with part 6 to start the backup.
 
-The code works **once** and only for a few minutes. If it ran out, click **Make a new code**. If you cannot scan, you can type one of the addresses shown under the code into the app instead. The page also shows **That was not me**: click it if a code was used by a phone that is not yours.
+Your name has 3 to 32 characters: letters, digits, spaces, `.`, `-` and `_`. It cannot be changed later, because your photos are kept in a folder with your name. It cannot be the name of the admin, and it cannot be too close to the name of another account (for example "Anna B" and "anna_b" are too close). The app tells you if the name is not allowed.
 
-## 5. Daily use
+If the app says the invite was **already used**, **has expired** or **was cancelled**, ask the admin for a new invite.
+
+**The admin account does not work in the app. That is on purpose.** If you log in with it, the app says it is only for running the server, and asks for your own family account.
+
+If the phone is already logged in to an account, scanning an invite asks **Make a new account on this phone?** Choose **Log out and continue** only if you want to leave the old account.
+
+## 6. Daily use
 
 **Backup.** Open the app and tap the **Backup** tab.
 
@@ -111,11 +134,31 @@ By default the app backs up over **Wi-Fi only**. You can change this on the Back
 
 **The PC must be on** for a backup. Photos you take while the PC is off are backed up the next time you tap **Backup now** with the PC on.
 
-**On the PC** open `http://localhost:5080` in a browser to look at the photos. Deleted photos stay in the Trash for 30 days.
+**On the PC** open `http://localhost:5080` in a browser and log in with your own family account to look at your photos. Deleted photos stay in the Trash for 30 days. The admin account does not show photos.
 
 **Videos over 4 GB are not backed up.** The limit is 4,096 MB per file. Such a video shows under **Too big** on the Backup tab. It stays on the phone.
 
-## 6. "Your photo library was not found"
+## 7. Accounts and passwords
+
+**Change your own password.** On the web: click **Password** in the top bar. In the app: **Settings**, then **Change password**. Type the password you have now and the new one twice. The device you use stays logged in. Your other phones and browsers are signed out, and you log in there again with the new password. This works for the admin account too.
+
+**Another phone for the same person.** Log in to the web app with your own family account, click **Connect a phone**, then **Show QR code**. On the other phone, install the app and tap **Scan QR code**. The phone logs in by itself. The code works **once** and only for a few minutes. If it ran out, click **Make a new code**. If you cannot scan, you can type one of the addresses shown under the code into the app instead. The page also shows **That was not me**: click it if a code was used by a phone that is not yours. (The admin has no **Connect a phone** page.)
+
+**What the admin can do.** Log in with the admin account and click **Users**. The page lists every account with its number of photos and videos, the space used, the storage limit, when it was last seen and how many phones are logged in. For each family account, click **Actions**:
+
+- **Set storage limit**. Sets how many GB the person may use, or **No limit**. A limit lower than what the person uses already deletes nothing: the person just cannot add new photos, and the app says so.
+- **Turn off** and **Turn on**. A turned-off account cannot log in, and its phones are signed out at once. Its photos are kept (see "This account is turned off" below).
+- **Reset password**. Type a new password for the person and tell it to them. Their phones are signed out, and they log in again with the new password. Use it when somebody forgot their password.
+- **Sign out of all phones**. Use it when a phone was lost or stolen. Every phone and browser of that person is logged out now. The person logs in again with their password and can then change it.
+- **Delete account**. Only an account with **no photos, no videos and nothing in the Trash** can be deleted. If it still has some, the button is off and the page says how many. Then you can only turn the account off. The admin can never delete somebody's photos: the person must delete them, and empty their own Trash, first.
+
+The **Report** page shows the numbers of the whole library, and for each person the number of photos, videos, items in the Trash and the space used. It shows **only numbers and sizes**.
+
+**The admin can never see anybody's photos.** The admin account has no photos of its own, and it cannot open, list or download the photos, videos, small pictures or Trash of any family member, on the web or in the app. The admin pages show only names, numbers and sizes, never a file name.
+
+**"This account is turned off."** The app or the web page shows **This account is turned off. Ask the person who runs the server.** It means the admin turned your account off. Nothing is lost. Ask the admin to click **Turn on** on the **Users** page, then log in again with your password.
+
+## 8. "Your photo library was not found"
 
 If the web page (and so the phone) shows **Your photo library was not found**, the server is running, but it cannot find the folder with your photos. Most often the disk is not connected (for example a USB disk that was unplugged, or a drive that did not start). Your photos are safe: the server does not open that folder, and does not change or make anything in it.
 
@@ -123,13 +166,13 @@ What to do:
 
 1. Connect the disk and switch it on.
 2. Wait. The server looks again every 30 seconds and goes on by itself. You do not need to restart it. The web page opens the photos by itself.
-3. If it does not come back: open File Explorer and check that the folder is there. If the drive letter changed (for example `D:` is now `E:`), see "Moving the library" below and put the new letter in `StorageRoot`.
+3. If it does not come back: open File Explorer and check that the folder is there. If the drive letter changed (for example `D:` is now `E:`), see part 9, "Moving the library to another disk", and put the new letter in `StorageRoot`.
 
 The phone shows **Server is off** meanwhile. This is normal.
 
-If the page says **This folder holds a different library**, `StorageRoot` points at a different photo library than the one this server was set up for. Put the right disk back, or correct `StorageRoot` in the settings file (part 7, step 4) and restart the **PhotoLibrary** service.
+If the page says **This folder holds a different library**, `StorageRoot` points at a different photo library than the one this server was set up for. Put the right disk back, or correct `StorageRoot` in the settings file (part 9, step 4) and restart the **PhotoLibrary** service.
 
-## 7. Moving the library to another disk (by hand)
+## 9. Moving the library to another disk (by hand)
 
 Do this when the old disk is full, or you got a new one. Take your time and keep the old folder until the end.
 
@@ -143,20 +186,32 @@ Do this when the old disk is full, or you got a new one. Take your time and keep
 
 If the drive letter of your disk changed, do only steps 1, 4 and 5 (with the new letter).
 
-## 8. Changing the port later
+## 10. Changing the port later
 
 The port is `5080`. To change it:
 
 1. Open Notepad **as administrator** and open `C:\ProgramData\PhotoLibrary\config.json`.
 2. Add or change the line `"Port": 5090` (use your number, 1 to 65535). Keep a comma between lines. Save.
 3. Run the **installer again** (`PhotoLibrary-Setup-<version>.exe`). It reads the port from the file, opens the firewall for the new port and restarts the server. Your photos and settings stay.
-4. Open `http://localhost:5090` (your number). Connect the phones again with a QR code if they cannot find the server.
+4. Open `http://localhost:5090` (your number). If a phone cannot find the server, connect it again (part 7, "Another phone for the same person").
 
-## 9. Updating
+## 11. Updating
 
-Run a newer `PhotoLibrary-Setup-<version>.exe`. It replaces the program and keeps your settings and photos. For the phone, open the newer APK file: the app is updated and keeps its login.
+**From version 0.2.0 or newer:** run a newer `PhotoLibrary-Setup-<version>.exe`. It replaces the program and keeps your settings and photos. For the phone, open the newer APK file: the app is updated and keeps its login.
 
-## 10. Uninstalling
+### Updating from 0.1.0 (start fresh)
+
+Version 0.2.0 works in a different way: the admin has no photos, and every person has their own account. In 0.1.0 the first account was the admin and it owned the photos. In 0.2.0 that admin cannot see them. So **do not just install 0.2.0 over 0.1.0**. Start fresh instead. Only do this if the photos are still on the phones: the library on the PC is deleted, and the phones send everything again.
+
+1. On the PC: Settings, Apps, **PhotoLibrary server**, **Uninstall** (part 12). This keeps the library and the settings.
+2. **Delete the old library folder** (for example `D:\PhotoLibrary`) yourself in File Explorer.
+3. **Also delete the settings file `C:\ProgramData\PhotoLibrary\config.json`.** If you keep it, 0.2.0 reads the old folder from it and starts in "library not found" mode (part 8).
+4. Run the new `PhotoLibrary-Setup-<version>.exe` (0.2.0) and do the setup page (part 2). Make a new admin account and choose a new library folder.
+5. Make an invite for every person, yourself too (part 4).
+6. On each phone, open the 0.2.0 APK file over the old app. Then tap **Scan QR code**. The app asks **Make a new account on this phone?**: choose **Log out and continue**, then create your account (part 5).
+7. Tap **Backup now** on each phone. The phone checks every photo once more with the new server and sends them all again. It does not read the files again, so this is quicker than the first time.
+
+## 12. Uninstalling
 
 On the PC: Settings, Apps, **PhotoLibrary server**, **Uninstall**. This removes the program, the Windows service and the firewall rule. **Your photos and your settings are kept**: the library folder and `C:\ProgramData\PhotoLibrary` are not deleted. If you install PhotoLibrary again later, it finds your library. To remove them too, delete those folders yourself.
 

@@ -1,7 +1,9 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using PhotoLibrary.Core.Accounts;
 using PhotoLibrary.Core.Configuration;
 using PhotoLibrary.Core.Storage;
+using PhotoLibrary.Server.Auth;
 using PhotoLibrary.Server.WindowsService;
 
 namespace PhotoLibrary.Server.Tests.WindowsService;
@@ -103,6 +105,208 @@ public sealed class ReadmeTests
         Assert.DoesNotMatch(new Regex(@"\bdotnet\b|\bgit\b|\bnpm\b|ExecutionPolicy|\bsc (stop|start)\b|\bwinget\b"), readme);
         Assert.Contains("(docs/developer-guide.md)", readme);
         Assert.True(File.Exists(Path.Combine(RepoFiles.Root(), "docs", "developer-guide.md")));
+    }
+
+    // ---- family accounts (task 4.6h) ----
+
+    [Fact]
+    public void Readme_HasTheFamilySections()
+    {
+        var readme = Readme();
+
+        foreach (var heading in new[]
+        {
+            "## 4. Add your family (and yourself)",
+            "## 5. Install the app on the phone and create your account",
+            "## 7. Accounts and passwords",
+            "### Updating from 0.1.0 (start fresh)",
+        })
+        {
+            Assert.Contains(heading, readme);
+        }
+
+        foreach (var topic in new[]
+        {
+            "Change your own password",
+            "Another phone for the same person",
+            "What the admin can do",
+            "The admin can never see anybody's photos",
+            "This account is turned off.",
+            "The admin account does not work in the app",
+        })
+        {
+            Assert.Contains(topic, readme);
+        }
+    }
+
+    [Fact]
+    public void Readme_PartNumbers_PointToTheRightHeadings()
+    {
+        var readme = Readme();
+
+        // Every "(part N" in the text must name a numbered heading that exists.
+        foreach (Match match in Regex.Matches(readme, @"part (\d+)"))
+        {
+            Assert.Matches(new Regex($@"(?m)^## {match.Groups[1].Value}\. "), readme);
+        }
+
+        // Spot checks: the parts that other parts send the reader to.
+        Assert.Matches(new Regex(@"(?m)^## 8\. ""Your photo library was not found"""), readme);
+        Assert.Matches(new Regex(@"(?m)^## 9\. Moving the library"), readme);
+        Assert.Matches(new Regex(@"(?m)^## 12\. Uninstalling"), readme);
+    }
+
+    [Fact]
+    public void Readme_StartFresh_NamesTheConfigFile()
+    {
+        var readme = Readme();
+        var startFresh = readme[readme.IndexOf("### Updating from 0.1.0 (start fresh)", StringComparison.Ordinal)..];
+        var configPath = ConfigFileLocator.GetPath(isWindows: true, @"C:\ProgramData", overridePath: null);
+
+        Assert.Contains("Uninstall", startFresh);
+        Assert.Contains("Delete the old library folder", startFresh);
+        Assert.Contains($"`{configPath}`", startFresh);
+        Assert.Contains("library not found", startFresh);
+        Assert.Contains("0.2.0", startFresh);
+        Assert.Contains("Scan QR code", startFresh);
+    }
+
+    [Fact]
+    public void Readme_InviteFacts_AreTheRealSettings()
+    {
+        var auth = AppSettings().GetProperty("Auth");
+        var readme = Readme();
+
+        Assert.Equal(60, auth.GetProperty("InviteMinutes").GetInt32());
+        Assert.Contains("**60 minutes**", readme);
+        Assert.Contains("**works once**", readme);
+        Assert.Equal(8, auth.GetProperty("MinPasswordLength").GetInt32());
+        Assert.Contains("(at least 8 characters)", readme);
+    }
+
+    [Fact]
+    public void Readme_NameRules_AreTheRealRules()
+    {
+        Assert.Equal(3, MemberNameRules.MinLength);
+        Assert.Equal(32, MemberNameRules.MaxLength);
+        Assert.Contains("3 to 32 characters: letters, digits, spaces, `.`, `-` and `_`", Readme());
+
+        // The README's example of two names that are too close really is refused.
+        Assert.Equal(MemberNameProblem.SameFolder, MemberNameRules.Check("Anna B", "admin", ["admin", "anna_b"]));
+    }
+
+    [Fact]
+    public void Readme_TurnedOffWords_AreTheOnesTheServerAndTheAppsShow()
+    {
+        Assert.Contains($"**{AuthSetup.AccountDisabledTitle}**", Readme());
+        Assert.Contains(AuthSetup.AccountDisabledTitle, RepoFiles.Read("src", "PhotoLibrary.UI", "Auth", "AuthSession.cs"));
+    }
+
+    [Fact]
+    public void Readme_ButtonAndLinkNames_ExistInTheScreens()
+    {
+        var readme = Readme();
+
+        // name in the README -> the file of the screen that really has that text
+        var names = new (string Text, string[] File)[]
+        {
+            ("Users", ["src", "PhotoLibrary.UI", "Components", "TopBar.razor"]),
+            ("Invites", ["src", "PhotoLibrary.UI", "Components", "TopBar.razor"]),
+            ("Report", ["src", "PhotoLibrary.UI", "Components", "TopBar.razor"]),
+            ("Password", ["src", "PhotoLibrary.UI", "Components", "TopBar.razor"]),
+            ("Connect a phone", ["src", "PhotoLibrary.UI", "Components", "TopBar.razor"]),
+            ("Make an invite", ["src", "PhotoLibrary.Web", "Pages", "Admin", "InvitesPage.razor"]),
+            ("Make another invite", ["src", "PhotoLibrary.Web", "Pages", "Admin", "InvitesPage.razor"]),
+            ("Who is it for?", ["src", "PhotoLibrary.Web", "Pages", "Admin", "InvitesPage.razor"]),
+            ("Cancel invite", ["src", "PhotoLibrary.Web", "Pages", "Admin", "InvitesPage.razor"]),
+            ("Actions", ["src", "PhotoLibrary.Web", "Pages", "Admin", "UsersPage.razor"]),
+            ("Set storage limit", ["src", "PhotoLibrary.Web", "Pages", "Admin", "UsersPage.razor"]),
+            ("Turn off", ["src", "PhotoLibrary.Web", "Pages", "Admin", "UsersPage.razor"]),
+            ("Turn on", ["src", "PhotoLibrary.Web", "Pages", "Admin", "UsersPage.razor"]),
+            ("Reset password", ["src", "PhotoLibrary.Web", "Pages", "Admin", "UsersPage.razor"]),
+            ("Sign out of all phones", ["src", "PhotoLibrary.Web", "Pages", "Admin", "UsersPage.razor"]),
+            ("Delete account", ["src", "PhotoLibrary.Web", "Pages", "Admin", "UsersPage.razor"]),
+            ("No limit", ["src", "PhotoLibrary.UI", "Admin", "AdminTexts.cs"]),
+            ("Invite a family member", ["src", "PhotoLibrary.Web", "Pages", "Setup", "DoneStep.razor"]),
+            ("Open the admin pages", ["src", "PhotoLibrary.Web", "Pages", "Setup", "DoneStep.razor"]),
+            ("Show QR code", ["src", "PhotoLibrary.Web", "Pages", "ConnectPhonePage.razor"]),
+            ("That was not me", ["src", "PhotoLibrary.Web", "Pages", "ConnectPhonePage.razor"]),
+            ("Scan QR code", ["src", "PhotoLibrary.Mobile", "Components", "Pages", "Connect.razor"]),
+            ("Connect to your server", ["src", "PhotoLibrary.Mobile", "Components", "Pages", "Connect.razor"]),
+            ("Make a new account on this phone?", ["src", "PhotoLibrary.Mobile", "Components", "Pages", "Connect.razor"]),
+            ("Log out and continue", ["src", "PhotoLibrary.Mobile", "Components", "Pages", "Connect.razor"]),
+            ("Create your account", ["src", "PhotoLibrary.Mobile", "Components", "Pages", "CreateAccount.razor"]),
+            ("Your name", ["src", "PhotoLibrary.Mobile", "Components", "Pages", "CreateAccount.razor"]),
+            ("Create account", ["src", "PhotoLibrary.Mobile", "Components", "Pages", "CreateAccount.razor"]),
+            ("Change password", ["src", "PhotoLibrary.Mobile", "Components", "Pages", "Settings.razor"]),
+        };
+
+        foreach (var (text, file) in names)
+        {
+            Assert.Contains($"**{text}**", readme);
+            Assert.True(RepoFiles.Read(file).Contains(text, StringComparison.Ordinal), $"\"{text}\" is not in {string.Join('/', file)}");
+        }
+    }
+
+    [Fact]
+    public void Readme_ConnectScreenWords_MatchTheApp()
+    {
+        // The two sentences on the phone's Connect screen (tags and ** removed) must be in the README word for word.
+        var screen = RepoFiles.Read("src", "PhotoLibrary.Mobile", "Components", "Pages", "Connect.razor");
+        var readme = Regex.Replace(Readme().Replace("**", ""), @"\s+", " ");
+
+        foreach (var testId in new[] { "connect-new-member", "connect-another-phone" })
+        {
+            var match = Regex.Match(screen, $"data-testid=\"{testId}\">(.*?)</p>");
+            Assert.True(match.Success, testId);
+            var sentence = Regex.Replace(Regex.Replace(match.Groups[1].Value, "<[^>]+>", ""), @"\s+", " ").Trim();
+            Assert.Contains(sentence, readme);
+        }
+
+        var all = Regex.Replace(screen, "<[^>]+>", "");
+        Assert.Contains("invite QR code from the person who runs the server", all);
+        Assert.Contains("choose Connect a phone", all);
+    }
+
+    [Fact]
+    public void Readme_AdminStepWords_AreTheWizardsWords()
+    {
+        var adminStep = RepoFiles.Read("src", "PhotoLibrary.Web", "Pages", "Setup", "AdminStep.razor");
+
+        Assert.Contains("This account is only for running the server.", adminStep);
+        Assert.Contains("**This account is only for running the server.**", Readme());
+        Assert.Contains("Choose a name like \"admin\"", adminStep);
+        Assert.Contains("a name like `admin`", Readme());
+    }
+
+    [Fact]
+    public void Readme_AdminOnThePhone_SaysWhatTheAppSays()
+    {
+        // The app's message for the admin account (the same words come from the server's 403).
+        var message = RepoFiles.Read("src", "PhotoLibrary.UI", "Auth", "AuthSession.cs");
+
+        Assert.Contains("This is the admin account. It is only for running the server on a computer.", message);
+        Assert.Contains("The admin account does not work in the app. That is on purpose.", Readme());
+        Assert.Contains("only for running the server", Readme());
+    }
+
+    [Fact]
+    public void Readme_ChangePasswordWords_AreTheRealOnes()
+    {
+        var done = RepoFiles.Read("src", "PhotoLibrary.UI", "Account", "ChangePasswordState.cs");
+
+        Assert.Contains("Your other phones and browsers are signed out.", done);
+        Assert.Contains("Your other phones and browsers are signed out", Readme());
+    }
+
+    [Fact]
+    public void Readme_Deleting_SaysOnlyAnEmptyAccountCanBeDeleted()
+    {
+        var readme = Readme();
+
+        Assert.Contains("**no photos, no videos and nothing in the Trash**", readme);
+        Assert.Contains("The admin can never delete somebody's photos", readme);
+        Assert.Contains("only numbers and sizes", readme.Replace("**", ""));
     }
 
     [Fact]

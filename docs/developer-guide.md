@@ -422,7 +422,21 @@ says, change the README in the same commit**: the installer file name (`PhotoLib
 (`C:\ProgramData\PhotoLibrary\config.json`, `...\logs`, `C:\Program Files\PhotoLibrary`), a screen text it quotes (wizard steps,
 "Connect a phone", "Scan QR code", "Backup now", "Server is off", "Your photo library was not found"), the 4 GB limit, the 30 s recheck. `ReadmeTests`
 (`Server.Tests/WindowsService/`) fail when the port, the paths, the service name, the installer name, the limits or the "library not found"
-heading no longer match the code. The router (DHCP reservation) part is general advice and the Jio Fiber paragraph is written from public
+heading no longer match the code.
+
+**Since task 4.6h (release 0.2.0) the README also teaches the family accounts**: the admin account is only for running the server and can never
+see photos; "Add your family (and yourself)" (Invites page, QR code, 60 minutes, works once); "Create your account" on the phone; changing your own
+password (web "Password", app Settings); what the admin can do (Users: Set storage limit, Turn off / Turn on, Reset password, Sign out of all
+phones, Delete account only when empty; Report); "This account is turned off"; and "Updating from 0.1.0 (start fresh)" (uninstall, delete the old
+library folder AND `C:\ProgramData\PhotoLibrary\config.json`, install 0.2.0). Its numbered parts point to each other ("part 7"); the test
+`Readme_PartNumbers_PointToTheRightHeadings` fails when a "part N" names a heading that is not there, so renumber with care. More tests:
+`Readme_HasTheFamilySections`, `Readme_StartFresh_NamesTheConfigFile`, `Readme_InviteFacts_AreTheRealSettings` (`Auth:InviteMinutes` 60,
+`Auth:MinPasswordLength` 8), `Readme_NameRules_AreTheRealRules` (3 to 32 characters, "Anna B" vs "anna_b"),
+`Readme_TurnedOffWords_AreTheOnesTheServerAndTheAppsShow`, `Readme_ButtonAndLinkNames_ExistInTheScreens` (every bold button or link name must be in
+the `.razor` file of its screen: rename a button and this test says so), `Readme_AdminStepWords_AreTheWizardsWords`,
+`Readme_AdminOnThePhone_SaysWhatTheAppSays`, `Readme_ChangePasswordWords_AreTheRealOnes`, `Readme_Deleting_SaysOnlyAnEmptyAccountCanBeDeleted`.
+The settings of the family accounts (`Auth:InviteMinutes` default 60, allowed 5 to 10,080; `Auth:InviteAttemptsPerMinute` default 10; `Auth:PairingCodeMinutes`
+10) are set in `appsettings.json` or on the command line like `--Auth:InviteMinutes 5`; a family PC keeps the defaults (they are not in the README on purpose). The router (DHCP reservation) part is general advice and the Jio Fiber paragraph is written from public
 information, not tested on a Jio router.
 
 **FFmpeg on an installed server (optional).** The server makes small pictures for videos only if FFmpeg is found. Without it videos still work and show a grey box in the grid. A Windows service does not see a user's personal PATH, so on an installed server put the full path of `ffmpeg.exe` in `C:\ProgramData\PhotoLibrary\config.json` as `"FfmpegPath"` (write backslashes twice), then restart the **PhotoLibrary** service. (The README for family members does not mention this on purpose; the licence question of bundling FFmpeg is on the Backlog.)
