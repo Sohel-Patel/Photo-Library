@@ -35,6 +35,12 @@ public static class InstalledNames
     public static string DataFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "PhotoLibrary");
 
     public static string ConfigFile => Path.Combine(DataFolder, "config.json");
+
+    /// <summary>The family's real library on the owner's PC (CLAUDE.md protection rules). Only its existence is ever asked.</summary>
+    public const string HomeLibraryFolder = @"D:\PhotoLibraryHome";
+
+    /// <summary>The port of the family's real service on the owner's PC.</summary>
+    public const int HomePort = 5090;
 }
 
 /// <summary>The recovery settings of a service ("restart after 5 s", ...), as Windows keeps them in the registry value FailureActions.</summary>
@@ -145,7 +151,9 @@ public sealed record MachineState(
     bool DataFolderExists,
     bool ConfigFileExists,
     bool UninstallEntryExists,
-    bool PortAnswers)
+    bool PortAnswers,
+    bool HomeLibraryExists = false,
+    bool HomePortAnswers = false)
 {
     /// <summary>The lines that differ between two states, in plain words. Empty when they are the same.</summary>
     public static IReadOnlyList<string> Differences(MachineState before, MachineState after)
@@ -202,6 +210,16 @@ public sealed record MachineState(
             reasons.Add($"{InstalledNames.ConfigFile} already exists (the check would change it)");
         }
 
+        if (HomeLibraryExists)
+        {
+            reasons.Add($"the family's real library {InstalledNames.HomeLibraryFolder} exists: this is the family's real server");
+        }
+
+        if (HomePortAnswers)
+        {
+            reasons.Add($"something answers on port {InstalledNames.HomePort}, the port of the family's real service");
+        }
+
         if (PortAnswers)
         {
             reasons.Add($"something already answers on port {port}");
@@ -229,7 +247,9 @@ public static class WindowsMachine
         DataFolderExists: Directory.Exists(InstalledNames.DataFolder),
         ConfigFileExists: File.Exists(InstalledNames.ConfigFile),
         UninstallEntryExists: UninstallEntryExists(),
-        PortAnswers: PortAnswers(port));
+        PortAnswers: PortAnswers(port),
+        HomeLibraryExists: Directory.Exists(InstalledNames.HomeLibraryFolder),
+        HomePortAnswers: PortAnswers(InstalledNames.HomePort));
 
     public static bool ServiceExists()
     {

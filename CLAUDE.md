@@ -7,7 +7,7 @@
 - The full plan is in `docs/plan.md`. Before a task, read only the sections you need (Storage design, Data model, API and backup flow, Security, Solution structure, Roadmap).
 
 ## Current phase
-Phase 4 (Phase 3, the Android app in `src/PhotoLibrary.Mobile`, passed its gate on 2026-12-18). Read the Phase 4 section of `docs/plan.md` first. Do not build anything from a later phase unless I ask.
+Phase 4 (Phase 3, the Android app in `src/PhotoLibrary.Mobile`, passed its gate on 2026-12-18; **Phase 4A, family-ready on Windows, passed its gate on 2026-12-20**, release 0.1.0). Read the Phase 4 section of `docs/plan.md` first. Do not build anything from a later phase unless I ask.
 (Update this line when a phase gate passes.)
 
 ## Navigation
@@ -71,6 +71,7 @@ If you change the project structure, update the map.
 - Never hard-code paths, ports or limits. Read them from config: StorageRoot, Port, MaxStorageGb, MinFreeSpaceGb.
 - The app writes only inside StorageRoot, plus its own config file. One exception (owner's decision Q3, 2026-12-18): the server's small start-up log in `%ProgramData%\PhotoLibrary\logs` (the only place it can write when the library disk is missing).
 - The server itself may add photolibrary-library.json to .devdata, D:\PhotoLibraryGate and D:\PhotoLibraryPhase3Gate on its first start, and write LibraryId into that library's config. Claude Code must still never edit, delete or create files there by hand.
+- **This PC is also the family's real server.** The real library is `D:\PhotoLibraryHome`, the real config is `C:\ProgramData\PhotoLibrary\config.json`, the real service is `PhotoLibrary` on port 5090. Claude Code must never read, modify, move, delete or create anything in `D:\PhotoLibraryHome`, never edit the real config, and never stop, uninstall, reinstall or change the real service or its firewall rule, unless the owner asks for that exact action in his message. Check 4.1 Part B must not run on this PC; it refuses next to a real installation anyway (service, program folder, config file, firewall rule, `D:\PhotoLibraryHome`, or an answer on port 5090; test `PartB_RefusesToStartOnThePcThatHoldsTheFamilysRealLibraryOrService`).
 - Never modify, re-encode or strip metadata from original photos.
 - The server builds every file path itself. Never use a client file name to choose a folder.
 - Every asset endpoint checks that the asset belongs to the logged-in user.

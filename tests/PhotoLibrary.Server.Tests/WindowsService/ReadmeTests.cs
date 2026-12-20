@@ -114,4 +114,16 @@ public sealed class ReadmeTests
         Assert.Contains("**More info**", readme);
         Assert.Contains("**Run anyway**", readme);
     }
+
+    [Fact]
+    public void Readme_ExplainsSmartAppControl_HowToCheckItHowToTurnItOffAndTheWarning()
+    {
+        var readme = Readme();
+
+        Assert.Contains("Smart App Control", readme);
+        Assert.Contains("**App & browser control**", readme);
+        Assert.Contains("no \"Run anyway\"", readme);
+        Assert.Contains("cannot turn Smart App Control on again", readme);
+        Assert.Contains("Windows Defender", readme);
+    }
 }

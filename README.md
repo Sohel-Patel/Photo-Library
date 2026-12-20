@@ -32,6 +32,16 @@ The installer puts the program in `C:\Program Files\PhotoLibrary` and starts a W
 
 **Set your Wi-Fi to "Private".** In Windows: Settings, Network & internet, Wi-Fi, click your home network, and choose **Private network**. If it stays "Public", the phones cannot reach the server.
 
+### If Windows blocks the installer and there is no "Run anyway" (Smart App Control)
+
+Some Windows 11 PCs have **Smart App Control**. It is stricter than the warning in step 2: it blocks the installer, and the window has **no "More info" and no "Run anyway"**. You cannot go on until you turn it off.
+
+1. **Check if it is on.** Open **Windows Security**, then **App & browser control**, then **Smart App Control settings**. It says **On**, **Evaluation** or **Off**.
+2. If it is **On** or **Evaluation**, choose **Off**.
+3. Run the installer again.
+
+**Warning:** on most Windows 11 versions you **cannot turn Smart App Control on again** without resetting Windows. **Windows Defender** (the virus protection) and the firewall stay on. Only do this on your own PC, and only to install the file you got from your own helper.
+
 ## 2. The setup page (wizard)
 
 Your browser opens `http://localhost:5080`. The page has five steps:

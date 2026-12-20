@@ -234,7 +234,7 @@ Rule: `Core` knows nothing about HTTP or the database provider.
 | 1 Server MVP | Setup, login, upload + duplicate check, EXIF, thumbnails, timeline API, startup check (last task) | 1,000 test photos uploaded, no duplicates, all thumbnails ready |
 | 2 Web app | Wizard, login, timeline grid, viewer, download, trash, video posters and swipe on videos (task 2.7) | Whole library scrolls smoothly in a browser. **Passed 2026-12-06** (see "Phase 2 gate result"). **Phase 2 done 2026-12-07:** task 2.7 (video posters, swipe on videos) passed its phone test |
 | 3 Android app | QR pairing, Backup now, status ("Backup complete" only after assets/check), browse, download | Full phone backs up; shutdown mid-upload resumes. **Phase 3 done 2026-12-18** (gate 3.9c passed on the Oppo and on the emulators; one known cosmetic exception: R5 navigation pill on tablets in landscape, see Backlog) (see "Phase 3 plan") |
-| 4A Family-ready on Windows | Windows service + installer (Private-only firewall rule), storage marker + a manual move guide, Content-Security-Policy header, README + Windows release steps (with a router DHCP reservation guide). Plan: "Phase 4A plan" below. The other Phase 4 ideas moved to the Backlog (2026-12-18) | Fresh Windows PC from the README alone in under 10 minutes; pair by QR; back up; PC restart brings the server back without a login; missing disk handled |
+| 4A Family-ready on Windows | Windows service + installer (Private-only firewall rule), storage marker + a manual move guide, Content-Security-Policy header, README + Windows release steps (with a router DHCP reservation guide). Plan: "Phase 4A plan" below. The other Phase 4 ideas moved to the Backlog (2026-12-18) | Fresh Windows PC from the README alone in under 10 minutes; pair by QR; back up; PC restart brings the server back without a login; missing disk handled. **Phase 4A done 2026-12-20** (gate 4.5: automated part passed; the owner installed release 0.1.0 on a friend's Windows 11 laptop from the README: install, wizard, pairing, backup and web app worked; Smart App Control had to be turned off, now in the README; see `docs/tasks/4.5-phase-4a-gate.md`) |
 | 5 Extras | Albums, favourites, Wi-Fi auto-backup, export, selection mode (select several items in the timeline and the trash, then act on all of them), tone-map HDR video posters (iPhone HLG videos look flat), real video fullscreen in the app (the WebView has no fullscreen for video: the button is hidden in the app; found in task 3.3b), swipe on to the next photo from the edge of a zoomed photo (left out of task 3.3f), choose which folders of the phone to back up (Phase 3 backs up all photos and videos), a real tablet layout (task 3.R only makes sure nothing is broken on a tablet), remote access via Tailscale with https (Tailscale certificates; then the Tailscale range 100.64.0.0/10 can be looked at again for the app's "home network" rule, see `docs/tasks/3.2-connect-and-login.md`), update the Google code scanner package when the MAUI workload allows the newer AndroidX versions (task 3.5d uses 116.1.0.12; the newest, 116.1.0.17, fails with NU1608) | - |
 | 6 Smart (optional) | Search, face grouping (ONNX) | - |
 
@@ -411,6 +411,7 @@ are in `docs/tasks/2.7-video-improvements.md` (approved plan; it also says what 
 - **Phase 2 is done.** Next: Phase 3, the Android app.
 
 - **Phase 3 is done (2026-12-18).** Gate 3.9c passed with one known cosmetic exception (rule R5, navigation pill on tablets in landscape P9L/P10L, intermittent on the emulator; see Backlog). Details: `docs/tasks/3.9-phase-3-gate.md` section 11. Next: Phase 4.
+- **Phase 4A is done (2026-12-20).** Gate 4.5 passed (release 0.1.0, tag `v0.1.0`). Findings went to the README (Smart App Control) and the Backlog (code signing, Part B on another PC, Jio router steps). The other Phase 4 ideas are in the Backlog.
 
 ### Phase 3 note: when a backup is complete
 
@@ -534,6 +535,9 @@ Small things to look at later; no phase owns them yet.
   engine host and no `PhotoLibrary.Backup.dll`. Not in the 4.5a run (not in the owner's list).
 - **Run the Android 10 emulator in the Phase 4A gate** (owner's choice, 2026-12-20): check 3.8 Part A on `PL_Pixel5_API29`
   (`PL_EMULATOR_AVD=PL_Pixel5_API29`, the native path). Not in the 4.5a run (not in the owner's list).
+- **Code-sign the installer and the server exe so Smart App Control and SmartScreen don't block them** (found in the 4.5b gate, 2026-12-20: Smart App Control blocked the installer with no "Run anyway" and had to be turned off; the README now explains it).
+- **Run check 4.1 Part B on a separate PC or a virtual machine, because the dev PC now has a real installation** (it refuses to start next to one).
+- **Check the README's Jio Fiber address reservation steps on a real Jio router** (not done in the 4.5b gate, 2026-12-20).
 
 - Investigate the file-proxy download variance (876 ms through the app vs ~10 ms from the server in gate 3.9c). (Gate 3.9c, check 3.3
   step A6l: a 3.8 MB original took 876 ms through the app's file proxy in one run and 262 to 577 ms in the next, while the server alone sends

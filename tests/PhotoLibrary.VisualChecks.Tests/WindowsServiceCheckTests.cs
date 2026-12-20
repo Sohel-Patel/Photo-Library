@@ -131,6 +131,17 @@ public sealed class WindowsServiceCheckTests
     }
 
     [Fact]
+    public void PartB_RefusesToStartOnThePcThatHoldsTheFamilysRealLibraryOrService()
+    {
+        var clean = new MachineState(false, false, 0, false, false, false, false, false);
+
+        Assert.Equal(@"D:\PhotoLibraryHome", InstalledNames.HomeLibraryFolder);
+        Assert.Equal(5090, InstalledNames.HomePort);
+        Assert.Single((clean with { HomeLibraryExists = true }).ReasonsNotToStart(5092));
+        Assert.Single((clean with { HomePortAnswers = true }).ReasonsNotToStart(5092));
+    }
+
+    [Fact]
     public void MachineState_SameBeforeAndAfter_HasNoDifferences()
     {
         var state = new MachineState(false, false, 0, true, false, false, false, false);

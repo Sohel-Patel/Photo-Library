@@ -662,7 +662,7 @@ Administrator PowerShell there is no prompt and Part B runs in the same process.
    `dotnet run --project tools/PhotoLibrary.VisualChecks -- --server http://localhost:5091 --check 4.1`.
 
 It refuses to start next to a real installation (a `PhotoLibrary` service, `C:\Program Files\PhotoLibrary`, a firewall rule
-`PhotoLibrary`, `%ProgramData%\PhotoLibrary\config.json`, an "Installed apps" entry, or something on port 5092). It uses port
+`PhotoLibrary`, `%ProgramData%\PhotoLibrary\config.json`, an "Installed apps" entry, or something on port 5092; since 4.5c also the folder `D:\PhotoLibraryHome` and anything on port 5090, the owner's real server). It uses port
 **5092** (never the dev server's 5080) and a temp library in `D:\Workspace\PhotoLibrary.VisualChecks\4.1-<id>` (never
 `D:\PhotoLibraryGate`). Steps: silent install `/PORT=5092`; Automatic (Delayed Start), `NT SERVICE\PhotoLibrary` (also read from
 the running process), recovery 5 s / 60 s / 60 s with a reset after 1 hour, failure flag, SID type; Event Log source; ONE firewall
