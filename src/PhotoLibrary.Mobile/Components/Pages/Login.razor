@@ -43,7 +43,8 @@
             return;
         }
 
-        _notice = Notice.Text; // shown once: take it and clear it, so it does not come back on the Connect screen
+        // "This account is turned off..." after the admin turned the account off while the app was open (task 4.6g); else the Connect notice.
+        _notice = Session.LoggedOutNotice ?? Notice.Text; // shown once: take it and clear it, so it does not come back on the Connect screen
         if (_notice is not null)
         {
             Notice.Show(null);

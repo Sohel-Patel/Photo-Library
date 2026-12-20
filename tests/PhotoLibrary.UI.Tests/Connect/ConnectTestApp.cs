@@ -82,10 +82,11 @@ internal sealed class ConnectTestApp : IDisposable
         Connection = new ServerConnection(ServerStore);
         Connector = new ServerConnector(Server, Home, Clock);
         Trust = new ServerTrust(Connection, Connector);
-        Session = new AuthSession(NewClient(), TokenStore, new NoCrossTabLock(), Clock, () => 0);
+        Session = new AuthSession(NewClient(), TokenStore, new NoCrossTabLock(), Clock, () => 0, PhotoLibrary.Contracts.Auth.LoginClients.Phone); // the phone app's session
         Switcher = new ServerSwitcher(Connection, Connector, Session);
         Start = new AppStart(Connection, Trust, Session);
         Pairing = new PhonePairing(Connection, Connector, Home, Switcher, Session);
+        Invite = new PhoneInvite(Connection, Connector, Home, Switcher, Session);
     }
 
     public FakeTimeProvider Clock { get; } = new(new DateTimeOffset(2026, 12, 7, 10, 0, 0, TimeSpan.Zero));
@@ -116,12 +117,24 @@ internal sealed class ConnectTestApp : IDisposable
 
     public PhonePairing Pairing { get; }
 
+    public PhoneInvite Invite { get; }
+
     public const string Code = "AbCdEfGhIjKlMnOpQrStUv"; // 22 characters, like a real code
 
     /// <summary>The text of a QR code for the pretend server (or another id / more addresses).</summary>
     public static string QrText(string address = "http://192.168.1.20:5080", Guid? id = null, string code = Code, params string[] also) =>
         $"{address}/pair#v=1&id={(id ?? FakeServer.DefaultServerId):N}&code={code}"
         + string.Concat(also.Select(other => "&also=" + Uri.EscapeDataString(other)));
+
+    public const string InviteCode = "InViTeCoDeInViTeCoDe12"; // 22 characters
+
+    /// <summary>The text of an invite QR code for the pretend server (path /invite).</summary>
+    public static string InviteText(string address = "http://192.168.1.20:5080", Guid? id = null, string code = InviteCode, params string[] also) =>
+        $"{address}/invite#v=1&id={(id ?? FakeServer.DefaultServerId):N}&code={code}"
+        + string.Concat(also.Select(other => "&also=" + Uri.EscapeDataString(other)));
+
+    /// <summary>The pretend server takes <see cref="InviteCode"/> as a good invite.</summary>
+    public void ExpectInvite() => Server.ValidInviteCode = InviteCode;
 
     /// <summary>The pretend server takes <see cref="Code"/> as the code of a pairing.</summary>
     public void ExpectPairingCode() => Server.ValidPairingCode = Code;

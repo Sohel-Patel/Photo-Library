@@ -1,0 +1,107 @@
+@page "/create-account"
+@implements IDisposable
+@inject PhoneInvite Invite
+@inject NavigationManager Navigation
+
+<PageTitle>Create your account</PageTitle>
+
+@* The screen after scanning an invite QR code (task 4.6g). All the rules and words are in CreateAccountState (plain C#, tested). The
+   invite code is not on this page: PhoneInvite keeps it in memory. The password is cleared after every try. *@
+@if (_state is null)
+{
+    <p class="status-text" data-testid="create-loading">Loading...</p>
+}
+else
+{
+    <h1 data-testid="create-title">Create your account</h1>
+    <p class="brand" data-testid="create-server-name">@_state.ServerName</p>
+    <p class="hint" data-testid="create-intro">Choose the name and the password you will use on this server. Your photos will be yours alone.</p>
+
+    @if (_state.InviteProblem is not null)
+    {
+        <div class="note-box" role="alert" data-testid="invite-problem">@_state.InviteProblem</div>
+        <p class="hint" data-testid="invite-ask">@InviteTexts.AskForNewInvite</p>
+        <button type="button" data-testid="ask-new-invite" @onclick="GoToConnect">Ask for a new invite</button>
+    }
+    else
+    {
+        <form class="login-form" @onsubmit="SubmitAsync" @onsubmit:preventDefault>
+            <label for="create-user-name">Your name</label>
+            <input id="create-user-name" name="username" type="text" maxlength="32" data-testid="create-name"
+                   autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"
+                   @bind="_state.UserName" @bind:event="oninput" />
+            @if (_state.NameError is not null)
+            {
+                <div class="error-box" role="alert" data-testid="create-name-error">@_state.NameError</div>
+            }
+
+            <label for="create-password">Password</label>
+            <input id="create-password" name="password" type="password" maxlength="128" data-testid="create-password"
+                   autocomplete="new-password" @bind="_state.Password" @bind:event="oninput" />
+            <p class="hint" data-testid="create-password-hint">@_state.PasswordHint</p>
+
+            <label for="create-password-again">Password again</label>
+            <input id="create-password-again" name="password-again" type="password" maxlength="128" data-testid="create-password-again"
+                   autocomplete="new-password" @bind="_state.RepeatPassword" @bind:event="oninput" />
+            @if (_state.PasswordError is not null)
+            {
+                <div class="error-box" role="alert" data-testid="create-password-error">@_state.PasswordError</div>
+            }
+
+            @if (_state.GeneralError is not null)
+            {
+                <div class="error-box" role="alert" data-testid="create-error">@_state.GeneralError</div>
+            }
+
+            <button type="submit" data-testid="create-submit" disabled="@_state.Busy">@(_state.Busy ? "Creating..." : "Create account")</button>
+        </form>
+    }
+}
+
+@code {
+    private readonly string _deviceName = DeviceNames.FromPhone(DeviceInfo.Current.Name, DeviceInfo.Current.Model);
+    private CreateAccountState? _state;
+    private bool _finished;
+
+    protected override void OnInitialized()
+    {
+        if (!Invite.IsOpen)
+        {
+            Navigation.NavigateTo("connect", replace: true); // nothing was scanned (for example the app was restarted on this page)
+            return;
+        }
+
+        _state = new CreateAccountState(Invite, _deviceName);
+        _state.Changed += OnChanged;
+    }
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private async Task SubmitAsync()
+    {
+        await _state!.SubmitAsync(CancellationToken.None);
+        if (_state.Done)
+        {
+            _finished = true;
+            Navigation.NavigateTo("", replace: true); // logged in as the new member: Photos
+        }
+    }
+
+    private void GoToConnect() => Navigation.NavigateTo("connect", replace: true);
+
+    public void Dispose()
+    {
+        if (_state is not null)
+        {
+            _state.Changed -= OnChanged;
+            _state.Password = "";
+            _state.RepeatPassword = "";
+        }
+
+        // Left without making the account (Back, or a dead invite): the old address, and so the old login, is put back.
+        if (!_finished)
+        {
+            _ = Invite.AbandonAsync(CancellationToken.None);
+        }
+    }
+}

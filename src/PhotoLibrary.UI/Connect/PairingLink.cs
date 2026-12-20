@@ -65,24 +65,31 @@ public sealed partial class PairingLink
 
     public override string ToString() => $"PairingLink({Addresses.Count} address(es), server {ServerId:N}, code hidden)";
 
-    public static PairingLinkResult Parse(string? text)
+    public static PairingLinkResult Parse(string? text) =>
+        ParseCore(text, "/pair") is { } link ? new PairingLinkResult(link, null) : Refused();
+
+    /// <summary>
+    /// The strict reader behind <see cref="Parse"/> and <see cref="InviteLink.Parse"/> (task 4.6g): a pairing code and an invite have
+    /// the same form and differ only in the path (<c>/pair</c> or <c>/invite</c>). Null when the text is not exactly such a link.
+    /// </summary>
+    internal static PairingLink? ParseCore(string? text, string path)
     {
         var trimmed = text?.Trim();
         if (string.IsNullOrEmpty(trimmed) || trimmed.Length > MaxLength || !VisibleAscii().IsMatch(trimmed))
         {
-            return Refused();
+            return null;
         }
 
         var hash = trimmed.IndexOf('#');
         if (hash < 0)
         {
-            return Refused();
+            return null;
         }
 
-        var first = AddressOfLink(trimmed[..hash]);
+        var first = AddressOfLink(trimmed[..hash], path);
         if (first is null)
         {
-            return Refused();
+            return null;
         }
 
         string? version = null, id = null, code = null;
@@ -92,7 +99,7 @@ public sealed partial class PairingLink
             var equals = part.IndexOf('=');
             if (equals <= 0 || equals == part.Length - 1)
             {
-                return Refused();
+                return null;
             }
 
             var key = part[..equals];
@@ -112,7 +119,7 @@ public sealed partial class PairingLink
                     also.Add(value);
                     break;
                 default:
-                    return Refused(); // an unknown key, or a known key twice
+                    return null; // an unknown key, or a known key twice
             }
         }
 
@@ -123,7 +130,7 @@ public sealed partial class PairingLink
             || !CodeShape().IsMatch(code)
             || also.Count > MaxAddresses - 1)
         {
-            return Refused();
+            return null;
         }
 
         var addresses = new List<Uri> { first };
@@ -136,13 +143,13 @@ public sealed partial class PairingLink
             }
             catch (UriFormatException)
             {
-                return Refused();
+                return null;
             }
 
             var address = FullAddress(decoded);
             if (address is null)
             {
-                return Refused();
+                return null;
             }
 
             if (!addresses.Contains(address))
@@ -151,17 +158,14 @@ public sealed partial class PairingLink
             }
         }
 
-        return new PairingLinkResult(new PairingLink(addresses, serverId, code), null);
+        return new PairingLink(addresses, serverId, code);
     }
 
     private static PairingLinkResult Refused() => new(null, PairingTexts.NotAPairingCode);
 
-    /// <summary>The part before the <c>#</c>: <c>scheme://authority/pair</c>, nothing more. Returns its server address.</summary>
-    private static Uri? AddressOfLink(string beforeHash)
-    {
-        const string path = "/pair";
-        return beforeHash.EndsWith(path, StringComparison.Ordinal) ? FullAddress(beforeHash[..^path.Length]) : null;
-    }
+    /// <summary>The part before the <c>#</c>: <c>scheme://authority</c> + the path, nothing more. Returns its server address.</summary>
+    private static Uri? AddressOfLink(string beforeHash, string path) =>
+        beforeHash.EndsWith(path, StringComparison.Ordinal) ? FullAddress(beforeHash[..^path.Length]) : null;
 
     /// <summary>
     /// <c>scheme://host[:port]</c> and nothing after it (no path, query, fragment or user name). The clean address is made by

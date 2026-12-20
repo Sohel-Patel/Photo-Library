@@ -5,6 +5,7 @@ using Microsoft.Extensions.Time.Testing;
 using PhotoLibrary.Contracts.Admin;
 using PhotoLibrary.Contracts.Auth;
 using PhotoLibrary.Contracts.Devices;
+using PhotoLibrary.Contracts.Invites;
 using PhotoLibrary.Contracts.Server;
 using PhotoLibrary.Contracts.Setup;
 
@@ -20,6 +21,9 @@ internal sealed class FakeServer(FakeTimeProvider deviceClock) : HttpMessageHand
 {
     public const string UserName = "admin";
     public const string Password = "right password";
+
+    /// <summary>The password the server accepts now. Starts as <see cref="Password"/>; <c>auth/password</c> changes it.</summary>
+    public string CurrentPassword { get; private set; } = Password;
     public const string WrongPasswordMessage = "Wrong user name or password, or the account is locked for a while.";
 
     private readonly Dictionary<string, DateTimeOffset> _accessTokens = [];
@@ -85,6 +89,46 @@ internal sealed class FakeServer(FakeTimeProvider deviceClock) : HttpMessageHand
 
     /// <summary>The device name of every pairing that logged a phone in.</summary>
     public List<string> PairedDeviceNames { get; } = [];
+
+    // ----- Invites and the phone's login rules (task 4.6g) -----
+
+    /// <summary>The invite code that makes an account. Single use, like the real server's.</summary>
+    public string? ValidInviteCode { get; set; }
+
+    public HashSet<string> UsedInviteCodes { get; } = [];
+
+    public HashSet<string> ExpiredInviteCodes { get; } = [];
+
+    public HashSet<string> CancelledInviteCodes { get; } = [];
+
+    /// <summary>True: <c>invites/peek</c> and <c>invites/accept</c> answer 429, like the real server's rate limit.</summary>
+    public bool TooManyInviteTries { get; set; }
+
+    /// <summary>User names that <c>invites/accept</c> refuses with the server's words under "userName".</summary>
+    public HashSet<string> TakenNames { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public int MinPasswordLength { get; set; } = 8;
+
+    /// <summary>The name, password and device name of every account that was made (never the code).</summary>
+    public List<(string UserName, string Password, string DeviceName)> AcceptedAccounts { get; } = [];
+
+    /// <summary>How many <c>invites/peek</c> requests came.</summary>
+    public int PeekCalls => Log.Count(entry => entry.StartsWith("POST /api/v1/invites/peek", StringComparison.Ordinal));
+
+    /// <summary>The <c>client</c> of every login request ("web" or "phone").</summary>
+    public List<string> LoginClients { get; } = [];
+
+    /// <summary>True: the user of <c>auth/login</c> is the admin: a phone login with the right password is refused (403, AdminNotOnPhone).</summary>
+    public bool LoginUserIsAdmin { get; set; }
+
+    /// <summary>True: the account is turned off: a right password gets 403, AccountDisabled.</summary>
+    public bool AccountIsOff { get; set; }
+
+    /// <summary>True: the access tokens are made like real JWTs (header.payload.signature) with the role Admin, so the app's own role check can be tried.</summary>
+    public bool IssueAdminJwt { get; set; }
+
+    /// <summary>The password of the user; <c>auth/password</c> changes it. (Login uses <see cref="Password"/> until a test changes it here.)</summary>
+    public int PasswordChanges { get; private set; }
 
     /// <summary>How many times someone asked "who are you?" (<c>server/info</c>).</summary>
     public int InfoCalls => Log.Count(entry => entry == "GET /api/v1/server/info");
@@ -282,6 +326,31 @@ internal sealed class FakeServer(FakeTimeProvider deviceClock) : HttpMessageHand
                 paired.Headers.Date = ServerNow;
                 return paired;
 
+            case "/api/v1/invites/peek":
+            case "/api/v1/invites/accept":
+                return await InviteAsync(request, path.EndsWith("accept", StringComparison.Ordinal), cancellationToken);
+
+            case "/api/v1/auth/password":
+                if (!IsAuthorized(request))
+                {
+                    return Problem("Not logged in.");
+                }
+
+                var change = await request.Content!.ReadFromJsonAsync<ChangePasswordRequest>(cancellationToken);
+                if (change!.CurrentPassword != CurrentPassword)
+                {
+                    return ValidationProblem(new() { ["currentPassword"] = ["The current password is not right."] });
+                }
+
+                if (change.NewPassword.Length < MinPasswordLength)
+                {
+                    return ValidationProblem(new() { ["newPassword"] = [$"The password must be at least {MinPasswordLength} characters."] });
+                }
+
+                CurrentPassword = change.NewPassword;
+                PasswordChanges++;
+                return new HttpResponseMessage(HttpStatusCode.NoContent);
+
             case "/api/v1/server/status":
                 return IsAuthorized(request) ? Json(Status) : Problem("Not logged in.");
 
@@ -349,7 +418,7 @@ internal sealed class FakeServer(FakeTimeProvider deviceClock) : HttpMessageHand
                     return slowDown;
                 }
 
-                return login!.Password == Password ? IssueTokens() : Problem(WrongPasswordMessage);
+                return LoginAnswer(login!);
 
             case "/api/v1/auth/refresh":
                 RefreshCalls++;
@@ -425,6 +494,104 @@ internal sealed class FakeServer(FakeTimeProvider deviceClock) : HttpMessageHand
         SetupDone = ChosenFolderHasLibrary;
     }
 
+    // The login rules of the real server that the phone must show in words (task 4.6g): a wrong password stays the plain 401; the right
+    // password of the admin on the phone is 403 AdminNotOnPhone; the right password of an account that is off is 403 AccountDisabled.
+    private HttpResponseMessage LoginAnswer(LoginRequest login)
+    {
+        LoginClients.Add(login.Client);
+        if (login.Password != CurrentPassword)
+        {
+            return Problem(WrongPasswordMessage);
+        }
+
+        if (LoginUserIsAdmin && login.Client == Contracts.Auth.LoginClients.Phone)
+        {
+            return Forbidden("This account is for the server only.", AuthReasons.AdminNotOnPhone);
+        }
+
+        return AccountIsOff ? Forbidden("This account is turned off.", AuthReasons.AccountDisabled) : IssueTokens();
+    }
+
+    // POST invites/peek (changes nothing) and POST invites/accept (one winner, like the real server).
+    private async Task<HttpResponseMessage> InviteAsync(HttpRequestMessage request, bool accept, CancellationToken cancellationToken)
+    {
+        string code;
+        InviteAcceptRequest? body = null;
+        if (accept)
+        {
+            body = await request.Content!.ReadFromJsonAsync<InviteAcceptRequest>(cancellationToken);
+            code = body!.Code;
+        }
+        else
+        {
+            code = (await request.Content!.ReadFromJsonAsync<InvitePeekRequest>(cancellationToken))!.Code;
+        }
+
+        if (TooManyInviteTries)
+        {
+            var tooMany = new HttpResponseMessage(HttpStatusCode.TooManyRequests)
+            {
+                Content = new StringContent("""{"title":"SERVER WORDS: slow down","status":429}""", new MediaTypeHeaderValue("application/problem+json")),
+            };
+            tooMany.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(60));
+            return tooMany;
+        }
+
+        if (UsedInviteCodes.Contains(code))
+        {
+            return Problem("This invite was already used.");
+        }
+
+        if (ExpiredInviteCodes.Contains(code))
+        {
+            return Problem("This invite has expired.");
+        }
+
+        if (CancelledInviteCodes.Contains(code))
+        {
+            return Problem("This invite was cancelled.");
+        }
+
+        if (code != ValidInviteCode)
+        {
+            return Problem("This invite is not valid.");
+        }
+
+        if (!accept)
+        {
+            return Json(new InvitePeekResponse(ServerName ?? "Home PC", ServerNow.AddMinutes(30), MinPasswordLength));
+        }
+
+        if (TakenNames.Contains(body!.UserName.Trim()))
+        {
+            return ValidationProblem(new() { ["userName"] = ["This name is already used."] });
+        }
+
+        if (body.Password.Length < MinPasswordLength)
+        {
+            return ValidationProblem(new() { ["password"] = [$"The password must be at least {MinPasswordLength} characters."] });
+        }
+
+        UsedInviteCodes.Add(code);
+        AcceptedAccounts.Add((body.UserName.Trim(), body.Password, body.DeviceName));
+        var made = Json(new PairResponse(NewTokenPair(), body.UserName.Trim()));
+        made.Headers.Date = ServerNow;
+        return made;
+    }
+
+    private static HttpResponseMessage Forbidden(string title, string reason) =>
+        new(HttpStatusCode.Forbidden)
+        {
+            Content = new StringContent($$"""{"title":"{{title}}","status":403,"reason":"{{reason}}"}""", new MediaTypeHeaderValue("application/problem+json")),
+        };
+
+    // A made-up JWT (not signed): header.payload.signature, so the app can read the role from the payload like it would from a real token.
+    private static string AdminJwt(int number)
+    {
+        static string Part(string json) => Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(json)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        return $"{Part("""{"alg":"none"}""")}.{Part($$"""{"sub":"{{Guid.NewGuid()}}","role":"Admin","n":{{number}}}""")}.sig";
+    }
+
     private static HttpResponseMessage Conflict(string title) =>
         new(HttpStatusCode.Conflict)
         {
@@ -459,7 +626,7 @@ internal sealed class FakeServer(FakeTimeProvider deviceClock) : HttpMessageHand
     private TokenResponse NewTokenPair()
     {
         _issued++;
-        var access = $"access-{_issued}";
+        var access = IssueAdminJwt ? AdminJwt(_issued) : $"access-{_issued}";
         _validRefreshToken = $"refresh-{_issued}";
         _accessTokens[access] = ServerNow + AccessTokenLifetime;
         _refreshOfAccess[access] = _validRefreshToken;

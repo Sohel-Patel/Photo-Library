@@ -65,7 +65,7 @@ public sealed class PhonePairing(
             return OnConnect(parsed.Error!);
         }
 
-        var search = await FindServerAsync(link, cancellationToken);
+        var search = await ServerSearch.FindAsync(home, connector, link.Addresses, link.ServerId, PairingTexts.NotAPairingCode, cancellationToken);
         if (search.Found is not { } found)
         {
             return OnConnect(search.Problem!);
@@ -111,54 +111,4 @@ public sealed class PhonePairing(
     }
 
     private static PairingResult OnConnect(string message) => new(PairingOutcome.ShowOnConnect, message);
-
-    private sealed record Search(ConnectResult? Found, string? Problem);
-
-    /// <summary>Walks the addresses in order and returns the first server that says it has the code's id. Sends no code and no token.</summary>
-    private async Task<Search> FindServerAsync(PairingLink link, CancellationToken cancellationToken)
-    {
-        var sawOtherServer = false;
-        string? otherProblem = null; // answered, but not a usable PhotoLibrary server
-        string? cannotReach = null;
-        string? notAllowed = null; // the home-network rule
-
-        foreach (var address in link.Addresses)
-        {
-            switch (await home.CheckAsync(address, cancellationToken))
-            {
-                case HomeNetworkAnswer.NotHomeNetwork:
-                    notAllowed ??= HomeNetwork.PlainHttpMessage;
-                    continue; // nothing is sent to this address, not even the question
-                case HomeNetworkAnswer.CannotFindName:
-                    cannotReach ??= ConnectTexts.CannotReach(address);
-                    continue;
-            }
-
-            var probe = await connector.ProbeAsync(address, cancellationToken, ServerTrust.QuestionTimeout);
-            if (probe.Succeeded)
-            {
-                if (probe.Info!.ServerId == link.ServerId)
-                {
-                    return new Search(probe, null);
-                }
-
-                sawOtherServer = true;
-            }
-            else if (probe.Problem == ConnectProblem.CannotReach)
-            {
-                cannotReach ??= probe.Message;
-            }
-            else if (probe.Problem == ConnectProblem.PlainHttpOnInternet)
-            {
-                notAllowed ??= probe.Message;
-            }
-            else
-            {
-                otherProblem ??= probe.Message;
-            }
-        }
-
-        var problem = sawOtherServer ? PairingTexts.OtherServer : otherProblem ?? cannotReach ?? notAllowed ?? PairingTexts.NotAPairingCode;
-        return new Search(null, problem);
-    }
 }

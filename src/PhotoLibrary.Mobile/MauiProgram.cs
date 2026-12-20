@@ -3,6 +3,7 @@ using PhotoLibrary.Backup.App;
 using PhotoLibrary.Backup.Engine;
 using PhotoLibrary.Backup.Phone;
 using PhotoLibrary.Backup.Storage;
+using PhotoLibrary.Contracts.Auth;
 using PhotoLibrary.Mobile.PhoneBackup;
 using PhotoLibrary.Mobile.Auth;
 using PhotoLibrary.Mobile.Connect;
@@ -68,7 +69,8 @@ public static class MauiProgram
             NewClient(services),
             services.GetRequiredService<ITokenStore>(),
             services.GetRequiredService<ICrossTabLock>(),
-            services.GetRequiredService<TimeProvider>()));
+            services.GetRequiredService<TimeProvider>(),
+            client: LoginClients.Phone)); // task 4.6g: the admin account is refused on the phone
 
         // The HttpClients for pages: they add the access token and refresh it when needed. The photo grid and the Trash page
         // use the very same chain as ApiClient (address, home network, identity, token): no call goes around it.
@@ -115,6 +117,8 @@ public static class MauiProgram
         services.AddSingleton<IQrScanner, GoogleQrScanner>();
 #endif
         services.AddSingleton<PhonePairing>();
+        services.AddSingleton<PhoneInvite>(); // an invite QR code (task 4.6g): "Create your account"
+        services.AddSingleton(services => new PhotoLibrary.UI.Account.PasswordClient(NewPageClient(services))); // "Change password" in Settings
 
         // Backup on the phone (task 3.8b): the permissions (Android's questions and the "Set up backup" screen) and the phone's real photo
         // list (MediaStore) for the backup engine. The Backup tab and the foreground service come in the next steps of task 3.8.

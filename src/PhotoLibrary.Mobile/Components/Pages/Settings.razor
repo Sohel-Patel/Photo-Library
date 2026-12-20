@@ -60,6 +60,7 @@
 
     <div class="button-row">
         <button type="button" class="button-secondary" data-testid="change-server" @onclick="ChangeServer">Change server</button>
+        <button type="button" class="button-secondary" data-testid="change-password" disabled="@_busy" @onclick="ChangePassword">Change password</button>
         <button type="button" class="button-secondary" data-testid="logout" disabled="@_busy" @onclick="LogOutAsync">Log out</button>
     </div>
 
@@ -145,6 +146,9 @@
             _details.Start();
         }
     }
+
+    // "Change password" (task 4.6g): its own screen; Back returns here (BackButtonRules).
+    private void ChangePassword() => Navigation.NavigateTo("change-password", replace: true);
 
     private async Task LogOutAsync()
     {

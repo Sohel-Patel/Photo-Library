@@ -35,7 +35,9 @@ public sealed partial class FamilyAccountsCheck : IVisualCheck
 
     public string Description =>
         "Family accounts. Part A (web): the admin's users page (numbers, quota, turn off / on, reset password, sign out, delete rules), the report page, "
-        + "\"Change password\", redirects, the admin gets 403 for every photo address, desktop and phone size";
+        + "\"Change password\", redirects, the admin gets 403 for every photo address, desktop and phone size. "
+        + "Part B (the phone, --device): invite QR, \"Create your account\", backup into the member's own folder, admin on the phone, "
+        + "turned-off account, \"Change password\", sign out of all phones (PL_CHECK_46_PARTS=A,B)";
 
     public bool NeedsLogin => false;
 
@@ -70,6 +72,27 @@ public sealed partial class FamilyAccountsCheck : IVisualCheck
             run.Note($"deleted {leftovers} leftover temp folder(s) of an earlier run that crashed");
         }
 
+        if (Wants("A"))
+        {
+            await PartAAsync(repoRoot, cancellationToken);
+        }
+
+        if (Wants("B"))
+        {
+            await PartBAsync(repoRoot, cancellationToken);
+        }
+
+        if (!(Wants("A") && Wants("B")))
+        {
+            run.Note("PL_CHECK_46_PARTS picked only some parts: this is NOT a formal run");
+        }
+
+        run.Check(StorageCopy.FindLeftovers(StorageCopy.DefaultParent).Count == 0, "No temp copy is left behind");
+    }
+
+    private async Task PartAAsync(string repoRoot, CancellationToken cancellationToken)
+    {
+        var run = _run;
         var copy = StorageCopy.CreateEmpty(StorageCopy.DefaultParent, StorageCopy.PrefixOfCheck46);
         CopyServer? server = null;
         try
@@ -98,7 +121,6 @@ public sealed partial class FamilyAccountsCheck : IVisualCheck
         }
 
         _run.CheckBrowserErrors();
-        run.Check(StorageCopy.FindLeftovers(StorageCopy.DefaultParent).Count == 0, "No temp copy is left behind");
     }
 
     // ---- the family: an admin and three members, with made-up photos ----

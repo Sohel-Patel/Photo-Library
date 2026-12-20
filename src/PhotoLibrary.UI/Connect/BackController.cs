@@ -134,6 +134,9 @@ public sealed class BackController
             case BackAction.GoToBackup:
                 await GoAsync("backup");
                 break;
+            case BackAction.GoToConnect:
+                await GoAsync("connect");
+                break;
             case BackAction.GoToLogin:
                 await GoAsync("login");
                 break;

@@ -57,8 +57,8 @@ public sealed record PairResult(PairProblem Problem, string? Message, string? Us
 /// A number from 0 up to (not including) 1, used to spread the timers of several tabs (see <see cref="MaxJitterOfLast20Percent"/>).
 /// Default: a real random number. Tests give a fixed number.
 /// </param>
-public sealed class AuthSession(
-    HttpClient http, ITokenStore store, ICrossTabLock crossTabLock, TimeProvider time, Func<double>? random = null) : IDisposable
+public sealed partial class AuthSession(
+    HttpClient http, ITokenStore store, ICrossTabLock crossTabLock, TimeProvider time, Func<double>? random = null, string client = LoginClients.Web) : IDisposable
 {
     /// <summary>
     /// The refresh timer waits a random extra part of the last 20 % of the access token's life, at most this much
@@ -80,6 +80,10 @@ public sealed class AuthSession(
 
     /// <summary>The words of the login page after the admin turned this account off (same as the server's answer to a login).</summary>
     public const string AccountTurnedOffText = "This account is turned off. Ask the person who runs the server.";
+
+    /// <summary>The admin's right password on the phone (task 4.6g). The admin account is for the server only.</summary>
+    public const string AdminNotOnPhoneText =
+        "This is the admin account. It is only for running the server on a computer. Log in with your own family account, or ask for an invite.";
 
     /// <summary>
     /// Why the person was logged out without asking for it (task 4.6e): the account was turned off while a page was open.
@@ -117,7 +121,7 @@ public sealed class AuthSession(
         {
             response = await http.PostAsJsonAsync(
                 "api/v1/auth/login",
-                new LoginRequest { UserName = userName, Password = password, DeviceName = deviceName },
+                new LoginRequest { UserName = userName, Password = password, DeviceName = deviceName, Client = client },
                 cancellationToken);
         }
         catch (Connect.DifferentServerException different)
@@ -139,11 +143,30 @@ public sealed class AuthSession(
 
             if (!response.IsSuccessStatusCode)
             {
+                // The right password, but not allowed in (task 4.6g): the app says it in its own clear words, whatever the server's title is.
+                if (response.StatusCode == HttpStatusCode.Forbidden)
+                {
+                    switch (await ReadReasonAsync(response, cancellationToken))
+                    {
+                        case AuthReasons.AdminNotOnPhone:
+                            return LoginResult.Failed(AdminNotOnPhoneText);
+                        case AuthReasons.AccountDisabled:
+                            return LoginResult.Failed(AccountTurnedOffText);
+                    }
+                }
+
                 return LoginResult.Failed(await ReadProblemTitleAsync(response, cancellationToken)
                     ?? $"Login did not work (the server answered {(int)response.StatusCode}).");
             }
 
-            await SaveAsync(response, cancellationToken);
+            var answer = await response.Content.ReadFromJsonAsync<TokenResponse>(cancellationToken)
+                ?? throw new InvalidOperationException("The server sent an empty token answer.");
+            if (RefusesAdminToken(answer))
+            {
+                return LoginResult.Failed(AdminNotOnPhoneText); // an old or changed server: nothing is saved
+            }
+
+            await SaveAsync(answer, response, cancellationToken);
         }
 
         LoggedOutNotice = null;
@@ -220,6 +243,11 @@ public sealed class AuthSession(
             if (answer?.Tokens is null)
             {
                 return new PairResult(PairProblem.Other, "The server sent an answer the app does not understand.", null);
+            }
+
+            if (RefusesAdminToken(answer.Tokens))
+            {
+                return new PairResult(PairProblem.Other, AdminNotOnPhoneText, null);
             }
 
             await SaveAsync(answer.Tokens, response, cancellationToken);

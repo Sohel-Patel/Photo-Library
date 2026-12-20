@@ -23,8 +23,8 @@
     <!-- The package id. NEVER change it: a new id is a new app (decision D2 in docs/tasks/3.0-phase-3-overview.md). -->
     <ApplicationId>com.suhel.photos</ApplicationId>
     <!-- Shown in the app. The number must go up with every release. -->
-    <ApplicationDisplayVersion>0.1</ApplicationDisplayVersion>
-    <ApplicationVersion>3</ApplicationVersion>
+    <ApplicationDisplayVersion>0.2</ApplicationDisplayVersion>
+    <ApplicationVersion>4</ApplicationVersion>
 
     <!-- Lowest Android version: Android 10 = API 29 (decision D5). -->
     <SupportedOSPlatformVersion>29.0</SupportedOSPlatformVersion>

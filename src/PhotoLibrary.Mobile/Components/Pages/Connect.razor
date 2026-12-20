@@ -7,6 +7,7 @@
 @inject NavigationManager Navigation
 @inject IQrScanner Scanner
 @inject PhonePairing Pairing
+@inject PhoneInvite Invite
 @inject BackupController Backup
 
 <PageTitle>Connect to your server</PageTitle>
@@ -76,6 +77,16 @@
                    OnCancel="StopAsking" />
 }
 
+@if (_inviteQuestion)
+{
+    <ConfirmDialog Title="Make a new account on this phone?"
+                   Message="@InviteTexts.LoggedInQuestion"
+                   ConfirmText="Log out and continue"
+                   Danger="false"
+                   OnConfirm="InviteConfirmedAsync"
+                   OnCancel="StopInviteQuestion" />
+}
+
 @if (_pairQuestion is not null)
 {
     @if (_pairQuestion.Question == PairingQuestion.SameServer)
@@ -106,6 +117,8 @@
     private bool _scanning;
     private string? _scannedText; // the QR text lives only here, only while the question is open, and is never logged or saved
     private PairingResult? _pairQuestion;
+    private bool _isInvite;
+    private bool _inviteQuestion; // "Make a new account on this phone?" (logged in already)
     private string _typed = "";
 
     private string OtherServerMessage =>
@@ -202,7 +215,8 @@
                     break;
                 default:
                     _scannedText = scan.Text;
-                    await PairAsync(confirmed: false);
+                    _isInvite = InviteLink.Parse(scan.Text).IsValid; // an invite QR code opens "Create your account"; anything else is a pairing code
+                    await (_isInvite ? OpenInviteAsync(confirmed: false) : PairAsync(confirmed: false));
                     break;
             }
         }
@@ -226,6 +240,47 @@
         {
             _scanning = false;
         }
+    }
+
+    // One step of PhoneInvite (task 4.6g). After a "yes" it checks everything again.
+    private async Task OpenInviteAsync(bool confirmed)
+    {
+        var result = await Invite.OpenAsync(_scannedText, confirmed, CancellationToken.None);
+        switch (result.Outcome)
+        {
+            case InviteOutcome.NeedsConfirmation:
+                _inviteQuestion = true; // _scannedText stays until the answer
+                return;
+            case InviteOutcome.Ready:
+                _scannedText = null;
+                Navigation.NavigateTo("create-account", replace: true);
+                return;
+            default:
+                _scannedText = null;
+                _scanError = result.Message;
+                return;
+        }
+    }
+
+    private async Task InviteConfirmedAsync()
+    {
+        _inviteQuestion = false;
+        _scanning = true;
+        try
+        {
+            await StopBackupFirstAsync(); // the old login ends when the new account is made: no backup may still run on it
+            await OpenInviteAsync(confirmed: true);
+        }
+        finally
+        {
+            _scanning = false;
+        }
+    }
+
+    private void StopInviteQuestion()
+    {
+        _inviteQuestion = false;
+        _scannedText = null;
     }
 
     private void StopPairQuestion()
