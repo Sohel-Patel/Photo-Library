@@ -162,7 +162,7 @@ public sealed class AssetFileTests
     {
         await using var server = await StartAsync();
         var token = await TokenAsync(server);
-        var id = await AddAssetAsync(server, TestImages.Jpeg(800, 600), relativePath: "library/admin/2026/12/Holiday photo.jpg");
+        var id = await AddAssetAsync(server, TestImages.Jpeg(800, 600), relativePath: "library/member/2026/12/Holiday photo.jpg");
 
         var response = await server.GetAsync($"/api/v1/assets/{id}/original", token);
 

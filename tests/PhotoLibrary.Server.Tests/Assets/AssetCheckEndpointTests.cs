@@ -37,7 +37,7 @@ public sealed class AssetCheckEndpointTests
     {
         await using var server = new ApiTestServer();
         var tokens = await server.SetupAndLoginAsync();
-        await server.AddAssetAsync(await AdminIdAsync(server), HashA);
+        await server.AddAssetAsync(await MemberIdAsync(server), HashA);
 
         var missing = await CheckOkAsync(server, tokens.AccessToken, HashA, HashB);
 
@@ -62,7 +62,7 @@ public sealed class AssetCheckEndpointTests
     {
         await using var server = new ApiTestServer();
         var tokens = await server.SetupAndLoginAsync();
-        await server.AddAssetAsync(await AdminIdAsync(server), HashA, inTrash: true);
+        await server.AddAssetAsync(await MemberIdAsync(server), HashA, inTrash: true);
 
         var missing = await CheckOkAsync(server, tokens.AccessToken, HashA);
 
@@ -74,7 +74,7 @@ public sealed class AssetCheckEndpointTests
     {
         await using var server = new ApiTestServer();
         var tokens = await server.SetupAndLoginAsync();
-        await server.AddAssetAsync(await AdminIdAsync(server), HashA);
+        await server.AddAssetAsync(await MemberIdAsync(server), HashA);
 
         var missing = await CheckOkAsync(server, tokens.AccessToken, HashA.ToUpperInvariant(), HashB.ToUpperInvariant());
 
@@ -139,5 +139,5 @@ public sealed class AssetCheckEndpointTests
         return (await response.Content.ReadFromJsonAsync<AssetCheckResponse>())!.Missing;
     }
 
-    private static Task<Guid> AdminIdAsync(ApiTestServer server) => server.GetUserIdAsync(ApiTestServer.AdminName);
+    private static Task<Guid> MemberIdAsync(ApiTestServer server) => server.GetUserIdAsync(ApiTestServer.MemberName);
 }

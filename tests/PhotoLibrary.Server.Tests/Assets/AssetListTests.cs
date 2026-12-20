@@ -29,7 +29,7 @@ public sealed class AssetListTests
     {
         await using var server = new ApiTestServer();
         var tokens = await server.SetupAndLoginAsync();
-        var adminId = await AdminIdAsync(server);
+        var adminId = await MemberIdAsync(server);
         await server.AddAssetAsync(adminId, Hash(1), takenAtLocal: new DateTime(2026, 11, 30, 23, 59, 59)); // November
         var first = await server.AddAssetAsync(adminId, Hash(2), takenAtLocal: new DateTime(2026, 12, 1, 0, 0, 0));
         var last = await server.AddAssetAsync(adminId, Hash(3), takenAtLocal: new DateTime(2026, 12, 31, 23, 59, 59));
@@ -45,7 +45,7 @@ public sealed class AssetListTests
     {
         await using var server = new ApiTestServer();
         var tokens = await server.SetupAndLoginAsync();
-        var adminId = await AdminIdAsync(server);
+        var adminId = await MemberIdAsync(server);
         var middle = await server.AddAssetAsync(adminId, Hash(1), takenAtLocal: December);
         var oldest = await server.AddAssetAsync(adminId, Hash(2), takenAtLocal: December.AddHours(-1));
         var newest = await server.AddAssetAsync(adminId, Hash(3), takenAtLocal: December.AddHours(1));
@@ -60,7 +60,7 @@ public sealed class AssetListTests
     {
         await using var server = ServerWithPageSize(2);
         var tokens = await server.SetupAndLoginAsync();
-        var adminId = await AdminIdAsync(server);
+        var adminId = await MemberIdAsync(server);
         var newestFirst = new List<Guid>();
         for (var i = 0; i < 5; i++)
         {
@@ -80,7 +80,7 @@ public sealed class AssetListTests
         // so the cursor must use the id too, or photos would be skipped or repeated.
         await using var server = ServerWithPageSize(2);
         var tokens = await server.SetupAndLoginAsync();
-        var adminId = await AdminIdAsync(server);
+        var adminId = await MemberIdAsync(server);
         var added = new List<Guid>();
         for (var i = 0; i < 7; i++)
         {
@@ -100,7 +100,7 @@ public sealed class AssetListTests
     {
         await using var server = ServerWithPageSize(2);
         var tokens = await server.SetupAndLoginAsync();
-        var adminId = await AdminIdAsync(server);
+        var adminId = await MemberIdAsync(server);
         await server.AddAssetAsync(adminId, Hash(1), takenAtLocal: December);
         await server.AddAssetAsync(adminId, Hash(2), takenAtLocal: December.AddMinutes(1));
 
@@ -128,7 +128,7 @@ public sealed class AssetListTests
     {
         await using var server = new ApiTestServer();
         var tokens = await server.SetupAndLoginAsync();
-        var adminId = await AdminIdAsync(server);
+        var adminId = await MemberIdAsync(server);
         var kept = await server.AddAssetAsync(adminId, Hash(1), takenAtLocal: December);
         await server.AddAssetAsync(adminId, Hash(2), takenAtLocal: December, inTrash: true);
 
@@ -156,7 +156,7 @@ public sealed class AssetListTests
         await using var server = new ApiTestServer();
         var tokens = await server.SetupAndLoginAsync();
         var id = await server.AddAssetAsync(
-            await AdminIdAsync(server), Hash(1), sizeBytes: 5000,
+            await MemberIdAsync(server), Hash(1), sizeBytes: 5000,
             takenAtLocal: new DateTime(2026, 12, 10, 17, 30, 0),
             takenAtUtc: new DateTime(2026, 12, 10, 12, 0, 0),
             type: AssetType.Video);
@@ -245,7 +245,7 @@ public sealed class AssetListTests
         return pages;
     }
 
-    private static Task<Guid> AdminIdAsync(ApiTestServer server) => server.GetUserIdAsync(ApiTestServer.AdminName);
+    private static Task<Guid> MemberIdAsync(ApiTestServer server) => server.GetUserIdAsync(ApiTestServer.MemberName);
 
     /// <summary>A made-up SHA-256 hash; a different number gives a different hash.</summary>
     private static string Hash(int number) => number.ToString("x").PadLeft(64, '0');

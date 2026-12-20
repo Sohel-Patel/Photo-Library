@@ -41,10 +41,10 @@ public sealed class UploadIngestTests
         await UploadWholeFileAsync(tus, JulyPhoto, "IMG_0001.jpg");
 
         var asset = Assert.Single(await AllAssetsAsync(server));
-        Assert.Equal(await server.GetUserIdAsync(ApiTestServer.AdminName), asset.OwnerId);
+        Assert.Equal(await server.GetUserIdAsync(ApiTestServer.MemberName), asset.OwnerId);
         Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(JulyPhoto)), asset.Sha256);
         Assert.Equal("IMG_0001.jpg", asset.OriginalFileName);
-        Assert.Equal("library/admin/2024/07/IMG_0001.jpg", asset.RelativePath);
+        Assert.Equal("library/member/2024/07/IMG_0001.jpg", asset.RelativePath);
         Assert.Equal(AssetType.Photo, asset.Type);
         Assert.Equal("image/jpeg", asset.MimeType);
         Assert.Equal(JulyPhoto.Length, asset.SizeBytes);
@@ -95,7 +95,7 @@ public sealed class UploadIngestTests
         Assert.Equal(AssetType.Video, asset.Type);
         Assert.Equal("video/mp4", asset.MimeType);
         Assert.Equal(new DateTime(2025, 3, 10, 12, 0, 0), asset.TakenAtUtc);
-        Assert.StartsWith("library/admin/2025/03/", asset.RelativePath);
+        Assert.StartsWith("library/member/2025/03/", asset.RelativePath);
     }
 
     [Fact]
@@ -109,7 +109,7 @@ public sealed class UploadIngestTests
 
         var asset = Assert.Single(await AllAssetsAsync(server));
         Assert.Equal(DateSource.FileDate, asset.TakenAtSource);
-        Assert.Equal("library/admin/2024/07/screenshot.jpg", asset.RelativePath);
+        Assert.Equal("library/member/2024/07/screenshot.jpg", asset.RelativePath);
     }
 
     [Fact]
@@ -160,7 +160,7 @@ public sealed class UploadIngestTests
         var uploadUrl = await CreateOkAsync(tus, TusTestClient.MetadataFor(JulyPhoto), JulyPhoto.Length);
 
         // While this upload runs, the same photo is saved by another upload.
-        await server.AddAssetAsync(await server.GetUserIdAsync(ApiTestServer.AdminName), Convert.ToHexStringLower(SHA256.HashData(JulyPhoto)));
+        await server.AddAssetAsync(await server.GetUserIdAsync(ApiTestServer.MemberName), Convert.ToHexStringLower(SHA256.HashData(JulyPhoto)));
         Assert.Equal(HttpStatusCode.NoContent, (await tus.PatchAsync(uploadUrl, 0, JulyPhoto)).StatusCode);
 
         Assert.Single(await AllAssetsAsync(server)); // only the row that was already there
@@ -176,7 +176,7 @@ public sealed class UploadIngestTests
         var uploadUrl = await CreateOkAsync(tus, TusTestClient.MetadataFor(JulyPhoto), JulyPhoto.Length);
 
         // While this upload runs, the admin lowers the user's quota below the file size.
-        await server.SetQuotaAsync(await server.GetUserIdAsync(ApiTestServer.AdminName), quotaBytes: 10);
+        await server.SetQuotaAsync(await server.GetUserIdAsync(ApiTestServer.MemberName), quotaBytes: 10);
         Assert.Equal(HttpStatusCode.NoContent, (await tus.PatchAsync(uploadUrl, 0, JulyPhoto)).StatusCode);
 
         await AssertNothingSavedAsync(server);
@@ -249,7 +249,7 @@ public sealed class UploadIngestTests
     }
 
     private static string LibraryPath(ApiTestServer server, string year, string month, string fileName) =>
-        Path.Combine(server.StorageRoot, "library", "admin", year, month, fileName);
+        Path.Combine(server.StorageRoot, "library", "member", year, month, fileName);
 
     private static Task<List<Asset>> AllAssetsAsync(ApiTestServer server) =>
         server.WithDatabaseAsync((db, _) => db.Assets.AsNoTracking().ToListAsync());

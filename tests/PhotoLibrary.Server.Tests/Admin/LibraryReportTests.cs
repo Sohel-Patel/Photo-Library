@@ -49,7 +49,7 @@ public sealed class LibraryReportTests
 
         Assert.Equal(0, report.Assets);
         Assert.Equal(0, report.FilesInLibrary);
-        Assert.Empty(report.Failed);
+        Assert.All(report.PerUser, u => Assert.Equal(0, u.ThumbnailsFailed));
     }
 
     [Fact]
@@ -81,7 +81,7 @@ public sealed class LibraryReportTests
     {
         await using var server = await StartAsync();
         await server.CreateUserAsync("other", "another long password");
-        var adminId = await server.GetUserIdAsync(ApiTestServer.AdminName);
+        var adminId = await server.GetUserIdAsync(ApiTestServer.MemberName);
         var otherId = await server.GetUserIdAsync("other");
         await server.WithDatabaseAsync(async (db, _) =>
         {
@@ -99,24 +99,46 @@ public sealed class LibraryReportTests
 
         Assert.Equal(4, report.DeletedFingerprints);
         Assert.Equal(
-            [(ApiTestServer.AdminName, 3), ("other", 1)],
-            report.DeletedFingerprintsPerUser.Select(u => (u.UserName, u.Count)).ToList());
+            [(ApiTestServer.MemberName, 3), ("other", 1)],
+            report.PerUser.Where(u => u.DeletedFingerprints > 0).Select(u => (u.UserName, u.DeletedFingerprints)).ToList());
         Assert.Equal(0, report.Assets); // fingerprints are no photos
     }
 
     [Fact]
-    public async Task FailedPhoto_IsListedWithTheReason()
+    public async Task LibraryReport_HasNoFileNamesOrPaths()
     {
         await using var server = await StartAsync();
-        var broken = await AddAssetAsync(server, TestFiles.Jpeg());
+        await AddAssetAsync(server, TestFiles.Jpeg(), relativePath: "library/member/2026/12/SecretHolidayPhoto.jpg");
         await AddAssetAsync(server, TestImages.Jpeg(400, 300));
         await RunThumbnailBatchAsync(server);
 
+        var tokens = await server.LoginAdminOkAsync();
+        var text = await (await server.GetAsync(ReportPath, tokens.AccessToken)).Content.ReadAsStringAsync();
+        var report = (await GetReportAsync(server));
+
+        var member = Assert.Single(report.PerUser, u => u.UserName == ApiTestServer.MemberName);
+        Assert.Equal(1, member.ThumbnailsFailed);
+        Assert.DoesNotContain("SecretHolidayPhoto", text);
+        Assert.DoesNotContain("library/", text);
+    }
+
+    [Fact]
+    public async Task LibraryReport_CountsPerUser()
+    {
+        await using var server = await StartAsync();
+        await server.CreateUserAsync("other", "another long password");
+        await AddAssetAsync(server, TestImages.Jpeg(400, 300));
+        await AddAssetAsync(server, TestFiles.Mp4(DateTime.UtcNow), AssetType.Video);
+
         var report = await GetReportAsync(server);
 
-        var failed = Assert.Single(report.Failed);
-        Assert.Equal(broken, failed.Id);
-        Assert.False(string.IsNullOrWhiteSpace(failed.Reason));
+        var member = Assert.Single(report.PerUser, u => u.UserName == ApiTestServer.MemberName);
+        Assert.Equal(1, member.Photos);
+        Assert.Equal(1, member.Videos);
+        Assert.Equal(0, member.InTrash);
+        Assert.True(member.Bytes > 0);
+        Assert.Contains(report.PerUser, u => u.UserName == "other" && u.Photos == 0); // a member with nothing is listed
+        Assert.DoesNotContain(report.PerUser, u => u.UserName == ApiTestServer.AdminName); // the admin owns nothing: not listed
     }
 
     [Fact]
@@ -135,7 +157,7 @@ public sealed class LibraryReportTests
     public async Task FileWithoutRow_IsCounted()
     {
         await using var server = await StartAsync();
-        var extraFile = Path.Combine(server.StorageRoot, "library", "admin", "2026", "12", "extra.jpg");
+        var extraFile = Path.Combine(server.StorageRoot, "library", "member", "2026", "12", "extra.jpg");
         Directory.CreateDirectory(Path.GetDirectoryName(extraFile)!);
         await File.WriteAllBytesAsync(extraFile, TestImages.Jpeg(400, 300));
 
@@ -191,7 +213,7 @@ public sealed class LibraryReportTests
 
     private static async Task<LibraryReportResponse> GetReportAsync(ApiTestServer server)
     {
-        var tokens = await server.LoginOkAsync();
+        var tokens = await server.LoginAdminOkAsync(); // the report is for the admin
         var response = await server.GetAsync(ReportPath, tokens.AccessToken);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         return (await response.Content.ReadFromJsonAsync<LibraryReportResponse>())!;
@@ -201,18 +223,19 @@ public sealed class LibraryReportTests
         server.WithDatabaseAsync((_, services) =>
             services.GetRequiredService<ThumbnailService>().ProcessBatchAsync(CancellationToken.None));
 
-    private static Task<UploadSummary> RunUploadToolAsync(ApiTestServer server, string folder)
+    private static async Task<UploadSummary> RunUploadToolAsync(ApiTestServer server, string folder)
     {
+        await server.EnsureMemberAsync();
         var options = new UploadToolOptions(
             Server: server.Client.BaseAddress!,
-            UserName: ApiTestServer.AdminName,
+            UserName: ApiTestServer.MemberName,
             Folder: folder,
             Recursive: false,
             DeviceName: "Test PC",
             ChunkSizeBytes: 8 * 1024 * 1024,
             CheckBatchSize: UploadToolOptions.DefaultCheckBatchSize);
 
-        return new FolderUploader(server.Client, TextWriter.Null)
-            .RunAsync(options, ApiTestServer.AdminPassword, CancellationToken.None);
+        return await new FolderUploader(server.Client, TextWriter.Null)
+            .RunAsync(options, ApiTestServer.MemberPassword, CancellationToken.None);
     }
 }

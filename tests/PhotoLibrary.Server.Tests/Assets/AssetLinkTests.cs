@@ -32,7 +32,7 @@ public sealed class AssetLinkTests
     public async Task Pending_photo_has_only_an_original_link()
     {
         await using var server = await StartAsync();
-        await server.AddAssetAsync(await AdminIdAsync(server), Hash(1), takenAtLocal: December); // Pending
+        await server.AddAssetAsync(await MemberIdAsync(server), Hash(1), takenAtLocal: December); // Pending
 
         var urls = (await GetItemAsync(server)).Urls;
 
@@ -59,7 +59,7 @@ public sealed class AssetLinkTests
     {
         await using var server = await StartAsync();
         await AddReadyPhotoAsync(server, thumbVersion: 1);
-        var adminId = await AdminIdAsync(server);
+        var adminId = await MemberIdAsync(server);
 
         var urls = (await GetItemAsync(server)).Urls;
 
@@ -154,7 +154,7 @@ public sealed class AssetLinkTests
 
     private static async Task<Guid> AddReadyPhotoAsync(ApiTestServer server, int thumbVersion)
     {
-        var id = await server.AddAssetAsync(await AdminIdAsync(server), Hash(1), takenAtLocal: December);
+        var id = await server.AddAssetAsync(await MemberIdAsync(server), Hash(1), takenAtLocal: December);
         await server.WithDatabaseAsync(async (db, _) =>
         {
             var asset = (await db.Assets.FindAsync(id))!;
@@ -188,7 +188,7 @@ public sealed class AssetLinkTests
             .Select(pair => pair.Split('=', 2))
             .ToDictionary(parts => parts[0], parts => parts[1]);
 
-    private static Task<Guid> AdminIdAsync(ApiTestServer server) => server.GetUserIdAsync(ApiTestServer.AdminName);
+    private static Task<Guid> MemberIdAsync(ApiTestServer server) => server.GetUserIdAsync(ApiTestServer.MemberName);
 
     private static string Hash(int number) => number.ToString("x").PadLeft(64, '0');
 }

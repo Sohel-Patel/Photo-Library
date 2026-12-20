@@ -36,7 +36,7 @@ public sealed class TimelineBucketsTests
     {
         await using var server = new ApiTestServer();
         var tokens = await server.SetupAndLoginAsync();
-        var adminId = await AdminIdAsync(server);
+        var adminId = await MemberIdAsync(server);
         await server.AddAssetAsync(adminId, Hash(1), takenAtLocal: new DateTime(2025, 12, 24, 18, 0, 0));
         await server.AddAssetAsync(adminId, Hash(2), takenAtLocal: new DateTime(2026, 3, 1, 9, 0, 0));
         await server.AddAssetAsync(adminId, Hash(3), takenAtLocal: new DateTime(2026, 12, 1, 0, 0, 0));
@@ -55,7 +55,7 @@ public sealed class TimelineBucketsTests
     {
         await using var server = new ApiTestServer();
         var tokens = await server.SetupAndLoginAsync();
-        var adminId = await AdminIdAsync(server);
+        var adminId = await MemberIdAsync(server);
         var december = new DateTime(2026, 12, 5, 12, 0, 0);
         await server.AddAssetAsync(adminId, Hash(1), takenAtLocal: december);
         await server.AddAssetAsync(adminId, Hash(2), takenAtLocal: december, type: AssetType.Video);
@@ -70,7 +70,7 @@ public sealed class TimelineBucketsTests
     {
         await using var server = new ApiTestServer();
         var tokens = await server.SetupAndLoginAsync();
-        var adminId = await AdminIdAsync(server);
+        var adminId = await MemberIdAsync(server);
         var december = new DateTime(2026, 12, 5, 12, 0, 0);
         var march = new DateTime(2026, 3, 5, 12, 0, 0);
         await server.AddAssetAsync(adminId, Hash(1), takenAtLocal: december);
@@ -102,7 +102,7 @@ public sealed class TimelineBucketsTests
         var tokens = await server.SetupAndLoginAsync();
         // Taken at 03:00 on 1 January in India (UTC+5:30). In UTC it was still 31 December.
         await server.AddAssetAsync(
-            await AdminIdAsync(server),
+            await MemberIdAsync(server),
             Hash(1),
             takenAtLocal: new DateTime(2027, 1, 1, 3, 0, 0),
             takenAtUtc: new DateTime(2026, 12, 31, 21, 30, 0));
@@ -121,7 +121,7 @@ public sealed class TimelineBucketsTests
         return (await response.Content.ReadFromJsonAsync<TimelineBucketsResponse>())!.Buckets;
     }
 
-    private static Task<Guid> AdminIdAsync(ApiTestServer server) => server.GetUserIdAsync(ApiTestServer.AdminName);
+    private static Task<Guid> MemberIdAsync(ApiTestServer server) => server.GetUserIdAsync(ApiTestServer.MemberName);
 
     /// <summary>A made-up SHA-256 hash; a different number gives a different hash.</summary>
     private static string Hash(int number) => number.ToString("x").PadLeft(64, '0');

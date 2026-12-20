@@ -60,7 +60,7 @@ public sealed class ServerStatusTests
     {
         await using var server = ServerWithDisk(freeBytes: 1000 * Gb);
         await server.SetupAsync();
-        var adminId = await server.GetUserIdAsync(ApiTestServer.AdminName);
+        var adminId = await server.GetUserIdAsync(ApiTestServer.MemberName);
         await server.SetQuotaAsync(adminId, quotaBytes: 10 * Mb);
         await server.AddAssetAsync(adminId, new string('a', 64), sizeBytes: 3 * Mb);
 
@@ -91,7 +91,7 @@ public sealed class ServerStatusTests
     {
         await using var server = ServerWithDisk(freeBytes: 1000 * Gb);
         await server.SetupAsync();
-        var adminId = await server.GetUserIdAsync(ApiTestServer.AdminName);
+        var adminId = await server.GetUserIdAsync(ApiTestServer.MemberName);
         await server.SetQuotaAsync(adminId, quotaBytes: 3 * Mb);
         await server.AddAssetAsync(adminId, new string('a', 64), sizeBytes: 3 * Mb);
 
@@ -107,7 +107,7 @@ public sealed class ServerStatusTests
     {
         await using var server = ServerWithDisk(freeBytes: 1000 * Gb);
         await server.SetupAsync();
-        var adminId = await server.GetUserIdAsync(ApiTestServer.AdminName);
+        var adminId = await server.GetUserIdAsync(ApiTestServer.MemberName);
         await server.SetQuotaAsync(adminId, quotaBytes: 10 * Mb);
         await server.AddAssetAsync(adminId, new string('a', 64), sizeBytes: 4 * Mb, inTrash: true);
 

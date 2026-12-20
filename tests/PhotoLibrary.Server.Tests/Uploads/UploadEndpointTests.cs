@@ -51,7 +51,7 @@ public sealed class UploadEndpointTests
 
         var uploadId = uploadUrl.ToString().Split('/').Last();
         Assert.True(UploadFileId.TryGetOwner(uploadId, out var ownerId));
-        Assert.Equal(await server.GetUserIdAsync(ApiTestServer.AdminName), ownerId);
+        Assert.Equal(await server.GetUserIdAsync(ApiTestServer.MemberName), ownerId);
         Assert.True(File.Exists(Path.Combine(server.StorageRoot, "uploads", "tmp", uploadId)));
     }
 
@@ -129,7 +129,7 @@ public sealed class UploadEndpointTests
         await using var server = new ApiTestServer();
         var tus = await LoggedInTusAsync(server);
         var metadata = TusTestClient.MetadataFor(File300Kb);
-        await server.AddAssetAsync(await server.GetUserIdAsync(ApiTestServer.AdminName), metadata["sha256"]);
+        await server.AddAssetAsync(await server.GetUserIdAsync(ApiTestServer.MemberName), metadata["sha256"]);
 
         var response = await tus.CreateAsync(File300Kb.Length, metadata);
 
@@ -199,7 +199,7 @@ public sealed class UploadEndpointTests
     {
         await using var server = new ApiTestServer();
         var tus = await LoggedInTusAsync(server);
-        var adminId = await server.GetUserIdAsync(ApiTestServer.AdminName);
+        var adminId = await server.GetUserIdAsync(ApiTestServer.MemberName);
         await server.SetQuotaAsync(adminId, quotaBytes: 200 * 1024); // 200 KB, the file is 300 KB
 
         var response = await tus.CreateForAsync(File300Kb);

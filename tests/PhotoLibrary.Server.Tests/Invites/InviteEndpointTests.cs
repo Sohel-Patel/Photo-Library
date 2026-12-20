@@ -17,7 +17,7 @@ public sealed class InviteEndpointTests
     public async Task TheAdmin_CanMakeAnInvite_WithALabel()
     {
         await using var server = NewServer();
-        var admin = await server.SetupAndLoginAsync();
+        var admin = await server.SetupAndLoginAdminAsync();
 
         var made = await MakeInviteAsync(server, admin, "Mum");
 
@@ -34,7 +34,7 @@ public sealed class InviteEndpointTests
     public async Task AnInvite_WithAnEmptyObject_IsFine()
     {
         await using var server = NewServer();
-        var admin = await server.SetupAndLoginAsync();
+        var admin = await server.SetupAndLoginAdminAsync();
 
         var response = await SendAsync(server, HttpMethod.Post, "/api/v1/admin/invites", admin.AccessToken, new { });
 
@@ -45,7 +45,7 @@ public sealed class InviteEndpointTests
     public async Task ALabel_IsTrimmed_AndTooLongOnesAreRefused()
     {
         await using var server = NewServer();
-        var admin = await server.SetupAndLoginAsync();
+        var admin = await server.SetupAndLoginAdminAsync();
 
         await MakeInviteAsync(server, admin, "  Mum  ");
         var tooLong = await CreateInviteAsync(server, admin, new string('x', 41));
@@ -58,7 +58,7 @@ public sealed class InviteEndpointTests
     public async Task SeveralInvites_CanBeOpenAtTheSameTime()
     {
         await using var server = NewServer();
-        var admin = await server.SetupAndLoginAsync();
+        var admin = await server.SetupAndLoginAdminAsync();
         var first = await MakeInviteAsync(server, admin, "Mum");
         var second = await MakeInviteAsync(server, admin, "Dad");
 
@@ -73,7 +73,7 @@ public sealed class InviteEndpointTests
     public async Task OnlyTheAdmin_CanMakeListOrCancelInvites()
     {
         await using var server = NewServer();
-        var admin = await server.SetupAndLoginAsync();
+        var admin = await server.SetupAndLoginAdminAsync();
         var made = await MakeInviteAsync(server, admin);
         await AcceptOkAsync(server, CodeOf(made), "anna");
         var member = await (await server.LoginAsync("anna", GoodPassword)).Content.ReadFromJsonAsync<TokenResponse>();
@@ -88,7 +88,7 @@ public sealed class InviteEndpointTests
     public async Task WithoutALogin_InvitesCannotBeMadeListedOrCancelled()
     {
         await using var server = NewServer();
-        var admin = await server.SetupAndLoginAsync();
+        var admin = await server.SetupAndLoginAdminAsync();
         var made = await MakeInviteAsync(server, admin);
 
         Assert.Equal(HttpStatusCode.Unauthorized, (await SendAsync(server, HttpMethod.Post, "/api/v1/admin/invites", body: new InviteCreateRequest())).StatusCode);
@@ -100,7 +100,7 @@ public sealed class InviteEndpointTests
     public async Task TheList_NeverHoldsTheCode()
     {
         await using var server = NewServer();
-        var admin = await server.SetupAndLoginAsync();
+        var admin = await server.SetupAndLoginAdminAsync();
         var made = await MakeInviteAsync(server, admin, "Mum");
 
         var response = await SendAsync(server, HttpMethod.Get, "/api/v1/admin/invites", admin.AccessToken);
@@ -114,16 +114,16 @@ public sealed class InviteEndpointTests
     public async Task TheList_ShowsEveryState_AndWhoUsedIt()
     {
         await using var server = NewServer();
-        var admin = await server.SetupAndLoginAsync();
+        var admin = await server.SetupAndLoginAdminAsync();
         var used = await MakeInviteAsync(server, admin, "used");
         var cancelled = await MakeInviteAsync(server, admin, "cancelled");
         await MakeInviteAsync(server, admin, "waiting");
         await AcceptOkAsync(server, CodeOf(used), "anna");
         await CancelAsync(server, admin, cancelled.Id);
         server.Clock.Advance(TimeSpan.FromMinutes(61));
-        var later = await MakeInviteAsync(server, await server.LoginOkAsync(), "later");
+        var later = await MakeInviteAsync(server, await server.LoginAdminOkAsync(), "later");
 
-        var list = await ListAsync(server, await server.LoginOkAsync());
+        var list = await ListAsync(server, await server.LoginAdminOkAsync());
 
         Assert.Equal(InviteStates.Used, list.Single(i => i.Label == "used").State);
         Assert.Equal("anna", list.Single(i => i.Label == "used").UsedByUserName);
@@ -137,7 +137,7 @@ public sealed class InviteEndpointTests
     public async Task Cancel_StopsTheInvite_AndCancellingAgainIsFine()
     {
         await using var server = NewServer();
-        var admin = await server.SetupAndLoginAsync();
+        var admin = await server.SetupAndLoginAdminAsync();
         var made = await MakeInviteAsync(server, admin);
 
         Assert.Equal(HttpStatusCode.NoContent, (await CancelAsync(server, admin, made.Id)).StatusCode);
@@ -149,7 +149,7 @@ public sealed class InviteEndpointTests
     public async Task Cancel_OfAnInviteThatWasUsed_Gives409()
     {
         await using var server = NewServer();
-        var admin = await server.SetupAndLoginAsync();
+        var admin = await server.SetupAndLoginAdminAsync();
         var made = await MakeInviteAsync(server, admin);
         await AcceptOkAsync(server, CodeOf(made));
 
@@ -163,13 +163,13 @@ public sealed class InviteEndpointTests
     public async Task InvitesMoreThan30DaysOver_AreRemoved_WhenANewOneIsMade()
     {
         await using var server = NewServer();
-        var admin = await server.SetupAndLoginAsync();
+        var admin = await server.SetupAndLoginAdminAsync();
         await MakeInviteAsync(server, admin, "old");
         server.Clock.Advance(TimeSpan.FromDays(31));
 
-        await MakeInviteAsync(server, await server.LoginOkAsync(), "new");
+        await MakeInviteAsync(server, await server.LoginAdminOkAsync(), "new");
 
-        var list = await ListAsync(server, await server.LoginOkAsync());
+        var list = await ListAsync(server, await server.LoginAdminOkAsync());
         Assert.Equal("new", Assert.Single(list).Label);
     }
 
@@ -177,7 +177,7 @@ public sealed class InviteEndpointTests
     public async Task AnInvite_WorksForTheConfiguredTime()
     {
         await using var server = NewServer(new Dictionary<string, string?> { ["Auth:InviteMinutes"] = "120" });
-        var admin = await server.SetupAndLoginAsync();
+        var admin = await server.SetupAndLoginAdminAsync();
 
         var made = await MakeInviteAsync(server, admin);
 
@@ -188,7 +188,7 @@ public sealed class InviteEndpointTests
     public async Task TheDefaultTime_IsSixtyMinutes()
     {
         await using var server = NewServer();
-        var admin = await server.SetupAndLoginAsync();
+        var admin = await server.SetupAndLoginAdminAsync();
 
         var made = await MakeInviteAsync(server, admin);
 
@@ -201,7 +201,7 @@ public sealed class InviteEndpointTests
     public async Task InviteLink_HasNoPasswordOrLocalhost()
     {
         await using var server = NewServer();
-        var admin = await server.SetupAndLoginAsync();
+        var admin = await server.SetupAndLoginAdminAsync();
 
         var made = await MakeInviteAsync(server, admin, host: "localhost:5080"); // the admin's browser is on the server PC itself
 
@@ -216,7 +216,7 @@ public sealed class InviteEndpointTests
     public async Task TheCode_IsInThePartAfterTheHash_AndIs22Characters()
     {
         await using var server = NewServer();
-        var admin = await server.SetupAndLoginAsync();
+        var admin = await server.SetupAndLoginAdminAsync();
 
         var made = await MakeInviteAsync(server, admin);
 
@@ -231,7 +231,7 @@ public sealed class InviteEndpointTests
     {
         await using var server = NewServer();
         Assert.Equal(HttpStatusCode.Created, (await server.SetupAsync(serverName: "Home PC")).StatusCode);
-        var admin = await server.LoginOkAsync();
+        var admin = await server.LoginAdminOkAsync();
         var made = await MakeInviteAsync(server, admin);
 
         var response = await PeekAsync(server, CodeOf(made));
@@ -247,7 +247,7 @@ public sealed class InviteEndpointTests
     public async Task Peek_ChangesNothing()
     {
         await using var server = NewServer();
-        var admin = await server.SetupAndLoginAsync();
+        var admin = await server.SetupAndLoginAdminAsync();
         var made = await MakeInviteAsync(server, admin);
         var before = await SnapshotAsync(server);
 
@@ -281,7 +281,7 @@ public sealed class InviteEndpointTests
     public async Task Peek_SaysUsed_Expired_AndCancelled_InPlainWords()
     {
         await using var server = NewServer();
-        var admin = await server.SetupAndLoginAsync();
+        var admin = await server.SetupAndLoginAdminAsync();
         var used = await MakeInviteAsync(server, admin);
         var cancelled = await MakeInviteAsync(server, admin);
         var expires = await MakeInviteAsync(server, admin);
@@ -300,7 +300,7 @@ public sealed class InviteEndpointTests
     public async Task Invite_WorksOnce()
     {
         await using var server = NewServer();
-        var admin = await server.SetupAndLoginAsync();
+        var admin = await server.SetupAndLoginAdminAsync();
         var made = await MakeInviteAsync(server, admin);
 
         await AcceptOkAsync(server, CodeOf(made), "anna");
@@ -315,7 +315,7 @@ public sealed class InviteEndpointTests
     public async Task TwoPhones_SameInvite_OnlyOneWins()
     {
         await using var server = NewServer();
-        var admin = await server.SetupAndLoginAsync();
+        var admin = await server.SetupAndLoginAdminAsync();
         var made = await MakeInviteAsync(server, admin);
         var code = CodeOf(made);
 
@@ -335,7 +335,7 @@ public sealed class InviteEndpointTests
     public async Task ExpiredInvite_IsRefused()
     {
         await using var server = NewServer();
-        var admin = await server.SetupAndLoginAsync();
+        var admin = await server.SetupAndLoginAdminAsync();
         var made = await MakeInviteAsync(server, admin);
         server.Clock.Advance(TimeSpan.FromMinutes(60)); // exactly at the end counts as over
 
@@ -350,7 +350,7 @@ public sealed class InviteEndpointTests
     public async Task AnInvite_StillWorks_JustBeforeItEnds()
     {
         await using var server = NewServer();
-        var admin = await server.SetupAndLoginAsync();
+        var admin = await server.SetupAndLoginAdminAsync();
         var made = await MakeInviteAsync(server, admin);
         server.Clock.Advance(TimeSpan.FromMinutes(59));
 
@@ -361,7 +361,7 @@ public sealed class InviteEndpointTests
     public async Task CancelledInvite_IsRefused()
     {
         await using var server = NewServer();
-        var admin = await server.SetupAndLoginAsync();
+        var admin = await server.SetupAndLoginAdminAsync();
         var made = await MakeInviteAsync(server, admin);
         await CancelAsync(server, admin, made.Id);
 
@@ -402,7 +402,7 @@ public sealed class InviteEndpointTests
     public async Task Accept_MakesAMemberNotAnAdmin()
     {
         await using var server = NewServer();
-        var admin = await server.SetupAndLoginAsync();
+        var admin = await server.SetupAndLoginAdminAsync();
         var made = await MakeInviteAsync(server, admin);
 
         await AcceptOkAsync(server, CodeOf(made), "anna");
@@ -420,7 +420,7 @@ public sealed class InviteEndpointTests
     public async Task Accept_TheTokenOfTheNewMember_SaysUser_NotAdmin()
     {
         await using var server = NewServer();
-        var admin = await server.SetupAndLoginAsync();
+        var admin = await server.SetupAndLoginAdminAsync();
         var made = await MakeInviteAsync(server, admin);
 
         var paired = await AcceptOkAsync(server, CodeOf(made), "anna");
@@ -435,7 +435,7 @@ public sealed class InviteEndpointTests
     public async Task Accept_LogsThePhoneIn()
     {
         await using var server = NewServer();
-        var admin = await server.SetupAndLoginAsync();
+        var admin = await server.SetupAndLoginAdminAsync();
         var made = await MakeInviteAsync(server, admin);
 
         var paired = await AcceptOkAsync(server, CodeOf(made), "anna", deviceName: "  Pixel 8 ");
@@ -452,7 +452,7 @@ public sealed class InviteEndpointTests
     public async Task Accept_WritesCreatedAtAndLastSeen()
     {
         await using var server = NewServer();
-        var admin = await server.SetupAndLoginAsync();
+        var admin = await server.SetupAndLoginAdminAsync();
         var made = await MakeInviteAsync(server, admin);
         server.Clock.Advance(TimeSpan.FromMinutes(5));
         var now = server.Clock.GetUtcNow().UtcDateTime;
@@ -475,7 +475,7 @@ public sealed class InviteEndpointTests
     public async Task TheNewMember_StartsWithNoPhotosAndNoQuota()
     {
         await using var server = NewServer();
-        var admin = await server.SetupAndLoginAsync();
+        var admin = await server.SetupAndLoginAdminAsync();
         var made = await MakeInviteAsync(server, admin);
         var paired = await AcceptOkAsync(server, CodeOf(made), "anna");
 
@@ -490,7 +490,7 @@ public sealed class InviteEndpointTests
     public async Task Accept_NameTaken_SaysSo()
     {
         await using var server = NewServer();
-        var admin = await server.SetupAndLoginAsync();
+        var admin = await server.SetupAndLoginAdminAsync();
         await AcceptOkAsync(server, CodeOf(await MakeInviteAsync(server, admin)), "Anna");
         var second = await MakeInviteAsync(server, admin);
 
@@ -505,7 +505,7 @@ public sealed class InviteEndpointTests
     public async Task Accept_NameWithTheSameFolder_IsRefused()
     {
         await using var server = NewServer();
-        var admin = await server.SetupAndLoginAsync();
+        var admin = await server.SetupAndLoginAdminAsync();
         await AcceptOkAsync(server, CodeOf(await MakeInviteAsync(server, admin)), "Anna B"); // folder "anna_b"
         var second = await MakeInviteAsync(server, admin);
 
@@ -520,7 +520,7 @@ public sealed class InviteEndpointTests
     public async Task Accept_AdminsName_IsRefused()
     {
         await using var server = NewServer();
-        var admin = await server.SetupAndLoginAsync();
+        var admin = await server.SetupAndLoginAdminAsync();
         var made = await MakeInviteAsync(server, admin);
 
         var response = await AcceptAsync(server, CodeOf(made), "Admin");
@@ -537,7 +537,7 @@ public sealed class InviteEndpointTests
     public async Task Accept_BadName_SaysWhy_AndTheInviteStaysUnused(string name, string words)
     {
         await using var server = NewServer();
-        var admin = await server.SetupAndLoginAsync();
+        var admin = await server.SetupAndLoginAdminAsync();
         var made = await MakeInviteAsync(server, admin);
 
         var response = await AcceptAsync(server, CodeOf(made), name);
@@ -551,7 +551,7 @@ public sealed class InviteEndpointTests
     public async Task Accept_ShortPassword_IsRefused_AndInviteStaysUnused()
     {
         await using var server = NewServer();
-        var admin = await server.SetupAndLoginAsync();
+        var admin = await server.SetupAndLoginAdminAsync();
         var made = await MakeInviteAsync(server, admin);
 
         var response = await AcceptAsync(server, CodeOf(made), "anna", "short");
@@ -567,7 +567,7 @@ public sealed class InviteEndpointTests
     public async Task Accept_ADeviceNameIsRequired()
     {
         await using var server = NewServer();
-        var admin = await server.SetupAndLoginAsync();
+        var admin = await server.SetupAndLoginAdminAsync();
         var made = await MakeInviteAsync(server, admin);
 
         var response = await AcceptAsync(server, CodeOf(made), deviceName: "");
@@ -582,7 +582,7 @@ public sealed class InviteEndpointTests
     public async Task InviteCode_IsNeverStored()
     {
         await using var server = NewServer();
-        var admin = await server.SetupAndLoginAsync();
+        var admin = await server.SetupAndLoginAdminAsync();
         var made = await MakeInviteAsync(server, admin, "Mum");
         var code = CodeOf(made);
         await AcceptOkAsync(server, code);
@@ -607,7 +607,7 @@ public sealed class InviteEndpointTests
     public async Task InviteCode_IsNeverInTheLog()
     {
         await using var server = NewServer();
-        var admin = await server.SetupAndLoginAsync();
+        var admin = await server.SetupAndLoginAdminAsync();
         var made = await MakeInviteAsync(server, admin, "Mum");
         var code = CodeOf(made);
         await PeekAsync(server, code);

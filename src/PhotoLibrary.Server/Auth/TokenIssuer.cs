@@ -40,6 +40,7 @@ public sealed class TokenIssuer(
                 [AuthClaims.UserName] = user.UserName ?? "",
                 [AuthClaims.Role] = role,
                 [AuthClaims.DeviceId] = deviceId.ToString(),
+                [AccountGate.EpochClaim] = AccountGate.EpochOf(user.SignedOutAtUtc).ToString(System.Globalization.CultureInfo.InvariantCulture), // see AccountGate
             },
             IssuedAt = now.UtcDateTime,
             NotBefore = now.UtcDateTime,

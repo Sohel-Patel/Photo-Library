@@ -35,10 +35,10 @@ public sealed class LeftoverUploadTests
         var asset = Assert.Single(await AllAssetsAsync(server));
         Assert.Equal(Hash(JulyPhoto), asset.Sha256);
         Assert.Equal("IMG_0001.jpg", asset.OriginalFileName);
-        Assert.Equal("library/admin/2024/07/IMG_0001.jpg", asset.RelativePath);
+        Assert.Equal("library/member/2024/07/IMG_0001.jpg", asset.RelativePath);
         Assert.Null(asset.SourceDeviceId); // the phone is not known at start
 
-        var file = Path.Combine(storageRoot.Path, "library", "admin", "2024", "07", "IMG_0001.jpg");
+        var file = Path.Combine(storageRoot.Path, "library", "member", "2024", "07", "IMG_0001.jpg");
         Assert.Equal(JulyPhoto, await File.ReadAllBytesAsync(file)); // the original is not changed
     }
 
@@ -74,7 +74,7 @@ public sealed class LeftoverUploadTests
             await UploadWholeFileAsync(tus, TusTestClient.MetadataFor(JulyPhoto), JulyPhoto);
 
             // Meanwhile the same photo was saved by another upload.
-            await first.AddAssetAsync(await first.GetUserIdAsync(ApiTestServer.AdminName), Hash(JulyPhoto));
+            await first.AddAssetAsync(await first.GetUserIdAsync(ApiTestServer.MemberName), Hash(JulyPhoto));
         }
 
         await using var server = new ApiTestServer(storageRoot.Path);

@@ -28,7 +28,7 @@ public sealed class SetupEndpointTests
         var response = await server.SetupAsync();
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        var tokens = await server.LoginOkAsync();
+        var tokens = await server.LoginAdminOkAsync();
         var me = await (await server.GetMeAsync(tokens.AccessToken)).Content.ReadFromJsonAsync<CurrentUserResponse>();
         Assert.Equal(ApiTestServer.AdminName, me!.UserName);
         Assert.Equal(Roles.Admin, me.Role);

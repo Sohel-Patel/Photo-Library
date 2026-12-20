@@ -14,7 +14,7 @@ public sealed class RefreshTokenTests
     public async Task Refresh_with_a_valid_token_returns_new_tokens()
     {
         await using var server = new ApiTestServer();
-        var first = await server.SetupAndLoginAsync();
+        var first = await server.SetupAndLoginAdminAsync();
         server.Clock.Advance(TimeSpan.FromMinutes(20)); // the access token has expired
 
         var response = await server.RefreshAsync(first.RefreshToken);
@@ -29,7 +29,7 @@ public sealed class RefreshTokenTests
     public async Task Refresh_keeps_the_same_device()
     {
         await using var server = new ApiTestServer();
-        var first = await server.SetupAndLoginAsync();
+        var first = await server.SetupAndLoginAdminAsync();
 
         var second = await (await server.RefreshAsync(first.RefreshToken)).Content.ReadFromJsonAsync<TokenResponse>();
 
@@ -42,7 +42,7 @@ public sealed class RefreshTokenTests
     public async Task Old_refresh_token_cannot_be_used_again()
     {
         await using var server = new ApiTestServer();
-        var first = await server.SetupAndLoginAsync();
+        var first = await server.SetupAndLoginAdminAsync();
         await server.RefreshAsync(first.RefreshToken);
 
         var response = await server.RefreshAsync(first.RefreshToken);
@@ -54,7 +54,7 @@ public sealed class RefreshTokenTests
     public async Task Reusing_an_old_refresh_token_logs_out_the_whole_device()
     {
         await using var server = new ApiTestServer();
-        var first = await server.SetupAndLoginAsync();
+        var first = await server.SetupAndLoginAdminAsync();
         var second = await (await server.RefreshAsync(first.RefreshToken)).Content.ReadFromJsonAsync<TokenResponse>();
 
         await server.RefreshAsync(first.RefreshToken); // someone uses the old token: maybe a thief
@@ -68,7 +68,7 @@ public sealed class RefreshTokenTests
     {
         await using var server = new ApiTestServer();
         var phone = await server.SetupAndLoginAsync(deviceName: "Phone");
-        var laptop = await server.LoginOkAsync(deviceName: "Laptop");
+        var laptop = await server.LoginAdminOkAsync(deviceName: "Laptop");
         await server.RefreshAsync(phone.RefreshToken);
         await server.RefreshAsync(phone.RefreshToken); // reuse on the phone
 
@@ -81,7 +81,7 @@ public sealed class RefreshTokenTests
     public async Task Expired_refresh_token_is_refused()
     {
         await using var server = new ApiTestServer();
-        var tokens = await server.SetupAndLoginAsync();
+        var tokens = await server.SetupAndLoginAdminAsync();
 
         server.Clock.Advance(TimeSpan.FromDays(91)); // Auth:RefreshTokenDays is 90
 
@@ -92,7 +92,7 @@ public sealed class RefreshTokenTests
     public async Task A_phone_that_refreshes_regularly_stays_logged_in()
     {
         await using var server = new ApiTestServer();
-        var tokens = await server.SetupAndLoginAsync();
+        var tokens = await server.SetupAndLoginAdminAsync();
 
         // 80 days, refresh, 80 more days, refresh: 160 days in total, but never 90 days without use.
         for (var i = 0; i < 2; i++)
@@ -108,7 +108,7 @@ public sealed class RefreshTokenTests
     public async Task Unknown_refresh_token_is_refused()
     {
         await using var server = new ApiTestServer();
-        await server.SetupAndLoginAsync();
+        await server.SetupAndLoginAdminAsync();
 
         var response = await server.RefreshAsync("made-up-token");
 
@@ -129,7 +129,7 @@ public sealed class RefreshTokenTests
     public async Task Revoked_refresh_token_is_refused()
     {
         await using var server = new ApiTestServer();
-        var tokens = await server.SetupAndLoginAsync();
+        var tokens = await server.SetupAndLoginAdminAsync();
 
         // Like "log this phone out" in the settings (that screen comes later).
         await server.WithDatabaseAsync((db, _) =>
@@ -142,7 +142,7 @@ public sealed class RefreshTokenTests
     public async Task Refresh_is_refused_when_the_account_is_locked()
     {
         await using var server = new ApiTestServer();
-        var tokens = await server.SetupAndLoginAsync();
+        var tokens = await server.SetupAndLoginAdminAsync();
         for (var i = 0; i < 5; i++)
         {
             await server.LoginAsync(password: "wrong password");
@@ -157,7 +157,7 @@ public sealed class RefreshTokenTests
     public async Task Refresh_is_refused_when_the_account_is_deleted()
     {
         await using var server = new ApiTestServer();
-        var tokens = await server.SetupAndLoginAsync();
+        var tokens = await server.SetupAndLoginAdminAsync();
         await server.WithDatabaseAsync(async (_, services) =>
         {
             var users = services.GetRequiredService<UserManager<AppUser>>();
@@ -173,7 +173,7 @@ public sealed class RefreshTokenTests
     public async Task Only_the_hash_of_the_refresh_token_is_saved()
     {
         await using var server = new ApiTestServer();
-        var tokens = await server.SetupAndLoginAsync();
+        var tokens = await server.SetupAndLoginAdminAsync();
 
         var saved = await server.WithDatabaseAsync((db, _) => db.RefreshTokens.SingleAsync());
 
@@ -186,7 +186,7 @@ public sealed class RefreshTokenTests
     public async Task Two_refreshes_with_the_same_token_at_the_same_time_give_only_one_new_token()
     {
         await using var server = new ApiTestServer();
-        var tokens = await server.SetupAndLoginAsync();
+        var tokens = await server.SetupAndLoginAdminAsync();
 
         var responses = await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => server.RefreshAsync(tokens.RefreshToken)));
 

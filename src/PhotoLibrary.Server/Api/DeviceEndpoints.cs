@@ -11,14 +11,14 @@ internal static class DeviceEndpoints
     public static void Map(RouteGroupBuilder devices)
     {
         // A logged-in person makes a code for THEIR OWN phone: it always logs the phone in as the person who made it.
-        devices.MapPost("/pairing-codes", CreateCodeAsync);
-        devices.MapGet("/pairing-codes/{id:guid}", GetCodeAsync);
-        devices.MapDelete("/pairing-codes/{id:guid}", CancelCodeAsync);
+        devices.MapPost("/pairing-codes", CreateCodeAsync).RequireAuthorization(AccessPolicies.MemberOnly); // the admin has no phone to pair (403)
+        devices.MapGet("/pairing-codes/{id:guid}", GetCodeAsync).RequireAuthorization(AccessPolicies.MemberOnly);
+        devices.MapDelete("/pairing-codes/{id:guid}", CancelCodeAsync).RequireAuthorization(AccessPolicies.MemberOnly);
 
         // The phone has no login yet: the one-time code is the proof. Too many tries get 429 (see AuthRateLimits).
         devices.MapPost("/pair", PairAsync).AllowAnonymous().RequireRateLimiting(AuthRateLimits.PairPolicy);
 
-        devices.MapDelete("/{id:guid}", LogOutDeviceAsync);
+        devices.MapDelete("/{id:guid}", LogOutDeviceAsync).RequireAuthorization(AccessPolicies.MemberOnly);
     }
 
     private static Guid UserIdOf(ClaimsPrincipal user) => Guid.Parse(user.FindFirstValue(AuthClaims.UserId)!);

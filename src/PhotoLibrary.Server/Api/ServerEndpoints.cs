@@ -21,8 +21,8 @@ internal static class ServerEndpoints
         // No login: the apps ask this first, also before setup (when nobody can log in yet).
         server.MapGet("/info", GetInfoAsync).AllowAnonymous();
 
-        // Login needed (the group rule): it tells THIS user what they may upload now.
-        server.MapGet("/status", GetStatusAsync);
+        // A member only (the admin has no library): it tells THIS member what they may upload now.
+        server.MapGet("/status", GetStatusAsync).RequireAuthorization(AccessPolicies.MemberOnly);
     }
 
     private const long BytesPerMb = 1024L * 1024;

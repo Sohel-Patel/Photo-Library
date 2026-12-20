@@ -53,7 +53,7 @@ public static class UploadSetup
     /// <summary>Maps the tus endpoint into the <c>/api/v1</c> group, so it needs a login like the rest.</summary>
     public static void Map(IEndpointRouteBuilder api)
     {
-        api.MapTus(Path, CreateConfigurationAsync);
+        api.MapTus(Path, CreateConfigurationAsync).RequireAuthorization(AccessPolicies.MemberOnly); // the admin has no library: no upload (403)
     }
 
     /// <summary>tusdotnet asks for the settings on every request.</summary>
@@ -97,6 +97,13 @@ public static class UploadSetup
     /// </summary>
     private static Task AuthorizeAsync(AuthorizeContext context)
     {
+        // The route already needs a member (403 for the admin). This is the second wall, inside tus itself.
+        if (!IsMember(context.HttpContext.User))
+        {
+            context.FailRequest(HttpStatusCode.Forbidden);
+            return Task.CompletedTask;
+        }
+
         if (context.Intent is IntentType.CreateFile or IntentType.GetOptions)
         {
             return Task.CompletedTask; // no upload named yet
@@ -120,6 +127,12 @@ public static class UploadSetup
         if (userId is null)
         {
             context.FailRequest(HttpStatusCode.Unauthorized);
+            return;
+        }
+
+        if (!IsMember(context.HttpContext.User))
+        {
+            context.FailRequest(HttpStatusCode.Forbidden);
             return;
         }
 
@@ -165,6 +178,9 @@ public static class UploadSetup
             bodySize.MaxRequestBodySize = null;
         }
     }
+
+    /// <summary>Only a member (role User) may upload: the admin has no library.</summary>
+    private static bool IsMember(ClaimsPrincipal user) => user.FindFirstValue(AuthClaims.Role) == PhotoLibrary.Contracts.Auth.Roles.User;
 
     private static Guid? GetUserId(ClaimsPrincipal user) =>
         Guid.TryParse(user.FindFirstValue(AuthClaims.UserId), out var id) ? id : null;

@@ -63,8 +63,8 @@ public sealed class PairingEndpointTests
 
         var made = await MakeCodeAsync(server, tokens);
 
-        Assert.DoesNotContain(ApiTestServer.AdminPassword, made.PairingLink);
-        Assert.DoesNotContain(ApiTestServer.AdminName, made.PairingLink);
+        Assert.DoesNotContain(ApiTestServer.MemberPassword, made.PairingLink);
+        Assert.DoesNotContain(ApiTestServer.MemberName, made.PairingLink);
         Assert.DoesNotContain(tokens.AccessToken, made.PairingLink);
         Assert.DoesNotContain(tokens.RefreshToken, made.PairingLink);
         Assert.DoesNotContain("@", made.PairingLink); // no "user:password@" part
@@ -145,11 +145,11 @@ public sealed class PairingEndpointTests
 
         var paired = await PairOkAsync(server, CodeOf(made), "  Galaxy S21 FE  ");
 
-        Assert.Equal(ApiTestServer.AdminName, paired.UserName);
+        Assert.Equal(ApiTestServer.MemberName, paired.UserName);
         var me = await server.GetAsync("/api/v1/auth/me", paired.Tokens.AccessToken);
         var current = (await me.Content.ReadFromJsonAsync<CurrentUserResponse>())!;
-        Assert.Equal(ApiTestServer.AdminName, current.UserName);
-        Assert.Equal(Roles.Admin, current.Role);
+        Assert.Equal(ApiTestServer.MemberName, current.UserName);
+        Assert.Equal(Roles.User, current.Role);
 
         // The phone is a new, normal device with its trimmed name.
         var devices = await server.WithDatabaseAsync((db, _) => db.Devices.AsNoTracking().ToListAsync());
@@ -374,7 +374,7 @@ public sealed class PairingEndpointTests
         await server.WithDatabaseAsync(async (_, services) =>
         {
             var users = services.GetRequiredService<UserManager<AppUser>>();
-            var admin = (await users.FindByNameAsync(ApiTestServer.AdminName))!;
+            var admin = (await users.FindByNameAsync(ApiTestServer.MemberName))!;
             await users.SetLockoutEndDateAsync(admin, DateTimeOffset.MaxValue);
             return 0;
         });

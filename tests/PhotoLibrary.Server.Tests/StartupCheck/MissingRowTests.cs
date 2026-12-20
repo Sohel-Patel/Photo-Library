@@ -21,7 +21,7 @@ namespace PhotoLibrary.Server.Tests.StartupCheck;
 /// </summary>
 public sealed class MissingRowTests
 {
-    // A photo taken on 15 July 2024 at 18:30 in India (+05:30). Saved as library/admin/2024/07/IMG_0001.jpg.
+    // A photo taken on 15 July 2024 at 18:30 in India (+05:30). Saved as library/member/2024/07/IMG_0001.jpg.
     private static readonly byte[] JulyPhoto = TestFiles.Jpeg("2024:07:15 18:30:00", "+05:30");
     private static readonly byte[] OtherJulyPhoto = TestFiles.Jpeg("2024:07:20 09:00:00", "+05:30");
 
@@ -33,7 +33,7 @@ public sealed class MissingRowTests
         await using (var first = new ApiTestServer(storageRoot.Path))
         {
             await UploadAsync(first, (JulyPhoto, "IMG_0001.jpg"));
-            adminId = await first.GetUserIdAsync(ApiTestServer.AdminName);
+            adminId = await first.GetUserIdAsync(ApiTestServer.MemberName);
             await DeleteAllRowsAsync(first); // power cut between "move" and "save row"
         }
 
@@ -42,7 +42,7 @@ public sealed class MissingRowTests
         var asset = Assert.Single(await AllAssetsAsync(server));
         Assert.Equal(adminId, asset.OwnerId);
         Assert.Equal(Hash(JulyPhoto), asset.Sha256);
-        Assert.Equal("library/admin/2024/07/IMG_0001.jpg", asset.RelativePath);
+        Assert.Equal("library/member/2024/07/IMG_0001.jpg", asset.RelativePath);
         Assert.Equal("IMG_0001.jpg", asset.OriginalFileName);
         Assert.Equal(AssetType.Photo, asset.Type);
         Assert.Equal("image/jpeg", asset.MimeType);
@@ -75,7 +75,7 @@ public sealed class MissingRowTests
         using var storageRoot = new TempFolder();
         await using (var first = new ApiTestServer(storageRoot.Path))
         {
-            // No date inside: the phone's modified date (3 July 2024) chose the folder library/admin/2024/07.
+            // No date inside: the phone's modified date (3 July 2024) chose the folder library/member/2024/07.
             await UploadAsync(first, (TestFiles.Jpeg(), "screenshot.jpg"));
             await DeleteAllRowsAsync(first);
         }
@@ -84,7 +84,7 @@ public sealed class MissingRowTests
 
         // The phone's date is lost, but the photo stays in July 2024 in the timeline, like its folder.
         var asset = Assert.Single(await AllAssetsAsync(server));
-        Assert.Equal("library/admin/2024/07/screenshot.jpg", asset.RelativePath);
+        Assert.Equal("library/member/2024/07/screenshot.jpg", asset.RelativePath);
         Assert.Equal((2024, 7), (asset.TakenAtLocal.Year, asset.TakenAtLocal.Month));
     }
 
@@ -214,7 +214,7 @@ public sealed class MissingRowTests
         await using var server = new ApiTestServer(storageRoot.Path);
 
         Assert.True(File.Exists(PhotoPath(storageRoot.Path, "IMG_0001 (1).jpg")));
-        Assert.Equal("library/admin/2024/07/IMG_0001.jpg", Assert.Single(await AllAssetsAsync(server)).RelativePath);
+        Assert.Equal("library/member/2024/07/IMG_0001.jpg", Assert.Single(await AllAssetsAsync(server)).RelativePath);
         Assert.Contains("1 problems", LastSummary(await server.ReadLogAsync()));
     }
 
@@ -271,7 +271,7 @@ public sealed class MissingRowTests
         {
             await using var server = new ApiTestServer(storageRoot.Path);
 
-            Assert.Equal("library/admin/2024/07/IMG_0002.jpg", Assert.Single(await AllAssetsAsync(server)).RelativePath);
+            Assert.Equal("library/member/2024/07/IMG_0002.jpg", Assert.Single(await AllAssetsAsync(server)).RelativePath);
             Assert.Equal(HttpStatusCode.OK, (await server.LoginAsync()).StatusCode); // the server works
             Assert.Contains("1 problems", LastSummary(await server.ReadLogAsync()));
         }
@@ -293,8 +293,8 @@ public sealed class MissingRowTests
         await using var server = new ApiTestServer(storageRoot.Path);
 
         var log = await server.ReadLogAsync();
-        Assert.Matches(@"\[INF\] Startup check: adopted .*library/admin/2024/07/IMG_0001\.jpg", log);
-        Assert.Matches(@"\[INF\] Startup check: deleted .*library/admin/2024/07/IMG_0002 \(1\)\.jpg", log);
+        Assert.Matches(@"\[INF\] Startup check: adopted .*library/member/2024/07/IMG_0001\.jpg", log);
+        Assert.Matches(@"\[INF\] Startup check: deleted .*library/member/2024/07/IMG_0002 \(1\)\.jpg", log);
         Assert.Contains("1 files adopted, 1 extra files deleted, 0 files left alone, 0 problems", LastSummary(log));
     }
 
@@ -343,7 +343,7 @@ public sealed class MissingRowTests
 
     /// <summary>A file in the admin's July 2024 folder.</summary>
     private static string PhotoPath(string storageRoot, string fileName) =>
-        Path.Combine(storageRoot, "library", "admin", "2024", "07", fileName);
+        Path.Combine(storageRoot, "library", "member", "2024", "07", fileName);
 
     private static IEnumerable<string> LibraryFiles(string storageRoot) =>
         Directory.EnumerateFiles(Path.Combine(storageRoot, "library"), "*", SearchOption.AllDirectories);

@@ -25,6 +25,14 @@ internal sealed class ApiTestServer : IAsyncDisposable
     public const string AdminName = "admin";
     public const string AdminPassword = "correct horse battery";
 
+    /// <summary>
+    /// The family member who owns the photos in most tests (task 4.6d: the admin has no library). Made on first use by
+    /// <see cref="EnsureMemberAsync"/>; <see cref="LoginOkAsync"/> and <see cref="SetupAndLoginAsync"/> log in as this member.
+    /// </summary>
+    public const string MemberName = "member";
+
+    public const string MemberPassword = "member long password";
+
     private readonly bool _deleteStorageRootOnDispose;
 
     /// <param name="storageRoot">Pass the root of an earlier server to "restart" on the same data.</param>
@@ -90,19 +98,56 @@ internal sealed class ApiTestServer : IAsyncDisposable
         Client.PostAsJsonAsync("/api/v1/auth/login",
             new LoginRequest { UserName = userName, Password = password, DeviceName = deviceName });
 
-    /// <summary>Logs in and returns the tokens; fails the test if login does not work.</summary>
+    /// <summary>Logs in as the MEMBER (made on first use) and returns the tokens; fails the test if login does not work.</summary>
     public async Task<TokenResponse> LoginOkAsync(string deviceName = "Test phone")
     {
-        var response = await LoginAsync(deviceName: deviceName);
+        await EnsureMemberAsync();
+        var response = await LoginAsync(MemberName, MemberPassword, deviceName);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         return (await response.Content.ReadFromJsonAsync<TokenResponse>())!;
     }
 
-    /// <summary>Runs setup and logs in as the admin.</summary>
+    /// <summary>Logs in as the ADMIN (the account the setup made) and returns the tokens.</summary>
+    public async Task<TokenResponse> LoginAdminOkAsync(string deviceName = "Test phone")
+    {
+        var response = await LoginAsync(AdminName, AdminPassword, deviceName);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return (await response.Content.ReadFromJsonAsync<TokenResponse>())!;
+    }
+
+    /// <summary>Runs setup and logs in as the member (the admin has no library).</summary>
     public async Task<TokenResponse> SetupAndLoginAsync(string deviceName = "Test phone")
     {
         Assert.Equal(HttpStatusCode.Created, (await SetupAsync()).StatusCode);
         return await LoginOkAsync(deviceName);
+    }
+
+    /// <summary>Runs setup and logs in as the admin.</summary>
+    public async Task<TokenResponse> SetupAndLoginAdminAsync(string deviceName = "Test phone")
+    {
+        Assert.Equal(HttpStatusCode.Created, (await SetupAsync()).StatusCode);
+        return await LoginAdminOkAsync(deviceName);
+    }
+
+    /// <summary>Makes the test member (role User) if it does not exist yet. Setup must be done (the roles exist).</summary>
+    public async Task<Guid> EnsureMemberAsync() =>
+        await WithDatabaseAsync(async (db, services) =>
+        {
+            var users = services.GetRequiredService<UserManager<AppUser>>();
+            if (await users.FindByNameAsync(MemberName) is { } existing)
+            {
+                return existing.Id;
+            }
+
+            return await CreateMemberCoreAsync(users, MemberName, MemberPassword);
+        });
+
+    private static async Task<Guid> CreateMemberCoreAsync(UserManager<AppUser> users, string userName, string password)
+    {
+        var user = new AppUser { Id = Guid.NewGuid(), UserName = userName, CreatedAtUtc = DateTime.UtcNow };
+        Assert.True((await users.CreateAsync(user, password)).Succeeded);
+        Assert.True((await users.AddToRoleAsync(user, PhotoLibrary.Contracts.Auth.Roles.User)).Succeeded);
+        return user.Id;
     }
 
     public Task<HttpResponseMessage> RefreshAsync(string refreshToken) =>
@@ -138,11 +183,18 @@ internal sealed class ApiTestServer : IAsyncDisposable
         return await action(scope.ServiceProvider.GetRequiredService<PhotoLibraryDbContext>(), scope.ServiceProvider);
     }
 
-    public Task<Guid> GetUserIdAsync(string userName) =>
-        WithDatabaseAsync(async (_, services) =>
-            (await services.GetRequiredService<UserManager<AppUser>>().FindByNameAsync(userName))!.Id);
+    public async Task<Guid> GetUserIdAsync(string userName)
+    {
+        if (userName == MemberName)
+        {
+            return await EnsureMemberAsync(); // the test member is made when first needed
+        }
 
-    /// <summary>Creates a normal user straight in the database. Log in with <see cref="LoginAsync"/>.</summary>
+        return await WithDatabaseAsync(async (_, services) =>
+            (await services.GetRequiredService<UserManager<AppUser>>().FindByNameAsync(userName))!.Id);
+    }
+
+    /// <summary>Creates a normal user (a member, role User) straight in the database. Log in with <see cref="LoginAsync"/>.</summary>
     public Task<Guid> CreateUserAsync(string userName, string password = "another long password") =>
         WithDatabaseAsync(async (_, services) =>
         {

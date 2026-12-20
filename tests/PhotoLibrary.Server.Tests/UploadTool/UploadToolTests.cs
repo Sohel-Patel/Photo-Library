@@ -17,6 +17,7 @@ public sealed class UploadToolTests : IAsyncLifetime
         Directory.CreateDirectory(_folder.Path);
         _server = new ApiTestServer();
         Assert.Equal(HttpStatusCode.Created, (await _server.SetupAsync()).StatusCode);
+        await _server.EnsureMemberAsync(); // the admin has no library: the upload tool logs in as the member
     }
 
     public async Task DisposeAsync()
@@ -59,7 +60,7 @@ public sealed class UploadToolTests : IAsyncLifetime
         AddFile("IMG_0001.jpg", TestImages.Jpeg(400, 300));
         AddFile("IMG_0002.jpg", TestImages.Jpeg(300, 200));
         await RunToolAsync();
-        var adminId = await _server.GetUserIdAsync(ApiTestServer.AdminName);
+        var adminId = await _server.GetUserIdAsync(ApiTestServer.MemberName);
         await DeleteForeverAsync(adminId, "IMG_0001.jpg");
         var output = new StringWriter();
 
@@ -182,11 +183,11 @@ public sealed class UploadToolTests : IAsyncLifetime
     }
 
     private Task<UploadSummary> RunToolAsync(
-        bool recursive = false, int chunkSizeBytes = 8 * 1024 * 1024, string password = ApiTestServer.AdminPassword, TextWriter? log = null)
+        bool recursive = false, int chunkSizeBytes = 8 * 1024 * 1024, string password = ApiTestServer.MemberPassword, TextWriter? log = null)
     {
         var options = new UploadToolOptions(
             Server: _server.Client.BaseAddress!,
-            UserName: ApiTestServer.AdminName,
+            UserName: ApiTestServer.MemberName,
             Folder: _folder.Path,
             Recursive: recursive,
             DeviceName: "Test PC",

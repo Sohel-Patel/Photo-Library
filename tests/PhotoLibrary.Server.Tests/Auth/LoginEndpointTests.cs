@@ -33,8 +33,8 @@ public sealed class LoginEndpointTests
         await using var server = new ApiTestServer();
         await server.SetupAsync();
 
-        await server.LoginOkAsync(deviceName: "  Pixel 8  ");
-        await server.LoginOkAsync(deviceName: "Chrome on PC");
+        await server.LoginAdminOkAsync(deviceName: "  Pixel 8  ");
+        await server.LoginAdminOkAsync(deviceName: "Chrome on PC");
 
         var names = await server.WithDatabaseAsync((db, _) => db.Devices.Select(d => d.Name).OrderBy(n => n).ToListAsync());
         Assert.Equal(["Chrome on PC", "Pixel 8"], names); // spaces around the name are removed
@@ -165,7 +165,7 @@ public sealed class LoginEndpointTests
         {
             await server.LoginAsync(password: "wrong password");
         }
-        await server.LoginOkAsync(); // the count goes back to 0
+        await server.LoginAdminOkAsync(); // the count goes back to 0
         for (var i = 0; i < 4; i++)
         {
             await server.LoginAsync(password: "wrong password");

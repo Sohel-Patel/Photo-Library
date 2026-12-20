@@ -33,6 +33,7 @@ internal static class FileEndpoints
         string? exp,
         string? sig,
         SigningKey signingKey,
+        AccountGate gate,
         TimeProvider time,
         AssetFileService files,
         HttpResponse response,
@@ -53,7 +54,16 @@ internal static class FileEndpoints
             return BadLink();
         }
 
-        var claim = new FileUrlClaim(fileKind, id, ownerId, version, expiresAtUnix);
+        // The account of the link must be on, a member, and the link must have been made after its latest sign-out
+        // (task 4.6d). The sign-out epoch is part of the signature: an older link no longer matches. The same words
+        // for every refusal, so nobody learns which accounts exist or are off.
+        var owner = await gate.GetForLinkAsync(ownerId, cancellationToken);
+        if (owner is null)
+        {
+            return BadLink();
+        }
+
+        var claim = new FileUrlClaim(fileKind, id, ownerId, version, expiresAtUnix, owner.Epoch);
         var now = time.GetUtcNow();
         if (!FileUrlSigner.IsValid(signingKey.FileUrlKey, claim, sig, now))
         {

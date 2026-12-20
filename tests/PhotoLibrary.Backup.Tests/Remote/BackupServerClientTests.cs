@@ -69,7 +69,7 @@ public sealed class BackupServerClientTests
     public async Task Check_ListsOnlyThePhotosTheServerDoesNotHave()
     {
         await using var real = await RealServer.StartAsync();
-        var adminId = await real.Server.GetUserIdAsync(ApiTestServer.AdminName);
+        var adminId = await real.Server.GetUserIdAsync(ApiTestServer.MemberName);
         var onServer = Photos.Hash(Photos.Make(1));
         var notOnServer = Photos.Hash(Photos.Make(2));
         await real.Server.AddAssetAsync(adminId, onServer);
@@ -85,7 +85,7 @@ public sealed class BackupServerClientTests
     public async Task Check_PhotoInTheTrash_CountsAsBackedUp()
     {
         await using var real = await RealServer.StartAsync();
-        var adminId = await real.Server.GetUserIdAsync(ApiTestServer.AdminName);
+        var adminId = await real.Server.GetUserIdAsync(ApiTestServer.MemberName);
         var inTrash = Photos.Hash(Photos.Make(1));
         await real.Server.AddAssetAsync(adminId, inTrash, inTrash: true);
 
@@ -124,7 +124,7 @@ public sealed class BackupServerClientTests
     public async Task CheckInBatches_AsksOnceFor500_AndAddsTheAnswersUp()
     {
         await using var real = await RealServer.StartAsync();
-        var adminId = await real.Server.GetUserIdAsync(ApiTestServer.AdminName);
+        var adminId = await real.Server.GetUserIdAsync(ApiTestServer.MemberName);
         var hashes = Enumerable.Range(0, 1203).Select(i => Photos.Hash(Photos.Make(i))).ToList();
         await real.Server.AddAssetAsync(adminId, hashes[10]);   // in the first batch
         await real.Server.AddAssetAsync(adminId, hashes[700]);  // in the second
@@ -202,7 +202,7 @@ public sealed class BackupServerClientTests
 
     private static async Task DeleteForeverAsync(RealServer real, string hash)
     {
-        var adminId = await real.Server.GetUserIdAsync(ApiTestServer.AdminName);
+        var adminId = await real.Server.GetUserIdAsync(ApiTestServer.MemberName);
         await real.Server.WithDatabaseAsync(async (db, _) =>
         {
             db.DeletedFingerprints.Add(new DeletedFingerprint { OwnerId = adminId, Sha256 = hash, DeletedAtUtc = DateTime.UtcNow });

@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Net.Sockets;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Data.Sqlite;
 using PhotoLibrary.Contracts.Auth;
 using PhotoLibrary.Server.Tests;
@@ -50,9 +51,19 @@ internal sealed class KestrelServer : IAsyncDisposable
         using var direct = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}/") };
         (await direct.PostAsJsonAsync("api/v1/setup", new SetupRequest { UserName = ApiTestServer.AdminName, Password = ApiTestServer.AdminPassword }))
             .EnsureSuccessStatusCode();
+        // The admin has no library (task 4.6d), so the phone's account is a member, made straight in the database.
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<PhotoLibrary.Data.PhotoLibraryDbContext>().Database.CanConnectAsync();
+            var users = scope.ServiceProvider.GetRequiredService<Microsoft.AspNetCore.Identity.UserManager<PhotoLibrary.Data.Entities.AppUser>>();
+            var member = new PhotoLibrary.Data.Entities.AppUser { Id = Guid.NewGuid(), UserName = ApiTestServer.MemberName };
+            Assert.True((await users.CreateAsync(member, ApiTestServer.MemberPassword)).Succeeded);
+            Assert.True((await users.AddToRoleAsync(member, Roles.User)).Succeeded);
+        }
+
         var login = await direct.PostAsJsonAsync(
             "api/v1/auth/login",
-            new LoginRequest { UserName = ApiTestServer.AdminName, Password = ApiTestServer.AdminPassword, DeviceName = "Test phone" });
+            new LoginRequest { UserName = ApiTestServer.MemberName, Password = ApiTestServer.MemberPassword, DeviceName = "Test phone" });
         login.EnsureSuccessStatusCode();
         var tokens = await login.Content.ReadFromJsonAsync<TokenResponse>();
 

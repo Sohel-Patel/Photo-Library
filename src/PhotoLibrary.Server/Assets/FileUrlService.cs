@@ -16,7 +16,7 @@ namespace PhotoLibrary.Server.Assets;
 /// u = the owner, v = the thumbnail version (thumbnails only), exp = when the link stops working,
 /// sig = the signature over all of these plus the asset id and the kind (see <see cref="FileUrlSigner"/>).
 /// </remarks>
-public sealed class FileUrlService(SigningKey signingKey, TimeProvider time, IOptions<AuthOptions> options)
+public sealed class FileUrlService(SigningKey signingKey, TimeProvider time, IOptions<AuthOptions> options, AccountGate gate)
 {
     /// <summary>Where the signed file endpoints live.</summary>
     public const string BasePath = "/api/v1/files";
@@ -27,16 +27,17 @@ public sealed class FileUrlService(SigningKey signingKey, TimeProvider time, IOp
         var now = time.GetUtcNow();
         var thumbnailExpiry = FileUrlSigner.ExpiryFor(now, TimeSpan.FromHours(options.Value.ThumbnailUrlHours));
         var originalExpiry = FileUrlSigner.ExpiryFor(now, TimeSpan.FromHours(options.Value.OriginalUrlHours));
+        var epoch = gate.EpochOfCached(ownerId); // the owner just asked with a token, so the gate knows the account (task 4.6d)
 
         string? Thumbnail(FileUrlKind kind) =>
             thumbStatus == ThumbStatus.Ready
-                ? Build(new FileUrlClaim(kind, assetId, ownerId, thumbVersion, thumbnailExpiry))
+                ? Build(new FileUrlClaim(kind, assetId, ownerId, thumbVersion, thumbnailExpiry, epoch))
                 : null;
 
         return new AssetUrls(
             Small: Thumbnail(FileUrlKind.Small),
             Preview: Thumbnail(FileUrlKind.Preview),
-            Original: Build(new FileUrlClaim(FileUrlKind.Original, assetId, ownerId, Version: 0, originalExpiry)));
+            Original: Build(new FileUrlClaim(FileUrlKind.Original, assetId, ownerId, Version: 0, originalExpiry, epoch)));
     }
 
     /// <summary>The link for one claim, signed with the server's file link key.</summary>

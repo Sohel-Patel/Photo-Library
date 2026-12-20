@@ -196,7 +196,7 @@ public sealed class TusClientTests
     {
         await using var real = await RealServer.StartAsync();
         var photo = Photos.Make(1);
-        var adminId = await real.Server.GetUserIdAsync(ApiTestServer.AdminName);
+        var adminId = await real.Server.GetUserIdAsync(ApiTestServer.MemberName);
         await real.Server.AddAssetAsync(adminId, Photos.Hash(photo));
 
         var created = await new TusClient(real.Http).CreateAsync(NewUpload(photo), CancellationToken.None);
@@ -210,7 +210,7 @@ public sealed class TusClientTests
     {
         await using var real = await RealServer.StartAsync();
         var photo = Photos.Make(1);
-        var adminId = await real.Server.GetUserIdAsync(ApiTestServer.AdminName);
+        var adminId = await real.Server.GetUserIdAsync(ApiTestServer.MemberName);
         await real.Server.WithDatabaseAsync(async (db, _) =>
         {
             db.DeletedFingerprints.Add(new DeletedFingerprint { OwnerId = adminId, Sha256 = Photos.Hash(photo), DeletedAtUtc = DateTime.UtcNow });
@@ -239,7 +239,7 @@ public sealed class TusClientTests
     public async Task Start_WithNoRoomLeft_IsNoRoom_WithTheServersOwnWords()
     {
         await using var real = await RealServer.StartAsync();
-        var adminId = await real.Server.GetUserIdAsync(ApiTestServer.AdminName);
+        var adminId = await real.Server.GetUserIdAsync(ApiTestServer.MemberName);
         await real.Server.SetQuotaAsync(adminId, quotaBytes: 100);
         var photo = Photos.Make(1, size: 300);
 

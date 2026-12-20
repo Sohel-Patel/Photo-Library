@@ -80,7 +80,7 @@ public sealed class TrashPurgeTests
     {
         await using var server = await StartAsync();
         var token = await TokenAsync(server);
-        await server.SetQuotaAsync(await AdminIdAsync(server), quotaBytes: 200 * 1024);
+        await server.SetQuotaAsync(await MemberIdAsync(server), quotaBytes: 200 * 1024);
         var id = await AddAssetAsync(server, RandomNumberGenerator.GetBytes(150 * 1024), deletedAtUtc: DateTime.UtcNow);
         var tus = new TusTestClient(server.Client, token);
         var newPhoto = RandomNumberGenerator.GetBytes(100 * 1024);
@@ -98,7 +98,7 @@ public sealed class TrashPurgeTests
     {
         await using var server = await StartAsync();
         var token = await TokenAsync(server);
-        await server.SetQuotaAsync(await AdminIdAsync(server), quotaBytes: 200 * 1024);
+        await server.SetQuotaAsync(await MemberIdAsync(server), quotaBytes: 200 * 1024);
         var id = await AddAssetAsync(server, RandomNumberGenerator.GetBytes(150 * 1024));
         var tus = new TusTestClient(server.Client, token);
 
@@ -485,5 +485,5 @@ public sealed class TrashPurgeTests
         return (await response.Content.ReadFromJsonAsync<PhotoLibrary.Contracts.Auth.TokenResponse>())!.AccessToken;
     }
 
-    private static Task<Guid> AdminIdAsync(ApiTestServer server) => server.GetUserIdAsync(ApiTestServer.AdminName);
+    private static Task<Guid> MemberIdAsync(ApiTestServer server) => server.GetUserIdAsync(ApiTestServer.MemberName);
 }

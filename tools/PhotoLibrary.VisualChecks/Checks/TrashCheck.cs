@@ -523,8 +523,8 @@ public sealed class TrashCheck : IVisualCheck
 
         var report = await c.AdminApi.GetLibraryReportAsync(c.Token);
         var inTable = Scalar(c.Copy, "SELECT COUNT(*) FROM DeletedFingerprints");
-        c.Check(report.DeletedFingerprints == inTable && report.DeletedFingerprintsPerUser.Sum(u => u.Count) == inTable && inTable >= 3,
-            $"forget: the library report counts the fingerprints ({report.DeletedFingerprints}; per user: {string.Join(", ", report.DeletedFingerprintsPerUser.Select(u => $"{u.UserName} {u.Count}"))})");
+        c.Check(report.DeletedFingerprints == inTable && report.PerUser.Sum(u => u.DeletedFingerprints) == inTable && inTable >= 3,
+            $"forget: the library report counts the fingerprints ({report.DeletedFingerprints}; per user: {string.Join(", ", report.PerUser.Where(u => u.DeletedFingerprints > 0).Select(u => $"{u.UserName} {u.DeletedFingerprints}"))})");
 
         var answer = await c.Api.CheckAssetsAsync([hash], c.Token);
         c.Check(answer.Missing.Count == 0 && answer.DeletedOnServer.SequenceEqual([hash]), "forget: assets/check says \"deleted on the server\" for it, not \"missing\"");

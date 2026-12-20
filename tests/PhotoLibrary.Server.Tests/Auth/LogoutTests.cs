@@ -20,7 +20,7 @@ public sealed class LogoutTests
     public async Task Logout_Gives204()
     {
         await using var server = new ApiTestServer();
-        var tokens = await server.SetupAndLoginAsync();
+        var tokens = await server.SetupAndLoginAdminAsync();
 
         var response = await LogoutAsync(server, tokens.AccessToken);
 
@@ -31,7 +31,7 @@ public sealed class LogoutTests
     public async Task Logout_ThenRefresh_IsRefused()
     {
         await using var server = new ApiTestServer();
-        var tokens = await server.SetupAndLoginAsync();
+        var tokens = await server.SetupAndLoginAdminAsync();
 
         await LogoutAsync(server, tokens.AccessToken);
 
@@ -43,7 +43,7 @@ public sealed class LogoutTests
     {
         await using var server = new ApiTestServer();
         var browser = await server.SetupAndLoginAsync(deviceName: "Browser");
-        var phone = await server.LoginOkAsync(deviceName: "Phone");
+        var phone = await server.LoginAdminOkAsync(deviceName: "Phone");
 
         await LogoutAsync(server, browser.AccessToken);
 
@@ -65,7 +65,7 @@ public sealed class LogoutTests
     public async Task Logout_IsWrittenToTheLog_WithoutTokens()
     {
         await using var server = new ApiTestServer();
-        var tokens = await server.SetupAndLoginAsync();
+        var tokens = await server.SetupAndLoginAdminAsync();
 
         await LogoutAsync(server, tokens.AccessToken);
 

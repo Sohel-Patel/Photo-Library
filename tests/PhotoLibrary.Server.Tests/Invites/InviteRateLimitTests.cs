@@ -58,7 +58,7 @@ public sealed class InviteRateLimitTests
     public async Task WhileLimited_EvenAGoodInvite_IsRefused_AndNotUsedUp()
     {
         await using var server = NewServer(Limit(2));
-        var admin = await server.SetupAndLoginAsync();
+        var admin = await server.SetupAndLoginAdminAsync();
         var made = await MakeInviteAsync(server, admin);
         await PeekAsync(server, WrongCode);
         await PeekAsync(server, WrongCode);
@@ -73,7 +73,7 @@ public sealed class InviteRateLimitTests
     public async Task TheInviteCounter_IsNotThePairingOrTheLoginCounter()
     {
         await using var server = NewServer(Limit(1));
-        var admin = await server.SetupAndLoginAsync();
+        var admin = await server.SetupAndLoginAdminAsync();
         await PeekAsync(server, WrongCode);
         Assert.Equal(HttpStatusCode.TooManyRequests, (await PeekAsync(server, WrongCode)).StatusCode);
 

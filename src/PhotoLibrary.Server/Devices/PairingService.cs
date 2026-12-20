@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using PhotoLibrary.Contracts.Auth;
 using PhotoLibrary.Contracts.Devices;
 using PhotoLibrary.Core.Auth;
 using PhotoLibrary.Core.Configuration;
@@ -143,9 +144,9 @@ public sealed class PairingService(
         }
 
         var user = await users.FindByIdAsync(row.UserId.ToString());
-        if (user is null || await users.IsLockedOutAsync(user))
+        if (user is null || await users.IsLockedOutAsync(user) || user.DisabledAtUtc is not null || await users.GetRoleAsync(user) != Roles.User)
         {
-            return Refuse(PairRefusal.NotValid, $"the account of code {row.Id} is missing or locked");
+            return Refuse(PairRefusal.NotValid, $"the account of code {row.Id} is missing, locked, turned off or the admin");
         }
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);

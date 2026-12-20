@@ -47,7 +47,7 @@ public sealed class PhoneAddressEndpointTests
     public async Task PhoneAddresses_ShowNetworkLinks()
     {
         await using var server = new ApiTestServer(configureServices: FakeNetwork(WiFi, Cable, HyperV));
-        var tokens = await server.SetupAndLoginAsync();
+        var tokens = await server.SetupAndLoginAdminAsync();
 
         var answer = await GetAddressesAsync(server, tokens);
 
@@ -60,7 +60,7 @@ public sealed class PhoneAddressEndpointTests
     public async Task PhoneAddresses_WithoutNetwork_AreEmpty()
     {
         await using var server = new ApiTestServer(configureServices: FakeNetwork());
-        var tokens = await server.SetupAndLoginAsync();
+        var tokens = await server.SetupAndLoginAdminAsync();
 
         var answer = await GetAddressesAsync(server, tokens);
 
@@ -74,7 +74,7 @@ public sealed class PhoneAddressEndpointTests
         await using var server = new ApiTestServer(
             extraSettings: new Dictionary<string, string?> { ["ListenOnNetwork"] = "false" },
             configureServices: FakeNetwork(WiFi));
-        var tokens = await server.SetupAndLoginAsync();
+        var tokens = await server.SetupAndLoginAdminAsync();
 
         var answer = await GetAddressesAsync(server, tokens);
 

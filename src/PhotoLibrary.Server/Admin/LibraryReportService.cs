@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using PhotoLibrary.Contracts.Admin;
+using PhotoLibrary.Contracts.Auth;
 using PhotoLibrary.Core.Assets;
 using PhotoLibrary.Core.Storage;
 using PhotoLibrary.Data;
@@ -7,7 +8,7 @@ using PhotoLibrary.Data;
 namespace PhotoLibrary.Server.Admin;
 
 /// <summary>
-/// Counts what is in the library, so a person can check a big backup: how many photos and videos,
+/// Counts what is in the library (numbers only: never a file name or a path), so a person can check a big backup: how many photos and videos,
 /// their thumbnail status, duplicates, and whether the database and the files on disk agree.
 /// It only reads; it never changes a row or a file.
 /// </summary>
@@ -43,20 +44,41 @@ public sealed class LibraryReportService(PhotoLibraryDbContext db, StorageLayout
         var rowSet = new HashSet<string>(rowPaths, StringComparer.OrdinalIgnoreCase);
         var diskSet = FindLibraryFiles(cancellationToken);
 
-        // 4. The failed ones, with the reason.
-        var failed = await db.Assets
-            .Where(a => a.ThumbStatus == ThumbStatus.Failed)
-            .OrderBy(a => a.UploadedAtUtc)
-            .Select(a => new FailedAsset(a.Id, a.OriginalFileName, a.RelativePath, a.ThumbError))
+        // 4. Counts and sizes per account (task 4.6d): numbers only, never a file name or a path. The reason a thumbnail
+        //    failed stays in the server's log on the PC.
+        var perAccount = await db.Assets
+            .GroupBy(a => new { a.OwnerId, a.Type, a.ThumbStatus, InTrash = a.DeletedAtUtc != null })
+            .Select(g => new { g.Key.OwnerId, g.Key.Type, g.Key.ThumbStatus, g.Key.InTrash, Count = g.Count(), Bytes = g.Sum(a => a.SizeBytes) })
             .ToListAsync(cancellationToken);
+        var fingerprints = await db.DeletedFingerprints
+            .GroupBy(f => f.OwnerId)
+            .Select(g => new { OwnerId = g.Key, Count = g.Count() })
+            .ToListAsync(cancellationToken);
+        var adminIds = await (from ur in db.UserRoles
+                              join r in db.Roles on ur.RoleId equals r.Id
+                              where r.Name == Roles.Admin
+                              select ur.UserId).ToListAsync(cancellationToken);
+        var users = await db.Users.AsNoTracking().Select(u => new { u.Id, u.UserName }).ToListAsync(cancellationToken);
 
-        // 5. How many fingerprints of items deleted forever are remembered, per user (a count only, task 3.6b).
-        var perUser = await (from f in db.DeletedFingerprints
-                             join u in db.Users on f.OwnerId equals u.Id
-                             group f by u.UserName into g
-                             orderby g.Key
-                             select new UserFingerprintCount(g.Key!, g.Count()))
-            .ToListAsync(cancellationToken);
+        // Every member is listed (also with nothing yet). The admin only when it owns something (old data, see AdminLibraryWarning).
+        var perUser = users
+            .Where(u => !adminIds.Contains(u.Id)
+                        || perAccount.Any(a => a.OwnerId == u.Id) || fingerprints.Any(f => f.OwnerId == u.Id))
+            .OrderBy(u => u.UserName, StringComparer.OrdinalIgnoreCase)
+            .Select(u =>
+            {
+                var mine = perAccount.Where(a => a.OwnerId == u.Id).ToList();
+                return new UserLibraryReport(
+                    u.UserName ?? "",
+                    Photos: mine.Where(a => !a.InTrash && a.Type == AssetType.Photo).Sum(a => a.Count),
+                    Videos: mine.Where(a => !a.InTrash && a.Type == AssetType.Video).Sum(a => a.Count),
+                    InTrash: mine.Where(a => a.InTrash).Sum(a => a.Count),
+                    Bytes: mine.Sum(a => a.Bytes),
+                    ThumbnailsPending: mine.Where(a => a.ThumbStatus == ThumbStatus.Pending).Sum(a => a.Count),
+                    ThumbnailsFailed: mine.Where(a => a.ThumbStatus == ThumbStatus.Failed).Sum(a => a.Count),
+                    DeletedFingerprints: fingerprints.Where(f => f.OwnerId == u.Id).Sum(f => f.Count));
+            })
+            .ToList();
 
         return new LibraryReportResponse(
             Assets: rowPaths.Count,
@@ -72,10 +94,9 @@ public sealed class LibraryReportService(PhotoLibraryDbContext db, StorageLayout
             FilesInLibrary: diskSet.Count,
             RowsWithoutFile: rowSet.Count(path => !diskSet.Contains(path)),
             FilesWithoutRow: diskSet.Count(path => !rowSet.Contains(path)),
-            Failed: failed)
+            PerUser: perUser)
         {
-            DeletedFingerprints = perUser.Sum(u => u.Count),
-            DeletedFingerprintsPerUser = perUser,
+            DeletedFingerprints = fingerprints.Sum(f => f.Count),
         };
     }
 

@@ -621,6 +621,13 @@ dotnet test tests/PhotoLibrary.Backup.Tests --filter "FullyQualifiedName~ThePerm
 
 You should see `Passed: 1`. See the names in a project without running: `dotnet test tests/PhotoLibrary.Core.Tests --list-tests`.
 
+
+**Server tests since task 4.6d.** The admin owns no photos, so the test helper `ApiTestServer` has two people: `AdminName` / `AdminPassword`
+(the account the setup makes; `LoginAdminOkAsync`, `SetupAndLoginAdminAsync`) and `MemberName` / `MemberPassword` (a member, made on first use by
+`EnsureMemberAsync`; `LoginOkAsync` and `SetupAndLoginAsync` log in as the MEMBER, and the test photos are the member's, in `library/member/...`).
+`tests/PhotoLibrary.Server.Tests/Family/` has `FamilyWorld` (admin, two members, real photos with thumbnails and signed links) and the 4.6d tests:
+`AccessLevelTests` (every endpoint has one level; the plan's table), `AdminHasNoLibraryTests`, `AccountStateTests` (turn off, sign out), `PasswordAndWarningTests`.
+
 Rules for new tests (from `CLAUDE.md`): xUnit, simple and readable, named in plain words
 (`SamePhoto_IsDetectedAsDuplicate`). Add tests with every change and list them in your notes.
 

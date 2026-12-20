@@ -19,7 +19,8 @@ public enum FileUrlKind
 /// </summary>
 /// <param name="Version">The asset's ThumbVersion for thumbnails; always 0 for originals.</param>
 /// <param name="ExpiresAtUnix">When the link stops working, in seconds since 1970-01-01 UTC.</param>
-public readonly record struct FileUrlClaim(FileUrlKind Kind, Guid AssetId, Guid OwnerId, int Version, long ExpiresAtUnix);
+/// <param name="Epoch">The owner's "sign-out epoch" (task 4.6d): 0 until the account was signed out or turned off, then a new number every time. It is part of the signature, so every link made before a sign-out stops working, and links made after it work (the expiry alone cannot tell them apart: links of one time block are identical).</param>
+public readonly record struct FileUrlClaim(FileUrlKind Kind, Guid AssetId, Guid OwnerId, int Version, long ExpiresAtUnix, long Epoch = 0);
 
 /// <summary>
 /// Makes and checks the signatures of file links. An img or video tag cannot send a Bearer token,
@@ -86,5 +87,5 @@ public static class FileUrlSigner
     private static string TextToSign(FileUrlClaim claim) =>
         string.Create(
             CultureInfo.InvariantCulture,
-            $"{claim.Kind}|{claim.AssetId:N}|{claim.OwnerId:N}|{claim.Version}|{claim.ExpiresAtUnix}");
+            $"{claim.Kind}|{claim.AssetId:N}|{claim.OwnerId:N}|{claim.Version}|{claim.ExpiresAtUnix}|{claim.Epoch}");
 }

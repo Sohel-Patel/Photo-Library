@@ -305,9 +305,10 @@ public sealed class VideoPosterCheck : IVisualCheck
         var total = c.Originals.Count + Clips.Length;
         c.Check(report.Videos == total && report.VideosReady == total - 2 && report.VideosFailed == 1 && report.VideosPending == 1,
             $"B: the report shows {total} videos: {report.VideosReady} Ready, {report.VideosFailed} Failed, {report.VideosPending} Pending (expected {total - 2}, 1 and 1: the trashed one)");
-        var failed = report.Failed.Where(f => f.OriginalFileName == Broken.FileName).ToList();
-        c.Check(report.Failed.Count == 1 && failed.Count == 1 && !string.IsNullOrWhiteSpace(failed[0].Reason),
-            $"B: only the broken clip failed, and the report gives its reason (\"{failed.FirstOrDefault()?.Reason}\")");
+        // The admin's report has only numbers now (task 4.6d); the reason is read from the copy's own database.
+        var reason = CopyDatabase.Text(c.Copy, "SELECT ThumbError FROM Assets WHERE OriginalFileName = $name AND ThumbStatus = 'Failed'", ("$name", Broken.FileName));
+        c.Check(report.PerUser.Sum(u => u.ThumbnailsFailed) == 1 && !string.IsNullOrWhiteSpace(reason),
+            $"B: only the broken clip failed (the report counts 1), and its reason is saved (\"{reason}\")");
         c.Check(videos.Where(v => v.Name != Broken.FileName).All(v => v.Asset.ThumbStatus == "Ready"), "B: every other video (outside the trash), and both good clips, is Ready");
         c.Check(videos.Single(v => v.Name == Broken.FileName).Asset.ThumbStatus == "Failed", "B: the broken clip is Failed");
 

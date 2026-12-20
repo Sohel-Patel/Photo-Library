@@ -38,7 +38,7 @@ public sealed class DeletedFingerprintTests
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         var fingerprint = Assert.Single(await FingerprintsAsync(server));
-        Assert.Equal(await AdminIdAsync(server), fingerprint.OwnerId);
+        Assert.Equal(await MemberIdAsync(server), fingerprint.OwnerId);
         Assert.Equal(Hash(Photo), fingerprint.Sha256);
         Assert.Equal(before, fingerprint.DeletedAtUtc, TimeSpan.FromSeconds(1));
         Assert.Empty(await server.WithDatabaseAsync((db, _) => db.Assets.ToListAsync())); // and the row is gone
@@ -111,7 +111,7 @@ public sealed class DeletedFingerprintTests
 
         // The same photo gets a row again (for example copied by hand) and goes to the trash and away once more.
         server.Clock.Advance(TimeSpan.FromHours(2));
-        var adminId = await AdminIdAsync(server);
+        var adminId = await MemberIdAsync(server);
         await server.AddAssetAsync(adminId, Hash(Photo), inTrash: true);
         token = await TokenAsync(server); // the first one ran out with the clock
         var response = await SendAsync(server, HttpMethod.Post, "/api/v1/trash/empty", token);
@@ -199,7 +199,7 @@ public sealed class DeletedFingerprintTests
         Assert.Equal(HttpStatusCode.Created, create.StatusCode);
 
         // Meanwhile the user deleted the same photo forever (here: the fingerprint is simply there).
-        var adminId = await AdminIdAsync(server);
+        var adminId = await MemberIdAsync(server);
         await server.WithDatabaseAsync(async (db, _) =>
         {
             db.DeletedFingerprints.Add(new DeletedFingerprint { OwnerId = adminId, Sha256 = Hash(Photo), DeletedAtUtc = DateTime.UtcNow });
@@ -230,7 +230,7 @@ public sealed class DeletedFingerprintTests
             Assert.Single(await FingerprintsAsync(first));
 
             // Someone copies the file back into the library by hand, with no row.
-            var folder = Path.Combine(storageRoot.Path, "library", "admin", "2024", "07");
+            var folder = Path.Combine(storageRoot.Path, "library", "member", "2024", "07");
             Directory.CreateDirectory(folder);
             await File.WriteAllBytesAsync(Path.Combine(folder, "IMG_back.jpg"), photo);
         }
@@ -364,7 +364,7 @@ public sealed class DeletedFingerprintTests
 
     private static Task<List<Asset>> AssetsAsync(ApiTestServer server) => AllAssetsAsync(server);
 
-    private static Task<Guid> AdminIdAsync(ApiTestServer server) => server.GetUserIdAsync(ApiTestServer.AdminName);
+    private static Task<Guid> MemberIdAsync(ApiTestServer server) => server.GetUserIdAsync(ApiTestServer.MemberName);
 
     private static async Task<string> TokenAsync(ApiTestServer server) => (await server.LoginOkAsync()).AccessToken;
 

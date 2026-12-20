@@ -36,7 +36,7 @@ public sealed class TrashTests
     {
         await using var server = new ApiTestServer();
         var token = (await server.SetupAndLoginAsync()).AccessToken;
-        var adminId = await AdminIdAsync(server);
+        var adminId = await MemberIdAsync(server);
         var kept = await server.AddAssetAsync(adminId, Hash(1), takenAtLocal: December);
         var trashed = await server.AddAssetAsync(adminId, Hash(2), takenAtLocal: December);
 
@@ -53,7 +53,7 @@ public sealed class TrashTests
     {
         await using var server = new ApiTestServer();
         var token = (await server.SetupAndLoginAsync()).AccessToken;
-        var id = await server.AddAssetAsync(await AdminIdAsync(server), Hash(1), takenAtLocal: December);
+        var id = await server.AddAssetAsync(await MemberIdAsync(server), Hash(1), takenAtLocal: December);
 
         await SendAsync(server, HttpMethod.Delete, $"/api/v1/assets/{id}", token);
 
@@ -90,7 +90,7 @@ public sealed class TrashTests
     {
         await using var server = new ApiTestServer();
         var token = (await server.SetupAndLoginAsync()).AccessToken;
-        var id = await server.AddAssetAsync(await AdminIdAsync(server), Hash(1), takenAtLocal: December);
+        var id = await server.AddAssetAsync(await MemberIdAsync(server), Hash(1), takenAtLocal: December);
         await SendAsync(server, HttpMethod.Delete, $"/api/v1/assets/{id}", token);
         var firstDate = (await GetAssetAsync(server, id)).DeletedAtUtc;
 
@@ -194,7 +194,7 @@ public sealed class TrashTests
     {
         await using var server = new ApiTestServer();
         var token = (await server.SetupAndLoginAsync()).AccessToken;
-        var adminId = await AdminIdAsync(server);
+        var adminId = await MemberIdAsync(server);
         var first = await server.AddAssetAsync(adminId, Hash(1), takenAtLocal: December);
         var second = await server.AddAssetAsync(adminId, Hash(2), takenAtLocal: December);
         await server.AddAssetAsync(adminId, Hash(3), takenAtLocal: December); // stays in the timeline
@@ -221,7 +221,7 @@ public sealed class TrashTests
     {
         await using var server = new ApiTestServer(extraSettings: new Dictionary<string, string?> { ["AssetPageSize"] = "2" });
         var token = (await server.SetupAndLoginAsync()).AccessToken;
-        var adminId = await AdminIdAsync(server);
+        var adminId = await MemberIdAsync(server);
         var ids = new List<Guid>();
         for (var i = 1; i <= 5; i++)
         {
@@ -255,7 +255,7 @@ public sealed class TrashTests
     {
         await using var server = new ApiTestServer();
         var token = (await server.SetupAndLoginAsync()).AccessToken;
-        var mine = await server.AddAssetAsync(await AdminIdAsync(server), Hash(1), inTrash: true, takenAtLocal: December);
+        var mine = await server.AddAssetAsync(await MemberIdAsync(server), Hash(1), inTrash: true, takenAtLocal: December);
         var otherId = await server.CreateUserAsync("other");
         await server.AddAssetAsync(otherId, Hash(2), inTrash: true, takenAtLocal: December);
 
@@ -270,7 +270,7 @@ public sealed class TrashTests
     {
         await using var server = new ApiTestServer();
         var token = (await server.SetupAndLoginAsync()).AccessToken;
-        var adminId = await AdminIdAsync(server);
+        var adminId = await MemberIdAsync(server);
         var shown = await server.AddAssetAsync(adminId, Hash(1), inTrash: true, takenAtLocal: December);
         var beingDeleted = await server.AddAssetAsync(adminId, Hash(2), inTrash: true, takenAtLocal: December);
         await MarkForPurgeAsync(server, beingDeleted);
@@ -378,7 +378,7 @@ public sealed class TrashTests
 
     private static string TimelineMonthOf(DateTime takenAtLocal) => new TimelineMonth(takenAtLocal.Year, takenAtLocal.Month).ToString();
 
-    private static Task<Guid> AdminIdAsync(ApiTestServer server) => server.GetUserIdAsync(ApiTestServer.AdminName);
+    private static Task<Guid> MemberIdAsync(ApiTestServer server) => server.GetUserIdAsync(ApiTestServer.MemberName);
 
     /// <summary>A made-up SHA-256 hash; a different number gives a different hash.</summary>
     private static string Hash(int number) => number.ToString("x").PadLeft(64, '0');

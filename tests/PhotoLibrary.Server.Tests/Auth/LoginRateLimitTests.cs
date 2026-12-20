@@ -106,7 +106,7 @@ public sealed class LoginRateLimitTests
     {
         await using var server = new ApiTestServer(extraSettings: Limit(1));
         await server.SetupAsync();
-        var tokens = await server.LoginOkAsync(); // the one try
+        var tokens = await server.LoginAdminOkAsync(); // the one try
         Assert.Equal(HttpStatusCode.TooManyRequests, (await server.LoginAsync()).StatusCode);
 
         Assert.Equal(HttpStatusCode.OK, (await server.GetMeAsync(tokens.AccessToken)).StatusCode);

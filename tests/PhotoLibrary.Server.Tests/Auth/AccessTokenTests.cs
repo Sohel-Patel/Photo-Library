@@ -37,7 +37,7 @@ public sealed class AccessTokenTests
     public async Task Me_with_a_valid_token_returns_the_user_and_device()
     {
         await using var server = new ApiTestServer();
-        var tokens = await server.SetupAndLoginAsync();
+        var tokens = await server.SetupAndLoginAdminAsync();
 
         var response = await server.GetMeAsync(tokens.AccessToken);
 
@@ -58,7 +58,7 @@ public sealed class AccessTokenTests
     public async Task Access_token_works_until_it_expires()
     {
         await using var server = new ApiTestServer();
-        var tokens = await server.SetupAndLoginAsync();
+        var tokens = await server.SetupAndLoginAdminAsync();
 
         server.Clock.Advance(TimeSpan.FromMinutes(14));
 
@@ -69,7 +69,7 @@ public sealed class AccessTokenTests
     public async Task Expired_access_token_is_refused()
     {
         await using var server = new ApiTestServer();
-        var tokens = await server.SetupAndLoginAsync();
+        var tokens = await server.SetupAndLoginAdminAsync();
 
         server.Clock.Advance(TimeSpan.FromMinutes(16)); // Auth:AccessTokenMinutes is 15
 
@@ -80,7 +80,7 @@ public sealed class AccessTokenTests
     public async Task Token_made_with_another_key_is_refused()
     {
         await using var server = new ApiTestServer();
-        await server.SetupAndLoginAsync();
+        await server.SetupAndLoginAdminAsync();
 
         // An attacker makes a token that looks right but signs it with their own key.
         var fakeToken = new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor

@@ -18,6 +18,28 @@ public class FileUrlSignerTests
         Version: 1,
         ExpiresAtUnix: Now.AddHours(1).ToUnixTimeSeconds());
 
+    // ----- The sign-out epoch (task 4.6d) -----
+
+    [Fact]
+    public void A_link_made_before_a_sign_out_is_no_longer_valid()
+    {
+        var oldLink = FileUrlSigner.Sign(Key, Claim); // epoch 0: before any sign-out
+
+        var afterSignOut = Claim with { Epoch = 638000000000000000 };
+
+        Assert.False(FileUrlSigner.IsValid(Key, afterSignOut, oldLink, Now));
+    }
+
+    [Fact]
+    public void A_link_made_after_a_sign_out_is_valid_for_that_epoch_only()
+    {
+        var afterSignOut = Claim with { Epoch = 638000000000000000 };
+        var newLink = FileUrlSigner.Sign(Key, afterSignOut);
+
+        Assert.True(FileUrlSigner.IsValid(Key, afterSignOut, newLink, Now));
+        Assert.False(FileUrlSigner.IsValid(Key, Claim, newLink, Now));
+    }
+
     // ----- Signing and checking -----
 
     [Fact]

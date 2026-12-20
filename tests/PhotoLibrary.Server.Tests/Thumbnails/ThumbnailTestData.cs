@@ -33,10 +33,11 @@ internal static class ThumbnailTestData
         byte[]? fileBytes,
         AssetType type = AssetType.Photo,
         string? relativePath = null,
-        DateTime? deletedAtUtc = null)
+        DateTime? deletedAtUtc = null,
+        string ownerName = ApiTestServer.MemberName)
     {
         var id = Guid.NewGuid();
-        relativePath ??= $"library/admin/2026/12/{id}.{(type == AssetType.Photo ? "jpg" : "mp4")}";
+        relativePath ??= $"library/member/2026/12/{id}.{(type == AssetType.Photo ? "jpg" : "mp4")}";
 
         if (fileBytes is not null)
         {
@@ -45,7 +46,7 @@ internal static class ThumbnailTestData
             await File.WriteAllBytesAsync(fullPath, fileBytes);
         }
 
-        var ownerId = await server.GetUserIdAsync(ApiTestServer.AdminName);
+        var ownerId = await server.GetUserIdAsync(ownerName);
         var now = DateTime.UtcNow;
         await server.WithDatabaseAsync(async (db, _) =>
         {

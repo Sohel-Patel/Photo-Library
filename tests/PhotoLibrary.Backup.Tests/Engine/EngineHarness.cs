@@ -202,7 +202,7 @@ internal sealed class EngineHarness : IAsyncDisposable
     /// <summary>The owner "deleted forever" this fingerprint on the server.</summary>
     public async Task AddDeletedForeverOnServerAsync(string sha256)
     {
-        var owner = await Server.Server.GetUserIdAsync(ApiTestServer_AdminName);
+        var owner = await Server.Server.GetUserIdAsync(PhotoLibrary.Server.Tests.Auth.ApiTestServer.MemberName);
         await Server.Server.WithDatabaseAsync(async (db, _) =>
         {
             db.DeletedFingerprints.Add(new DeletedFingerprint { OwnerId = owner, Sha256 = sha256, DeletedAtUtc = DateTime.UtcNow });
@@ -210,7 +210,6 @@ internal sealed class EngineHarness : IAsyncDisposable
         });
     }
 
-    private const string ApiTestServer_AdminName = PhotoLibrary.Server.Tests.Auth.ApiTestServer.AdminName;
 
     public int UploadStarts => Faults.Seen.Count(r => r.Method == "POST" && r.Path.TrimEnd('/').EndsWith("/uploads", StringComparison.Ordinal));
 

@@ -249,7 +249,7 @@ public sealed class SignedFileTests
     {
         await using var server = await StartAsync();
         var id = await AddAssetAsync(server, TestImages.Jpeg(800, 600)); // no thumbnails yet
-        var adminId = await server.GetUserIdAsync(ApiTestServer.AdminName);
+        var adminId = await server.GetUserIdAsync(ApiTestServer.MemberName);
 
         var link = Links(server).Build(new FileUrlClaim(
             FileUrlKind.Small, id, adminId, Version: 0, ExpiresAtUnix: server.Clock.GetUtcNow().AddHours(1).ToUnixTimeSeconds()));
