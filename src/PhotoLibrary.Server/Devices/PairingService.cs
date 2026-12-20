@@ -169,6 +169,7 @@ public sealed class PairingService(
             UserId = user.Id,
             Name = request.DeviceName.Trim(),
             CreatedAtUtc = now,
+            LastSeenUtc = now,
         };
         db.Devices.Add(device);
         var tokens = tokenIssuer.Issue(user, await users.GetRoleAsync(user), device.Id);

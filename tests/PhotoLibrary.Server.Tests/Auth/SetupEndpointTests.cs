@@ -9,6 +9,18 @@ namespace PhotoLibrary.Server.Tests.Auth;
 public sealed class SetupEndpointTests
 {
     [Fact]
+    public async Task First_setup_writes_the_time_the_admin_was_made()
+    {
+        await using var server = new ApiTestServer();
+
+        await server.SetupAsync();
+
+        var created = await server.WithDatabaseAsync(async (db, _) =>
+            (await db.Users.AsNoTracking().SingleAsync()).CreatedAtUtc);
+        Assert.Equal(server.Clock.GetUtcNow().UtcDateTime, created);
+    }
+
+    [Fact]
     public async Task First_setup_creates_an_admin_account()
     {
         await using var server = new ApiTestServer();

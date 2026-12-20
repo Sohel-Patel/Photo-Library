@@ -37,6 +37,7 @@ public sealed class SetupService(
     ServerSettingsService serverSettings,
     IOptions<PhotoLibraryOptions> options,
     SetupLock setupLock,
+    TimeProvider time,
     ILogger<SetupService> logger)
 {
     public async Task<SetupResult> CreateFirstAdminAsync(SetupRequest request, CancellationToken cancellationToken)
@@ -64,7 +65,7 @@ public sealed class SetupService(
             await EnsureRoleExistsAsync(Roles.Admin);
             await EnsureRoleExistsAsync(Roles.User);
 
-            var user = new AppUser { UserName = request.UserName.Trim() };
+            var user = new AppUser { UserName = request.UserName.Trim(), CreatedAtUtc = time.GetUtcNow().UtcDateTime };
             var created = await userManager.CreateAsync(user, request.Password);
             if (!created.Succeeded)
             {

@@ -95,7 +95,7 @@ Config file: Windows `%ProgramData%/PhotoLibrary/config.json`, Linux `/etc/photo
 - Files are filed by date taken (EXIF), falling back to the file's modified date.
 - Originals are never changed; renamed only to avoid a name clash.
 - Uploads stop when a user or server limit is reached, or free space drops below `MinFreeSpaceGb`.
-- The database is copied to `backups/db/` on every start and once a day (SQLite online backup).
+- The database is copied to `backups/db/` on every start, before the migrations run (SQLite online backup, newest 7 kept; built in task 4.6a). The once-a-day copy is not built yet.
 - The gallery reads only thumbnails, never originals.
 - Thumbnails: `-small.webp` fits in `ThumbnailSmallPx` (400) for the grid, `-preview.webp` fits in `ThumbnailPreviewPx` (1920) for the viewer. Made upright (EXIF rotation), sRGB, without metadata. Thumbnail paths are built from the asset id only. A video gets the same two files from one frame of the video (task 2.7, only if FFmpeg is installed).
 - One disk is not a backup. Phase 5 adds export to a second drive.
@@ -522,6 +522,9 @@ Small things to look at later; no phase owns them yet.
   `PhotoLibrary.Backup.Tests`, `PhotoLibraryCheckTests` and `pl-*-tests-*` folders were left too. Each test (or its class
   fixture) should delete what it made, also when it fails, and a test could check that `%TEMP%\PhotoLibraryTests` holds no
   folder older than the test run.
+
+**Daily database backup copy (owner, 2026-12-20):** the server copies the database to `backups/db/` at every start
+(task 4.6a), but the plan also says "once a day". Add the daily copy for a server that runs for weeks without a restart.
 
 **From Phase 4, not in Phase 4A (moved 2026-12-18):**
 - **"Library not found" mode re-reads the config file** (found in 4.2b): the 30-second recheck uses the `StorageRoot` and

@@ -23,10 +23,21 @@ public static class DatabaseSetup
 /// Runs once at start-up, before the web server accepts requests.
 /// If the database cannot be created or upgraded, the server does not start.
 /// </summary>
-internal sealed class DatabaseInitializerHostedService(IServiceScopeFactory scopeFactory) : IHostedService
+internal sealed class DatabaseInitializerHostedService(
+    IServiceScopeFactory scopeFactory,
+    StorageLayout layout,
+    TimeProvider time,
+    ILogger<DatabaseInitializerHostedService> logger) : IHostedService
 {
     public async Task StartAsync(CancellationToken cancellationToken)
     {
+        // The safety copy comes BEFORE the migrations. If it cannot be made, the server does not start.
+        var copy = await DatabaseBackup.CreateAsync(layout, time.GetUtcNow().UtcDateTime, cancellationToken);
+        if (copy is not null)
+        {
+            logger.LogInformation("Database copied to {BackupFile} before the start-up checks", copy);
+        }
+
         // A DbContext is "scoped" (one per request), so we make our own scope here.
         await using var scope = scopeFactory.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PhotoLibraryDbContext>();

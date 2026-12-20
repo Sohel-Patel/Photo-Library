@@ -39,6 +39,7 @@ dotnet tool restore
 ```
 
 (`dotnet tool restore` installs `dotnet-ef`, the database migration tool, from `dotnet-tools.json`.)
+New migration: `dotnet tool run dotnet-ef migrations add <Name> --project src/PhotoLibrary.Data`. The server copies `data/library.db` to `backups/db/library-<date>.db` at every start BEFORE it migrates (newest 7 kept); to go back after a bad migration, stop the server and put a copy over `data/library.db`. The test `TestData/library-0.1.0.db` is a real database of release 0.1.0 with made-up rows (it is migrated as a copy). Never change it. To make it again (only if the old schema must change, which it must not): `PL_MAKE_OLD_DB=1 dotnet test tests/PhotoLibrary.Server.Tests --filter OldDatabaseFileMaker`.
 FFmpeg: `winget install Gyan.FFmpeg` (or any build; the folder must be on the PATH).
 Inno Setup (no Administrator needed): `winget install --id JRSoftware.InnoSetup --exact --scope user --accept-package-agreements --accept-source-agreements`
 (it goes to `%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe`).

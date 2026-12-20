@@ -69,8 +69,10 @@ _Last updated: 2026-12-20 (gate 4.5a: Phase 4A gate sheet, check 3.R cold-starts
 - `Server/Storage/StorageSetup.cs` — DI registration
 
 ### Database
-- `Data/PhotoLibraryDbContext.cs`, `Data/Entities/` (AppUser, Asset, Device, RefreshToken, ServerSetting, PairingCode, DeletedFingerprint)
+- `Data/PhotoLibraryDbContext.cs`, `Data/Entities/` (AppUser, Asset, Device, RefreshToken, ServerSetting, PairingCode, DeletedFingerprint, Invite)
 - `Data/DatabaseConnection.cs` (WAL), `DatabaseInitializer.cs` (migrate on start), `Server/Database/DatabaseSetup.cs`
+- `Data/DatabaseBackup.cs` (task 4.6a): `Server/Database/DatabaseSetup.cs` calls it BEFORE the migrations run; SQLite online backup to `backups/db/library-<yyyyMMdd-HHmmss>.db`, newest 7 kept, nothing for a new library, an error stops the server start. Before 4.6a only the folder existed; no copy was made
+- Family accounts, database part (task 4.6a, migration `AddFamilyAccounts`; behaviour comes in 4.6b+, plan `docs/tasks/4.6-phase-4c-overview.md`): `AppUser` got `DisabledAtUtc`, `SignedOutAtUtc`, `CreatedAtUtc` (all null for old rows); `Device.LastSeenUtc` (written by `LoginService` at login and refresh, `PairingService` at pairing); new table `Invites` (`Invite`: hash of the code only, unique; label, times, used / cancelled, `UsedByUserId`; no foreign keys on purpose). Tests: `Server.Tests/Database/` (`OldDatabaseTests`: the checked-in `TestData/library-0.1.0.db`, made once by the 0.1.0 migrations and made-up rows with `OldDatabaseFileMaker` (run with `PL_MAKE_OLD_DB=1`; the file is copied to the test output and migrated as a COPY), `DatabaseBackupTests`, `LastSeenTests`; `DatabaseStartupTests` has the invite hash tests)
 
 ### Auth
 - `Server/Api/AuthEndpoints.cs`, `SetupEndpoints.cs` (first admin account) → `Server/Auth/LoginService.cs`, `SetupService.cs`, `TokenIssuer.cs`

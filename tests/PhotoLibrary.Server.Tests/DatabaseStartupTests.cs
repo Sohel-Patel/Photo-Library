@@ -120,6 +120,40 @@ public sealed class DatabaseStartupTests : IDisposable
     }
 
     [Fact]
+    public async Task InviteCodeHash_IsUnique()
+    {
+        await using var factory = StartServer();
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<PhotoLibraryDbContext>();
+        db.Invites.Add(NewInvite("same-hash"));
+        await db.SaveChangesAsync();
+        db.Invites.Add(NewInvite("same-hash")); // a second invite with the same code hash
+
+        await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+    }
+
+    [Fact]
+    public async Task Invite_KeepsAllItsFields()
+    {
+        await using var factory = StartServer();
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<PhotoLibraryDbContext>();
+        var invite = NewInvite("hash-1");
+        invite.Label = "Mum";
+        invite.UsedAtUtc = invite.CreatedAtUtc.AddMinutes(5);
+        invite.UsedByUserId = Guid.NewGuid();
+        db.Invites.Add(invite);
+        await db.SaveChangesAsync();
+
+        var saved = await db.Invites.AsNoTracking().SingleAsync(i => i.Id == invite.Id);
+
+        Assert.Equal("Mum", saved.Label);
+        Assert.Equal(invite.UsedAtUtc, saved.UsedAtUtc);
+        Assert.Equal(invite.UsedByUserId, saved.UsedByUserId);
+        Assert.Null(saved.CancelledAtUtc);
+    }
+
+    [Fact]
     public async Task Model_and_migrations_match()
     {
         await using var factory = StartServer();
@@ -153,6 +187,15 @@ public sealed class DatabaseStartupTests : IDisposable
         command.CommandText = sql;
         return (string?)await command.ExecuteScalarAsync();
     }
+
+    private static Invite NewInvite(string codeHash) => new()
+    {
+        Id = Guid.NewGuid(),
+        CreatedByUserId = Guid.NewGuid(),
+        CodeHash = codeHash,
+        CreatedAtUtc = DateTime.UtcNow,
+        ExpiresAtUtc = DateTime.UtcNow.AddMinutes(60),
+    };
 
     private static Asset NewAsset(Guid ownerId, string sha256) => new()
     {

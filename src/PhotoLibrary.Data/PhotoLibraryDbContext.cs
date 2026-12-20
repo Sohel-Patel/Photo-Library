@@ -18,6 +18,7 @@ public class PhotoLibraryDbContext(DbContextOptions<PhotoLibraryDbContext> optio
     public DbSet<ServerSetting> ServerSettings => Set<ServerSetting>();
     public DbSet<PairingCode> PairingCodes => Set<PairingCode>();
     public DbSet<DeletedFingerprint> DeletedFingerprints => Set<DeletedFingerprint>();
+    public DbSet<Invite> Invites => Set<Invite>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -90,6 +91,17 @@ public class PhotoLibraryDbContext(DbContextOptions<PhotoLibraryDbContext> optio
             fingerprint.Property(f => f.Sha256).HasMaxLength(64);
             // Removing a user removes their fingerprints too.
             fingerprint.HasOne<AppUser>().WithMany().HasForeignKey(f => f.OwnerId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<Invite>(invite =>
+        {
+            invite.Property(i => i.CodeHash).HasMaxLength(64);
+            invite.HasIndex(i => i.CodeHash).IsUnique();
+            invite.Property(i => i.Label).HasMaxLength(Invite.MaxLabelLength);
+            // Old invites are removed by their end time when a new one is made.
+            invite.HasIndex(i => i.ExpiresAtUtc);
+            // CreatedByUserId and UsedByUserId are plain columns, not foreign keys: an invite is a record of what
+            // happened, so it must survive when a member is deleted (the service then clears UsedByUserId).
         });
 
         builder.Entity<ServerSetting>(setting =>

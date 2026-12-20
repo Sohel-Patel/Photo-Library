@@ -55,6 +55,7 @@ public sealed class LoginService(
             UserId = user.Id,
             Name = request.DeviceName.Trim(),
             CreatedAtUtc = time.GetUtcNow().UtcDateTime,
+            LastSeenUtc = time.GetUtcNow().UtcDateTime,
         };
         db.Devices.Add(device);
         var tokens = tokenIssuer.Issue(user, await userManager.GetRoleAsync(user), device.Id);
@@ -115,6 +116,9 @@ public sealed class LoginService(
         }
 
         var tokens = tokenIssuer.Issue(user, await userManager.GetRoleAsync(user), device.Id);
+        await db.Devices
+            .Where(d => d.Id == device.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(d => d.LastSeenUtc, now), cancellationToken); // "last seen"
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return tokens;
