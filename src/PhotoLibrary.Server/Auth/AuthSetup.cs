@@ -39,6 +39,10 @@ public static class AuthSetup
             identity.Password.RequireNonAlphanumeric = false;
             identity.Password.RequiredUniqueChars = 1;
 
+            // Identity's own list has no space. Family names such as "Anna B" need one (task 4.6b, Q8). Nothing else is added;
+            // the stricter rules for family names are in MemberNameRules.
+            identity.User.AllowedUserNameCharacters += " ";
+
             identity.Lockout.AllowedForNewUsers = true;
             identity.Lockout.MaxFailedAccessAttempts = auth.Value.MaxFailedLogins;
             identity.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(auth.Value.LockoutMinutes);

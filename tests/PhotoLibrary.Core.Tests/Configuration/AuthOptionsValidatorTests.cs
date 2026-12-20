@@ -18,6 +18,8 @@ public class AuthOptionsValidatorTests
         PairingCodeMinutes = 10,
         PairAttemptsPerMinute = 10,
         LoginAttemptsPerMinute = 20,
+        InviteMinutes = 60,
+        InviteAttemptsPerMinute = 10,
     };
 
     [Fact]
@@ -163,6 +165,46 @@ public class AuthOptionsValidatorTests
     {
         var result = Validator.Validate(null, new AuthOptions()); // everything is 0
 
-        Assert.Equal(10, result.Failures!.Count());
+        Assert.Equal(12, result.Failures!.Count());
+    }
+
+    [Theory]
+    [InlineData(4)]
+    [InlineData(10081)] // more than 7 days
+    public void InviteSettings_Validator_RefusesInviteMinutesOutOfRange(int minutes)
+    {
+        var options = ValidOptions();
+        options.InviteMinutes = minutes;
+
+        var result = Validator.Validate(null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains("Auth:InviteMinutes", result.FailureMessage);
+    }
+
+    [Theory]
+    [InlineData(5)]
+    [InlineData(60)]
+    [InlineData(10080)]
+    public void InviteSettings_Validator_AcceptsInviteMinutesInRange(int minutes)
+    {
+        var options = ValidOptions();
+        options.InviteMinutes = minutes;
+
+        Assert.True(Validator.Validate(null, options).Succeeded);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(10001)]
+    public void InviteSettings_Validator_RefusesInviteAttemptsOutOfRange(int attempts)
+    {
+        var options = ValidOptions();
+        options.InviteAttemptsPerMinute = attempts;
+
+        var result = Validator.Validate(null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains("Auth:InviteAttemptsPerMinute", result.FailureMessage);
     }
 }

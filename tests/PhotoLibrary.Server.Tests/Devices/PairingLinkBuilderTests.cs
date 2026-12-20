@@ -19,6 +19,14 @@ public sealed class PairingLinkBuilderTests
     }
 
     [Fact]
+    public void AnInviteLink_HasTheSameFormat_WithTheInvitePath()
+    {
+        var link = PairingLinkBuilder.Build(["http://192.168.1.20:5080"], ServerId, Code, "invite");
+
+        Assert.Equal("http://192.168.1.20:5080/invite#v=1&id=0f8fad5bd9cb469fa16570867728950e&code=AbCdEfGhIjKlMnOpQrStUv", link);
+    }
+
+    [Fact]
     public void OtherAddresses_AreAddedAsAlso_PercentEncoded_AtMostThree()
     {
         var link = PairingLinkBuilder.Build(

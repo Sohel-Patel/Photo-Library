@@ -46,4 +46,16 @@ public sealed class AuthOptions
     /// This is a second wall next to the lockout of the account (<see cref="MaxFailedLogins"/>), which stays as it is.
     /// </summary>
     public int LoginAttemptsPerMinute { get; set; }
+
+    /// <summary>
+    /// How long an invite for a new family member works (the QR code the admin shows). Longer than a pairing code,
+    /// because the person may need to install the app first.
+    /// </summary>
+    public int InviteMinutes { get; set; }
+
+    /// <summary>
+    /// The most tries per minute (from one network address) the two invite endpoints accept together
+    /// (<c>invites/peek</c> and <c>invites/accept</c>), right or wrong. More get 429. Neither needs a login.
+    /// </summary>
+    public int InviteAttemptsPerMinute { get; set; }
 }

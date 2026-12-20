@@ -8,10 +8,11 @@ using PhotoLibrary.Core.Configuration;
 namespace PhotoLibrary.Server.Devices;
 
 /// <summary>
-/// Limits on the two endpoints that let someone in without a login: <c>POST /api/v1/devices/pair</c> (a phone logs in with a
-/// QR code) and <c>POST /api/v1/auth/login</c> (a password). From one network address, at most
-/// <c>Auth:PairAttemptsPerMinute</c> / <c>Auth:LoginAttemptsPerMinute</c> tries per minute are answered; more get 429 with a
-/// <c>Retry-After</c> header. Every try counts, right or wrong. Each endpoint has its own counter.
+/// Limits on the endpoints that let someone in without a login: <c>POST /api/v1/devices/pair</c> (a phone logs in with a
+/// QR code), <c>POST /api/v1/auth/login</c> (a password) and the two invite endpoints (<c>invites/peek</c>, <c>invites/accept</c>:
+/// a new family member). From one network address, at most <c>Auth:PairAttemptsPerMinute</c> / <c>Auth:LoginAttemptsPerMinute</c> /
+/// <c>Auth:InviteAttemptsPerMinute</c> tries per minute are answered; more get 429 with a
+/// <c>Retry-After</c> header. Every try counts, right or wrong. Pairing, login and the invites each have their own counter.
 /// <para>
 /// The pairing code cannot be guessed (128 random bits) and a password is protected by the lockout of the account, so these
 /// limits are a second wall: they stop a flood of tries and keep the log and the database quiet. The lockout of the account
@@ -26,6 +27,9 @@ public static class AuthRateLimits
     /// <summary>The name of the policy that <c>AuthEndpoints</c> puts on <c>POST /login</c>.</summary>
     public const string LoginPolicy = "login";
 
+    /// <summary>The name of the policy that <c>InviteEndpoints</c> puts on <c>POST invites/peek</c> and <c>POST invites/accept</c> (one counter for both).</summary>
+    public const string InvitePolicy = "invite";
+
     public const string TooManyTriesMessage = "Too many tries. Wait a minute and try again.";
 
     public static IServiceCollection AddAuthRateLimits(this IServiceCollection services)
@@ -37,6 +41,8 @@ public static class AuthRateLimits
                 PerClient(httpContext, options => options.PairAttemptsPerMinute));
             limiter.AddPolicy(LoginPolicy, httpContext =>
                 PerClient(httpContext, options => options.LoginAttemptsPerMinute));
+            limiter.AddPolicy(InvitePolicy, httpContext =>
+                PerClient(httpContext, options => options.InviteAttemptsPerMinute));
 
             limiter.OnRejected = async (context, cancellationToken) =>
             {
@@ -47,9 +53,12 @@ public static class AuthRateLimits
                     http.Response.Headers.RetryAfter = ((int)Math.Ceiling(retryAfter.TotalSeconds)).ToString(CultureInfo.InvariantCulture);
                 }
 
-                var what = http.GetEndpoint()?.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName == LoginPolicy
-                    ? "Login"
-                    : "Pairing";
+                var what = http.GetEndpoint()?.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName switch
+                {
+                    LoginPolicy => "Login",
+                    InvitePolicy => "Invite",
+                    _ => "Pairing",
+                };
                 http.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(AuthRateLimits))
                     .LogWarning("{What} refused: too many tries from {Client}", what, ClientKey(http)); // never a code or a password
                 await http.Response.WriteAsJsonAsync(

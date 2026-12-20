@@ -3,6 +3,7 @@ using PhotoLibrary.Contracts.Auth;
 using PhotoLibrary.Server.Admin;
 using PhotoLibrary.Server.Assets;
 using PhotoLibrary.Server.Devices;
+using PhotoLibrary.Server.Invites;
 using PhotoLibrary.Server.Uploads;
 
 namespace PhotoLibrary.Server.Api;
@@ -19,6 +20,7 @@ public static class ApiRoutes
         services.AddScoped<LibraryReportService>();
         services.AddScoped<PairingService>();
         services.AddScoped<DeviceService>();
+        services.AddScoped<InviteService>();
         services.TryAddSingleton<IHostNameResolver, DnsHostNameResolver>(); // tests replace it with a made-up one
         services.AddSingleton<PairingAddressPicker>();
         services.AddAuthRateLimits();
@@ -41,6 +43,7 @@ public static class ApiRoutes
         TimelineEndpoints.Map(api.MapGroup("/timeline"));
         TrashEndpoints.Map(api.MapGroup("/trash"));
         DeviceEndpoints.Map(api.MapGroup("/devices"));
+        InviteEndpoints.MapPublic(api.MapGroup("/invites")); // no login: the one-time code is the proof
         UploadSetup.Map(api);
         AdminEndpoints.Map(api.MapGroup("/admin").RequireAuthorization(policy => policy.RequireRole(Roles.Admin)));
 

@@ -14,9 +14,10 @@ public static class PairingLinkBuilder
     public const int MaxAlso = 3;
 
     /// <param name="addresses">At least one, from <see cref="PairingAddressPicker"/>. The first is the link's own address.</param>
-    public static string Build(IReadOnlyList<string> addresses, Guid serverId, string code)
+    /// <param name="path">The page the link opens: "pair" for a pairing code, "invite" for an invite (task 4.6b). Same format otherwise.</param>
+    public static string Build(IReadOnlyList<string> addresses, Guid serverId, string code, string path = "pair")
     {
-        var link = $"{addresses[0]}/pair#v={Version}&id={serverId:N}&code={code}";
+        var link = $"{addresses[0]}/{path}#v={Version}&id={serverId:N}&code={code}";
         foreach (var other in addresses.Skip(1).Take(MaxAlso))
         {
             // Each extra address is written in full (with http / https: they can differ), and percent-encoded.
