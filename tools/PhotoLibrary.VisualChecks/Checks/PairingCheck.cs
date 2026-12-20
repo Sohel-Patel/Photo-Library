@@ -6,6 +6,7 @@ using Microsoft.Playwright;
 using PhotoLibrary.Contracts.Auth;
 using PhotoLibrary.Contracts.Devices;
 using PhotoLibrary.Contracts.Setup;
+using PhotoLibrary.VisualChecks.Accounts;
 
 namespace PhotoLibrary.VisualChecks.Checks;
 
@@ -101,13 +102,8 @@ public sealed partial class PairingCheck : IVisualCheck
             server = await CopyServer.StartAsync(
                 repoRoot, copy, ["--PairingAddresses:0", FixedAddress, "--Auth:PairingCodeMinutes", "1", "--Auth:LoginAttemptsPerMinute", "5"], cancellationToken);
             _anonymous = new HttpClient { BaseAddress = server.Address };
-            using (var setup = await _anonymous.PostAsJsonAsync(
-                       "api/v1/setup",
-                       new SetupRequest { UserName = _credentials.UserName, Password = _credentials.Password, ServerName = ServerName },
-                       cancellationToken))
-            {
-                run.Check(setup.IsSuccessStatusCode, "The check's own server is set up (a small new library, nothing from .devdata)");
-            }
+            await CheckAccounts.SetUpAsync(_anonymous, _credentials, ServerName, cancellationToken);
+            run.Check(true, "The check's own server is set up: an admin and the dev user as a member, made by an invite (a small new library, nothing from .devdata)");
 
             // The run's address is the dev server's, which is not running: this check talks to its own server.
             await PartAAsync(server.Address, "desktop", 1280, 800, isMobile: false, withExpiry: true, cancellationToken);

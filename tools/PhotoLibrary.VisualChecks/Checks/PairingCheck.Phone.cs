@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using Microsoft.Playwright;
 using PhotoLibrary.Contracts.Auth;
 using PhotoLibrary.VisualChecks.Phone;
+using PhotoLibrary.VisualChecks.Accounts;
 
 namespace PhotoLibrary.VisualChecks.Checks;
 
@@ -99,11 +100,8 @@ public sealed partial class PairingCheck
                 ["--PairingAddresses:0", FixedAddress, "--Auth:PairingCodeMinutes", "1", "--Auth:AccessTokenMinutes", "1"],
                 token);
             using var http = new HttpClient { BaseAddress = Server };
-            using var setup = await http.PostAsJsonAsync(
-                "api/v1/setup",
-                new SetupRequest { UserName = check._credentials.UserName, Password = check._credentials.Password, ServerName = ServerName },
-                token);
-            run.Check(setup.IsSuccessStatusCode, "[phone] The check's own server is set up (a small new library, nothing from .devdata)");
+            await CheckAccounts.SetUpAsync(http, check._credentials, ServerName, token);
+            run.Check(true, "[phone] The check's own server is set up: an admin and the dev user as a member, made by an invite (a small new library, nothing from .devdata)");
 
             _api = new PairingApi(new UriBuilder(Server) { Host = "127.0.0.1" }.Uri, check._credentials) /* the phone arrives from 127.0.0.1 (adb reverse): this computer must use the same address, or the counters differ */;
             _serverId = await _api.ServerIdAsync(token);

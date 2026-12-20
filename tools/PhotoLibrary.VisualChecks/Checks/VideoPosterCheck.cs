@@ -72,6 +72,9 @@ public sealed class VideoPosterCheck : IVisualCheck
 
         public DevApi Api { get; set; } = null!;
 
+        /// <summary>The dev admin's login, only for <c>admin/...</c> calls (the library report).</summary>
+        public DevApi AdminApi { get; set; } = null!;
+
         /// <summary>Every video the copy had before the check changed anything.</summary>
         public List<VideoRow> Originals { get; } = [];
 
@@ -223,9 +226,10 @@ public sealed class VideoPosterCheck : IVisualCheck
 
         using var http = new HttpClient { BaseAddress = c.Server.Address };
         c.Api = await DevApi.LoginAsync(http, c.Run.Credentials, c.Token);
+        c.AdminApi = await DevApi.LoginAsAdminAsync(c.Server.Address, c.Run.Credentials, c.Token);
 
         await Task.Delay(3000); // if the job wanted to do something with the videos, it would have by now
-        var report = await c.Api.GetLibraryReportAsync(c.Token);
+        var report = await c.AdminApi.GetLibraryReportAsync(c.Token);
         c.Check(report.Videos == c.Originals.Count && report.VideosPending == c.Originals.Count && report.VideosReady == 0 && report.VideosFailed == 0,
             $"A: the report shows every video Pending ({report.VideosPending} of {report.Videos}; ready {report.VideosReady}, failed {report.VideosFailed})");
 
@@ -255,7 +259,7 @@ public sealed class VideoPosterCheck : IVisualCheck
 
         c.Run.Note($"A: uploaded {Clips.Length} made-up clips over tus ({ModifiedDateNote})");
         await Task.Delay(3000);
-        report = await c.Api.GetLibraryReportAsync(c.Token);
+        report = await c.AdminApi.GetLibraryReportAsync(c.Token);
         c.Check(report.Videos == c.Originals.Count + Clips.Length && report.VideosPending == report.Videos && report.VideosReady == 0,
             $"A: after the upload there are {report.Videos} videos, all of them still Pending ({report.VideosPending})");
         order = await LoadOrderAsync(c.Api, c.Token);
@@ -292,9 +296,10 @@ public sealed class VideoPosterCheck : IVisualCheck
 
         using var http = new HttpClient { BaseAddress = c.Server.Address };
         c.Api = await DevApi.LoginAsync(http, c.Run.Credentials, c.Token);
+        c.AdminApi = await DevApi.LoginAsAdminAsync(c.Server.Address, c.Run.Credentials, c.Token);
         var order = await LoadOrderAsync(c.Api, c.Token);
         var videos = order.Where(i => i.IsVideo).ToList();
-        var report = await c.Api.GetLibraryReportAsync(c.Token);
+        var report = await c.AdminApi.GetLibraryReportAsync(c.Token);
 
         // The result in numbers.
         var total = c.Originals.Count + Clips.Length;
@@ -331,7 +336,7 @@ public sealed class VideoPosterCheck : IVisualCheck
         await TrashStepAsync(phone, order, withPending: false);
 
         // After the restores: nothing is Pending any more.
-        report = await c.Api.GetLibraryReportAsync(c.Token);
+        report = await c.AdminApi.GetLibraryReportAsync(c.Token);
         c.Check(report.VideosPending == 0 && report.VideosFailed == 1 && report.VideosReady == total - 1,
             $"B: at the end {report.VideosReady} videos are Ready, {report.VideosFailed} Failed, {report.VideosPending} Pending (expected {total - 1}, 1, 0)");
         var log = c.Server.ReadLog();

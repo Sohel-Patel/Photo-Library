@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Tests for the one-time conversion tool of the dev library (task 4.6c). They only use made-up folders in %TEMP%, never .devdata. -->
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\tools\PhotoLibrary.DevDataConvert\PhotoLibrary.DevDataConvert.csproj" />
+    <!-- Only to compare the default dev admin name of the two tools. -->
+    <ProjectReference Include="..\..\tools\PhotoLibrary.VisualChecks\PhotoLibrary.VisualChecks.csproj" />
+  </ItemGroup>
+
+</Project>

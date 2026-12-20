@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using Microsoft.Playwright;
 using PhotoLibrary.Contracts.Auth;
 using PhotoLibrary.VisualChecks.Phone;
+using PhotoLibrary.VisualChecks.Accounts;
 
 namespace PhotoLibrary.VisualChecks.Checks;
 
@@ -216,11 +217,8 @@ public sealed partial class PhoneBackupAccessCheck : IVisualCheck
 
         using (var setupHttp = new HttpClient { BaseAddress = _server.Address })
         {
-            using var setup = await setupHttp.PostAsJsonAsync(
-                "api/v1/setup",
-                new SetupRequest { UserName = _credentials.UserName, Password = _credentials.Password, ServerName = ServerName },
-                _token);
-            run.Check(setup.IsSuccessStatusCode, "The check's own server is set up with the dev user as its admin (a small new library, nothing from .devdata)");
+            await CheckAccounts.SetUpAsync(setupHttp, _credentials, ServerName, _token);
+            run.Check(true, "The check's own server is set up: an admin and the dev user as a member, made by an invite (a small new library, nothing from .devdata)");
         }
 
         await _d.LinkAsync(_proxy.Port, _proxy.Port);

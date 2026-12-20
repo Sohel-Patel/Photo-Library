@@ -72,6 +72,9 @@ public sealed class CopyServer : IAsyncDisposable
         "--StorageRoot", storageRoot,
         "--Port", port.ToString(System.Globalization.CultureInfo.InvariantCulture),
         "--ListenOnNetwork", "false",
+        // An invite (like a pairing code) needs an address a phone could use, and this server listens on this computer only: without one the
+        // admin cannot make an invite (409). The check never uses this address; a check that wants another one passes its own in extra (the last one wins).
+        "--PairingAddresses:0", $"http://127.0.0.1:{port.ToString(System.Globalization.CultureInfo.InvariantCulture)}",
         .. extra,
     ];
 

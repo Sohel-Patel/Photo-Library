@@ -4,6 +4,7 @@ using ImageMagick.Drawing;
 using PhotoLibrary.Contracts.Assets;
 using PhotoLibrary.Contracts.Auth;
 using PhotoLibrary.VisualChecks.Phone;
+using PhotoLibrary.VisualChecks.Accounts;
 
 namespace PhotoLibrary.VisualChecks;
 
@@ -30,7 +31,7 @@ public sealed class ScreenFitLibrary : IAsyncDisposable
 
     private readonly CheckRun _run;
     private readonly CancellationToken _token;
-    private DevCredentials _admin = null!;
+    private DevCredentials _member = null!;
 
     private ScreenFitLibrary(CheckRun run, StorageCopy copy, CopyServer server, DevApi api, CancellationToken token)
     {
@@ -62,9 +63,9 @@ public sealed class ScreenFitLibrary : IAsyncDisposable
     /// <summary>The number of items in the library, trash included.</summary>
     public int ItemCount { get; private set; }
 
-    /// <summary>Makes the empty server and the library. <paramref name="admin"/> is set up as the first (admin) user.</summary>
+    /// <summary>Makes the empty server and the library. <paramref name="member"/> is set up as the first (member) user.</summary>
     public static async Task<ScreenFitLibrary> CreateAsync(
-        CheckRun run, string repoRoot, DevCredentials admin, string serverName, FfmpegTools? ffmpeg, CancellationToken token)
+        CheckRun run, string repoRoot, DevCredentials member, string serverName, FfmpegTools? ffmpeg, CancellationToken token)
     {
         var copy = StorageCopy.CreateEmpty(StorageCopy.DefaultParent, StorageCopy.PrefixOfCheck3R);
         CopyServer? server = null;
@@ -73,14 +74,13 @@ public sealed class ScreenFitLibrary : IAsyncDisposable
             server = await CopyServer.StartAsync(repoRoot, copy, LongLogin, token);
             using (var setupHttp = new HttpClient { BaseAddress = server.Address })
             {
-                using var setup = await setupHttp.PostAsJsonAsync(
-                    "api/v1/setup", new SetupRequest { UserName = admin.UserName, Password = admin.Password, ServerName = serverName }, token);
-                run.Check(setup.IsSuccessStatusCode, $"The check's own server \"{serverName}\" is set up (a small new library; nothing from .devdata)");
+                await CheckAccounts.SetUpAsync(setupHttp, member, serverName, token);
+                run.Check(true, $"The check's own server \"{serverName}\" is set up: an member and the dev user as a member, made by an invite (a small new library; nothing from .devdata)");
             }
 
             var http = new HttpClient { BaseAddress = server.Address, Timeout = TimeSpan.FromMinutes(5) };
-            var api = await DevApi.LoginAsync(http, admin, token);
-            var library = new ScreenFitLibrary(run, copy, server, api, token) { _admin = admin };
+            var api = await DevApi.LoginAsync(http, member, token);
+            var library = new ScreenFitLibrary(run, copy, server, api, token) { _member = member };
             await library.FillAsync(http, ffmpeg);
             return library;
         }
@@ -98,7 +98,7 @@ public sealed class ScreenFitLibrary : IAsyncDisposable
 
     /// <summary>A second, EMPTY server ("Other PC"): another ServerId, for the question "Connect to a different server?".</summary>
     public static async Task<(StorageCopy Copy, CopyServer Server)> CreateEmptyServerAsync(
-        CheckRun run, string repoRoot, DevCredentials admin, string serverName, CancellationToken token)
+        CheckRun run, string repoRoot, string serverName, CancellationToken token)
     {
         var copy = StorageCopy.CreateEmpty(StorageCopy.DefaultParent, StorageCopy.PrefixOfCheck3R);
         CopyServer? server = null;
@@ -215,7 +215,7 @@ public sealed class ScreenFitLibrary : IAsyncDisposable
     {
         await Server.StopKeepingCopyAsync();
         Server = await CopyServer.StartAsync(repoRoot, Copy, LongLogin, _token);
-        Api = await DevApi.LoginAsync(new HttpClient { BaseAddress = Server.Address, Timeout = TimeSpan.FromMinutes(5) }, _admin, _token);
+        Api = await DevApi.LoginAsync(new HttpClient { BaseAddress = Server.Address, Timeout = TimeSpan.FromMinutes(5) }, _member, _token);
         return Server.Address;
     }
 

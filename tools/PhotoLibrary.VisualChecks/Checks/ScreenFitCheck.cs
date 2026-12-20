@@ -327,7 +327,7 @@ public sealed partial class ScreenFitCheck : IVisualCheck
         }
 
         _library = await ScreenFitLibrary.CreateAsync(run, _repoRoot, _credentials, ServerName, ffmpeg, _token);
-        (_copyB, _serverB) = await ScreenFitLibrary.CreateEmptyServerAsync(run, _repoRoot, _credentials, OtherServerName, _token);
+        (_copyB, _serverB) = await ScreenFitLibrary.CreateEmptyServerAsync(run, _repoRoot, OtherServerName, _token);
         _phonePortA = _library.Server.Address.Port;
         _phonePortB = _serverB.Address.Port;
         await _d.LinkAsync(_phonePortA, _library.Server.Address.Port);

@@ -6,6 +6,7 @@ using Microsoft.Playwright;
 using PhotoLibrary.Contracts.Auth;
 using PhotoLibrary.Contracts.Server;
 using PhotoLibrary.VisualChecks.Phone;
+using PhotoLibrary.VisualChecks.Accounts;
 
 namespace PhotoLibrary.VisualChecks.Checks;
 
@@ -104,8 +105,12 @@ public sealed partial class PhoneConnectCheck : IVisualCheck
         // Server A: a small new library (no photos) with the dev user as its admin. The app only needs to log in.
         w.CopyA = StorageCopy.CreateEmpty(StorageCopy.DefaultParent, StorageCopy.PrefixOfCheck32);
         w.ServerA = await CopyServer.StartAsync(repoRoot, w.CopyA, [], token);
-        var setupA = await SetUpAsync(w.ServerA.Address, w.Credentials.UserName, w.Credentials.Password, HomeServerName, token);
-        w.Run.Check(setupA, "Server A is set up with the dev user as its admin (a small new library, no photos)");
+        using (var httpA = new HttpClient { BaseAddress = w.ServerA.Address })
+        {
+            await CheckAccounts.SetUpAsync(httpA, w.Credentials, HomeServerName, token);
+        }
+
+        w.Run.Check(true, "Server A is set up: an admin and the dev user as a member, made by an invite (a small new library, no photos)");
         w.IdA = (await GetInfoAsync(w.ServerA.Address, token)).ServerId;
 
         w.CopyB = StorageCopy.CreateEmpty(StorageCopy.DefaultParent, StorageCopy.PrefixOfCheck32);
@@ -208,7 +213,9 @@ public sealed partial class PhoneConnectCheck : IVisualCheck
         run.Check((await w.TextAsync("home-user")).Contains(user, StringComparison.Ordinal) && await w.TextAsync("home-title") == "Settings",
             "After login the Photos tab opens first; Settings says \"Settings\" and \"Logged in as\" the dev user");
         await w.ShotAsync("5d-home");
-        var lines = w.ServerA!.RequestLines();
+        // The accounts were made before the phone came (admin login, invite, accept): look only at what the PHONE asked after that.
+        var all = w.ServerA!.RequestLines();
+        var lines = all.Skip(all.IndexOf("POST /api/v1/invites/accept") + 1).ToList();
         var login = lines.IndexOf("POST /api/v1/auth/login");
         run.Check(login > 0 && lines[login - 1] == "GET /api/v1/server/info", "Server A was asked \"who are you?\" (server/info) right before the first login");
 

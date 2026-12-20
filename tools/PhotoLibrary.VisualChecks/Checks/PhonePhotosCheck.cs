@@ -4,6 +4,7 @@ using Microsoft.Playwright;
 using PhotoLibrary.Contracts.Assets;
 using PhotoLibrary.Contracts.Auth;
 using PhotoLibrary.VisualChecks.Phone;
+using PhotoLibrary.VisualChecks.Accounts;
 
 namespace PhotoLibrary.VisualChecks.Checks;
 
@@ -75,7 +76,7 @@ public sealed partial class PhonePhotosCheck : IVisualCheck
             throw new VisualCheckException("The phone must be on the home Wi-Fi (the same network as this computer). Turn Wi-Fi on and run the check again.");
         }
 
-        var addresses = await api.GetPhoneAddressesAsync(cancellationToken);
+        var addresses = await (await DevApi.LoginAsAdminAsync(run.Server, run.Credentials, cancellationToken)).GetPhoneAddressesAsync(cancellationToken);
         var network = string.Join('.', wifi.Split('.').Take(3)) + ".";
         // The emulator is on its own virtual network (10.0.2.x), so none of the server's addresses matches it; but it always
         // reaches this computer at the fixed address 10.0.2.2 (Emulator.HostAddress). A real phone uses the matching address.
@@ -235,11 +236,8 @@ public sealed partial class PhonePhotosCheck : IVisualCheck
         w.ServerS = await CopyServer.StartAsync(repoRoot, w.Copy, ["--Auth:AccessTokenMinutes", "1"], token);
         using (var setupHttp = new HttpClient { BaseAddress = w.ServerS.Address })
         {
-            using var setup = await setupHttp.PostAsJsonAsync(
-                "api/v1/setup",
-                new SetupRequest { UserName = w.Credentials.UserName, Password = w.Credentials.Password, ServerName = SmallServerName },
-                token);
-            run.Check(setup.IsSuccessStatusCode, "The small server is set up with the dev user as its admin (a small new library, no photos yet)");
+            await CheckAccounts.SetUpAsync(setupHttp, w.Credentials, SmallServerName, token);
+            run.Check(true, "The small server is set up: an admin and the dev user as a member, made by an invite (a small new library, no photos yet)");
         }
 
         await w.WithSmallServerAsync(async (http, api) =>

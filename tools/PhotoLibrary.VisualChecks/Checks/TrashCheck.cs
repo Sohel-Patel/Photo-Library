@@ -50,7 +50,7 @@ public sealed class TrashCheck : IVisualCheck
 
     private sealed record StartupCase(DbRow Due, DbRow PowerCut, long VisibleBefore, string LibraryListing);
 
-    private sealed class Ctx(CheckRun run, IPage page, Size size, DevApi api, HttpClient http, CopyServer server, CancellationToken cancellationToken)
+    private sealed class Ctx(CheckRun run, IPage page, Size size, DevApi api, DevApi adminApi, HttpClient http, CopyServer server, CancellationToken cancellationToken)
     {
         public CheckRun Run => run;
 
@@ -59,6 +59,9 @@ public sealed class TrashCheck : IVisualCheck
         public Size Size => size;
 
         public DevApi Api => api;
+
+        /// <summary>The dev admin's login, only for <c>admin/...</c> calls (the library report).</summary>
+        public DevApi AdminApi => adminApi;
 
         public HttpClient Http => http;
 
@@ -125,8 +128,9 @@ public sealed class TrashCheck : IVisualCheck
 
             using var http = new HttpClient { BaseAddress = server.Address };
             var api = await DevApi.LoginAsync(http, run.Credentials, cancellationToken);
+            var adminApi = await DevApi.LoginAsAdminAsync(server.Address, run.Credentials, cancellationToken);
             var page = await run.NewPageAsync(size.Width, size.Height, size.IsMobile);
-            var c = new Ctx(run, page, size, api, http, server, cancellationToken);
+            var c = new Ctx(run, page, size, api, adminApi, http, server, cancellationToken);
 
             await StartupStepAsync(c, startup);
             await PageLogin.LoginAsync(run, page, server.Address);
@@ -517,7 +521,7 @@ public sealed class TrashCheck : IVisualCheck
         c.Check(Scalar(c.Copy, "SELECT COUNT(*) FROM pragma_table_info('DeletedFingerprints')") == 3,
             "forget: the fingerprint table has only 3 columns (user, fingerprint, date): no file name, no size");
 
-        var report = await c.Api.GetLibraryReportAsync(c.Token);
+        var report = await c.AdminApi.GetLibraryReportAsync(c.Token);
         var inTable = Scalar(c.Copy, "SELECT COUNT(*) FROM DeletedFingerprints");
         c.Check(report.DeletedFingerprints == inTable && report.DeletedFingerprintsPerUser.Sum(u => u.Count) == inTable && inTable >= 3,
             $"forget: the library report counts the fingerprints ({report.DeletedFingerprints}; per user: {string.Join(", ", report.DeletedFingerprintsPerUser.Select(u => $"{u.UserName} {u.Count}"))})");

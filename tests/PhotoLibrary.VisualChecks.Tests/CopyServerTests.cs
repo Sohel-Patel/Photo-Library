@@ -68,5 +68,16 @@ public sealed class CopyServerTests
         Assert.DoesNotContain(arguments, argument => argument.Contains(".devdata", StringComparison.OrdinalIgnoreCase));
     }
 
+    [Fact]
+    public void CopyServer_ArgumentsGiveAnAddressForInvites_AndACheckCanPassItsOwnAfterIt()
+    {
+        var arguments = CopyServer.BuildArguments(@"C:	nfig.json", @"C:	storage", 51234, ["--PairingAddresses:0", "http://127.0.0.1:5999"]);
+
+        var all = arguments.ToList();
+        Assert.Equal("http://127.0.0.1:51234", all[all.IndexOf("--PairingAddresses:0") + 1]);
+        Assert.True(all.LastIndexOf("--PairingAddresses:0") > all.IndexOf("--PairingAddresses:0")); // the check's own address comes later, so it wins
+        Assert.Equal("http://127.0.0.1:5999", all[all.LastIndexOf("--PairingAddresses:0") + 1]);
+    }
+
     private static string TempServerRepoRoot() => TempServer.FindRepoRoot(AppContext.BaseDirectory);
 }

@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    A ONE-TIME developer tool (task 4.6c, owner's answer Q1). It turns the dev user of the dev library `.devdata` into a
+    normal member and makes a new admin, because since 0.2.0 an admin has no library of its own. It is never shipped:
+    it is not in the installer, not in the release folder (a test guards this).
+  -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="PhotoLibrary.DevDataConvert.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\PhotoLibrary.Contracts\PhotoLibrary.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\PhotoLibrary.Data\PhotoLibrary.Data.csproj" />
+  </ItemGroup>
+
+</Project>

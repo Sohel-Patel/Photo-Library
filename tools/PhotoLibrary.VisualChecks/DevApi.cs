@@ -29,13 +29,31 @@ public sealed class DevApi
         if (!response.IsSuccessStatusCode)
         {
             throw new VisualCheckException(
-                $"Login failed ({(int)response.StatusCode}). Check {DevCredentials.UserVariable} and {DevCredentials.PasswordVariable}.");
+                $"Login failed ({(int)response.StatusCode}). Check {DevCredentials.UserVariable} and {DevCredentials.PasswordVariable} (an admin call also {DevCredentials.AdminUserVariable}, default {DevCredentials.DefaultAdminUserName}; the dev library must have been converted once by tools/PhotoLibrary.DevDataConvert).");
         }
 
         var tokens = await response.Content.ReadFromJsonAsync<TokenResponse>(cancellationToken)
             ?? throw new VisualCheckException("The login answer was empty.");
         http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", tokens.AccessToken);
         return new DevApi(http);
+    }
+
+    /// <summary>
+    /// Logs in as the dev ADMIN (PL_DEV_ADMIN_USER, same password) for <c>admin/...</c> calls (library report, phone addresses) on a server that
+    /// holds a copy of the dev library. The member's <see cref="DevApi"/> is used for everything else. Has its own connection.
+    /// </summary>
+    public static async Task<DevApi> LoginAsAdminAsync(Uri address, DevCredentials credentials, CancellationToken cancellationToken)
+    {
+        var http = new HttpClient { BaseAddress = address };
+        try
+        {
+            return await LoginAsync(http, credentials.Admin, cancellationToken);
+        }
+        catch
+        {
+            http.Dispose();
+            throw;
+        }
     }
 
     /// <summary>Every month that has photos, newest first, with its number of photos and videos.</summary>

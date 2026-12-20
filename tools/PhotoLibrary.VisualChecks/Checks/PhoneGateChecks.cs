@@ -277,7 +277,7 @@ public sealed class GateProofCheck : IVisualCheck
         }
 
         // 3. The server.
-        var report = await api.GetLibraryReportAsync(cancellationToken);
+        var report = await (await DevApi.LoginAsAdminAsync(run.Server, run.Credentials, cancellationToken)).GetLibraryReportAsync(cancellationToken);
         run.Note($"SERVER: {report.Assets} items ({report.Photos} photos, {report.Videos} videos), {report.FilesInLibrary} files, {report.DuplicateHashes} duplicates, {report.RowsWithoutFile} rows without file, {report.DeletedFingerprints} fingerprints of items deleted forever, {report.PhotosFailed + report.VideosFailed} failed posters");
         run.Check(report.DuplicateHashes == 0 && report.RowsWithoutFile == 0 && report.FilesWithoutRow == 0, "The server's library is healthy (no duplicates, no row without a file, no file without a row)");
 

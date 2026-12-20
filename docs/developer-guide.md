@@ -66,8 +66,9 @@ PowerShell window.
 | `ANDROID_HOME` | the Android SDK folder (here `D:\Android\sdk`) | the app build, `adb`, emulators, phone checks |
 | `JAVA_HOME` | the JDK 17 folder (here `D:\Android\jdk`) | the app build |
 | `ANDROID_AVD_HOME` | where virtual phones are stored (here `D:\Android\avd`) | emulators |
-| `PL_DEV_USER` | the user name of your dev account | visual checks that log in |
-| `PL_DEV_PASSWORD` | the password of your dev account | visual checks that log in |
+| `PL_DEV_USER` | the user name of your dev MEMBER (it owns the photos of the dev library; here the old dev user `devadmin`) | visual checks that log in |
+| `PL_DEV_PASSWORD` | the password of the dev member, and of the dev admin too | visual checks that log in |
+| `PL_DEV_ADMIN_USER` | optional, the user name of the dev ADMIN (default `dev-server-admin`; never the same as `PL_DEV_USER`) | admin calls of the checks, the one-time conversion (3.4a) |
 | `PL_ANDROID_KEYSTORE` | the full path of the release key file | signed Release build (section 8) |
 | `PL_ANDROID_KEYSTORE_PASSWORD` | the key's password | signed Release build (section 8) |
 | `PL_ANDROID_KEY_ALIAS` | optional, the key's alias (default `photolibrary`) | signed Release build |
@@ -191,9 +192,10 @@ PhotoLibraryDev/
     PhotoLibrary.Web            Blazor WebAssembly app (the browser client)
     PhotoLibrary.Mobile         the Android app (.NET MAUI Blazor Hybrid, Android only)
     PhotoLibrary.Backup         the phone's backup rules in plain C# (list, scan, fingerprints, engine). No Android code
-  tests/                        xUnit projects: Core, Server, UI, Mobile, Backup, VisualChecks (tests of the check tool)
+  tests/                        xUnit projects: Core, Server, UI, Mobile, Backup, VisualChecks (tests of the check tool), DevDataConvert (tests of the conversion tool)
   tools/
     PhotoLibrary.UploadTool     command line: upload a folder of photos to a server over tus
+    PhotoLibrary.DevDataConvert one-time developer tool: turns the dev user of `.devdata` into a member and makes a dev admin (3.4a); never shipped
     PhotoLibrary.VisualChecks   the visual checks (Playwright + adb): one class per task in Checks/
   .devdata/                     the dev server's storage (NOT in git)
 ```
@@ -251,8 +253,8 @@ To start from an empty server, **rename, don't delete** (so you can get it back)
 1. Stop the server (Ctrl+C).
 2. `Rename-Item .devdata .devdata-old` **(changes things)**
 3. Start the server. With no data it starts in **setup mode**: open `http://localhost:5080` and the setup wizard asks for
-   the storage folder, your admin account, a server name and a limit. Choose the same user name and password you keep in
-   `PL_DEV_USER` / `PL_DEV_PASSWORD`, so the visual checks can log in.
+   the storage folder, your admin account, a server name and a limit. This account is the dev ADMIN: use `PL_DEV_ADMIN_USER` (default `dev-server-admin`) and `PL_DEV_PASSWORD`.
+   Then make the dev MEMBER with an invite (3.4), with `PL_DEV_USER` and the same password, so the visual checks can log in.
 4. Happy with it? Delete `.devdata-old` later. Not happy? Stop the server, delete the new `.devdata`, rename back.
 
 To fill a new server with photos from a folder of test photos (your own folder; the tool only reads it):
@@ -426,11 +428,54 @@ information, not tested on a Jio router.
 **FFmpeg on an installed server (optional).** The server makes small pictures for videos only if FFmpeg is found. Without it videos still work and show a grey box in the grid. A Windows service does not see a user's personal PATH, so on an installed server put the full path of `ffmpeg.exe` in `C:\ProgramData\PhotoLibrary\config.json` as `"FfmpegPath"` (write backslashes twice), then restart the **PhotoLibrary** service. (The README for family members does not mention this on purpose; the licence question of bundling FFmpeg is on the Backlog.)
 
 
-### 3.4 The dev login
+### 3.4 The dev accounts (admin and member)
 
-The dev account is the admin you made in the setup wizard (3.3). Its name and password are in `PL_DEV_USER` and
-`PL_DEV_PASSWORD`. The checks read them from the environment and never print them. Forgot the password? Reset `.devdata` as
-above (3.3).
+Since release 0.2.0 an admin runs the server and owns no photos, and a member owns the photos (docs/tasks/4.6-phase-4c-overview.md).
+So there are TWO dev accounts, with clear, separate names. The checks read the variables from the environment and never print them.
+
+| Account | Name | Password | What it is for |
+| --- | --- | --- | --- |
+| **dev member** | `PL_DEV_USER` (on this PC the old dev user `devadmin`: it owns the photos of the dev library, and a name cannot change because the library folder is named after it) | `PL_DEV_PASSWORD` | web login, phone login, photos, trash, uploads, `server/status` |
+| **dev admin** | `PL_DEV_ADMIN_USER`, default `dev-server-admin` | the same `PL_DEV_PASSWORD` | only `admin/...` calls (library report, phone addresses) on the dev library |
+
+The two names must differ (the check tool refuses to start otherwise). Forgot the password? Reset `.devdata` as above (3.3).
+
+**The checks' own servers** (3.2, 3.3 Part B, 3.4, 3.5, 3.7, 3.8, 3.R, 3.R-web) are new and empty. `VisualChecks/Accounts/CheckAccounts.cs` sets
+them up like a family does: the setup makes the admin `check-admin` (a random password that is never shown), the admin makes an invite, and the
+dev member accepts it with `PL_DEV_USER` / `PL_DEV_PASSWORD`. So the member's name must follow the member rules (3 to 32 characters: letters,
+digits, space, `.`, `-`, `_`). A check uses the admin only for `admin/...` calls; the member does everything else.
+
+**The dev library `.devdata`** was converted ONCE on 2026-12-20 by `tools/PhotoLibrary.DevDataConvert` (3.4a). Its checks (2.4 to 2.7, 3.3 Part A)
+log in as the dev member; admin calls on a copy of it (the library report, the phone addresses) log in as the dev admin.
+
+### 3.4a The one-time conversion of `.devdata` (task 4.6c)
+
+Only needed again if `.devdata` is made new from an OLD copy (one whose only admin owns the photos). The tool is for developers: it is
+**not** in the installer, the release folder or the apps (a test guards this). What it does, in this order:
+
+1. **Refuses** unless: the folder is exactly `<repo>\.devdata`; nothing answers on the dev port (read from the server's `appsettings.json`);
+   no other program holds the database; the database already has the `AddFamilyAccounts` migration (it never migrates; start the dev server
+   once, which also copies the database to `.devdata\backups\db`, then stop it); and the dev user is the ONLY admin.
+2. **Backup first:** the database is copied with SQLite's backup API to `.local\devdata-backup\library-<yyyyMMdd-HHmmss>.db` (one single file),
+   opened again, and its row counts and SQLite's integrity check are compared. No good copy, no change.
+3. **One transaction**, through ASP.NET Core Identity: the dev user loses the `Admin` role and gets `User`; its refresh tokens are ended (else
+   the old admin tokens would live on); the new admin (`PL_DEV_ADMIN_USER`, password `PL_DEV_PASSWORD`) is made and gets `Admin`. If any
+   other table would change, nothing is saved.
+4. **Proof:** the row counts of every table before and after (only `AspNetUsers`, `AspNetUserRoles`, `AspNetRoles` and `RefreshTokens` may
+   differ) and the number of files in `library` and `thumbs` before and after (must be the same; the tool never writes there).
+5. A second run says "Already converted" and changes nothing (not even a backup).
+
+```powershell
+# try it first on a copy (a migrated copy of the database and 120 sample files in .local\devdata-trial)
+dotnet run --project tools/PhotoLibrary.DevDataConvert -- --make-trial-copy
+dotnet run --project tools/PhotoLibrary.DevDataConvert -- --trial
+# the real run: the dev server must be STOPPED
+dotnet run --project tools/PhotoLibrary.DevDataConvert
+```
+
+**Put the backup copy back** (only if something looks wrong; the dev server stopped): copy
+`.local\devdata-backup\library-<time>.db` over `.devdata\data\library.db` and delete `library.db-wal` and `library.db-shm` next to it.
+The copy is the state before the conversion (it already has the 0.2.0 migration, as the tool requires).
 
 ---
 
