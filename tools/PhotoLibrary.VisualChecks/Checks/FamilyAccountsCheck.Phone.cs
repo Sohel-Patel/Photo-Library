@@ -73,6 +73,8 @@ public sealed partial class FamilyAccountsCheck
         await run.ScreenshotAsync(page, "B6-delete-blocked-phone.png");
         run.Check(await NothingSticksOutAsync(page), $"{PhoneTag} nothing sticks out to the side");
 
+        await InvitesPhoneAsync(page, token);
+
         // Report page.
         await page.GetByTestId("nav-report").TapAsync();
         await page.GetByTestId("report-totals").WaitForAsync(Opts);

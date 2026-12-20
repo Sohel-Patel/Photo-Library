@@ -1,0 +1,191 @@
+@page "/admin/invites"
+@attribute [Authorize(Roles = Roles.Admin)]
+@implements IDisposable
+@using PhotoLibrary.Contracts.Invites
+@using PhotoLibrary.UI.Admin
+@using PhotoLibrary.Web.Pairing
+@inject AdminClient Client
+@inject TimeProvider Time
+
+<PageTitle>Invites - PhotoLibrary</PageTitle>
+
+@* Invites for new family members (task 4.6f). An invite is made only after a click, never when the page opens (same as "Connect a phone").
+   Leaving the page does NOT cancel an invite: it works once, ends after a while, and can be cancelled in the list below. *@
+<h1>Invites</h1>
+<p class="hint invites-intro">Each person in your family gets their own account from an invite. Make one invite for each person. It works once and ends after a while.</p>
+
+<ol class="pair-steps" data-testid="invite-steps">
+    <li>Install the PhotoLibrary app on the Android phone.</li>
+    <li>Open it and tap <strong>Scan QR code</strong>.</li>
+    <li>Point the phone at the code on this page, then choose a name and a password.</li>
+</ol>
+
+@if (_state is not null)
+{
+    @if (_state.Stage == InviteStage.Making)
+    {
+        <p class="status-text" data-testid="invite-making" role="status">Making an invite...</p>
+    }
+    else
+    {
+        <form class="invite-form" @onsubmit="MakeAsync" @onsubmit:preventDefault>
+            <label for="invite-label">Who is it for? (optional)</label>
+            <input id="invite-label" type="text" maxlength="@InviteCreateRequest.MaxLabelLength" autocomplete="off" autocapitalize="none"
+                   placeholder="For example: Mum" data-testid="invite-label" @bind="_state.Label" @bind:event="oninput" />
+            <p class="hint">Only you see this note. The person chooses their own name in the app.</p>
+            @if (_state.Stage == InviteStage.Waiting)
+            {
+                <p class="hint" data-testid="invite-another-hint">Making another invite hides the code below. The first invite stays open until it ends or you cancel it in the list.</p>
+            }
+            <button type="submit" class="pair-button" data-testid="make-invite">@(_state.Stage == InviteStage.Waiting ? "Make another invite" : "Make an invite")</button>
+        </form>
+    }
+
+    @switch (_state.Stage)
+    {
+        case InviteStage.Waiting:
+            <div class="pair-box invite-box" data-testid="invite-waiting">
+                @if (_qr is not null)
+                {
+                    <img class="pair-qr" src="@_qr" alt="QR code of the invite" data-testid="invite-qr" />
+                }
+                @if (_state.ShownLabel is not null)
+                {
+                    <p class="pair-result" data-testid="invite-shown-label">Invite for <strong>@_state.ShownLabel</strong></p>
+                }
+                <p class="pair-countdown" data-testid="invite-countdown">This invite works for <strong>@_state.TimeLeftText</strong> more.</p>
+                <p class="hint">It works once. It logs a new account in, so do not share a picture of it. You can leave this page: the invite stays open until it is used, ends or you cancel it below.</p>
+                <div class="pair-addresses" data-testid="invite-addresses">
+                    <p class="hint">If the scanner does not work, you can type one of these addresses in the app instead:</p>
+                    @foreach (var address in _state.Addresses)
+                    {
+                        <p class="phone-address" data-testid="invite-address">@address</p>
+                    }
+                </div>
+            </div>
+            break;
+
+        case InviteStage.Used:
+            <div class="pair-box invite-box" data-testid="invite-used" role="status">
+                <p class="pair-result">@(string.IsNullOrWhiteSpace(_state.UsedBy) ? "The invite was used." : $"{_state.UsedBy} joined with this invite.")</p>
+            </div>
+            break;
+
+        case InviteStage.Expired:
+            <div class="pair-box invite-box" data-testid="invite-expired" role="status">
+                <p class="pair-result">This invite has expired. Make a new one.</p>
+            </div>
+            break;
+
+        case InviteStage.Cancelled:
+            <div class="pair-box invite-box" data-testid="invite-cancelled" role="status">
+                <p class="pair-result">This invite was cancelled.</p>
+            </div>
+            break;
+
+        case InviteStage.Problem:
+            <div class="pair-box invite-box" data-testid="invite-problem">
+                <div class="error-box" role="alert" data-testid="invite-message">@_state.Message</div>
+            </div>
+            break;
+    }
+
+    @if (_state.Message is not null && _state.Stage != InviteStage.Problem)
+    {
+        <div class="error-box" role="alert" data-testid="invite-message">@_state.Message</div>
+    }
+
+    <h2 class="invites-heading">Your invites</h2>
+    @if (_state.Loading)
+    {
+        <p class="status-text" data-testid="invites-loading" role="status">Loading...</p>
+    }
+    else if (_state.LoadError is not null)
+    {
+        <div class="error-box" role="alert" data-testid="invites-load-error">@_state.LoadError <button type="button" class="button-secondary" @onclick="ReloadAsync">Try again</button></div>
+    }
+    else if (_state.Invites.Count == 0)
+    {
+        <p class="hint" data-testid="invites-empty">No invites yet.</p>
+    }
+    else
+    {
+        <ul class="invite-list" data-testid="invite-list">
+            @foreach (var invite in _state.Invites)
+            {
+                var status = AdminTexts.InviteStatus(invite, _state.Now);
+                <li class="invite-item" data-testid="invite-item" data-invite-state="@invite.State">
+                    <div class="invite-item-text">
+                        <span class="invite-item-name" data-testid="invite-item-name">@AdminTexts.InviteName(invite)</span>
+                        <span class="invite-item-status" data-testid="invite-item-status">@status</span>
+                    </div>
+                    @if (AdminTexts.CanCancelInvite(invite, _state.Now))
+                    {
+                        <button type="button" class="button-secondary" data-testid="invite-cancel" @onclick="() => CancelAsync(invite.Id)">Cancel invite</button>
+                    }
+                </li>
+            }
+        </ul>
+    }
+}
+
+@code {
+    private InvitesPageState? _state;
+    private string? _qr;
+    private string? _qrFor;
+    private readonly CancellationTokenSource _closed = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        _state = new InvitesPageState(Client, Time);
+        _state.Changed += OnChanged;
+        _ = RunTickerAsync(_closed.Token);
+        await _state.LoadAsync(_closed.Token); // only the list; no invite is made until the admin clicks
+    }
+
+    private void OnChanged()
+    {
+        // The picture is made again only when the invite changed (not every second).
+        var link = _state!.Link;
+        if (!string.Equals(_qrFor, link, StringComparison.Ordinal))
+        {
+            _qrFor = link;
+            _qr = link is null ? null : QrImage.ToDataUri(link);
+        }
+
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private Task MakeAsync() => _state!.MakeAsync(_closed.Token);
+
+    private Task CancelAsync(Guid id) => _state!.CancelAsync(id, _closed.Token);
+
+    private Task ReloadAsync() => _state!.LoadAsync(_closed.Token);
+
+    /// <summary>Once a second: the time left, and (every two seconds) the question to the server.</summary>
+    private async Task RunTickerAsync(CancellationToken token)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(token))
+            {
+                await _state!.TickAsync(token);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The page was closed.
+        }
+    }
+
+    public void Dispose()
+    {
+        _closed.Cancel();
+        if (_state is not null)
+        {
+            _state.Changed -= OnChanged;
+            _state.Leave(); // nothing is cancelled: the invites stay open
+        }
+    }
+}

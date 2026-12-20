@@ -47,15 +47,18 @@ else
 
 @if (Wizard.LoginProblem is null)
 {
-    <p data-testid="connect-phone-text">
-        Using the Android app? <a class="tap-link" href="connect-phone" data-testid="connect-phone-link">Connect a phone</a> with a QR code.
+    <h2 class="phone-heading">Invite your family</h2>
+    <p data-testid="invite-text">
+        The admin account is only for running the server, so it has no photos. Next, invite your family, and yourself, with a QR code.
+        Each person joins with the Android app and gets their own account.
     </p>
+    <p><a class="tap-link" href="admin/invites" data-testid="invite-link">Invite a family member</a></p>
 }
 
 <div class="wizard-nav">
     @if (Wizard.LoginProblem is null)
     {
-        <button type="button" class="wizard-next" @onclick="OnOpenApp">Open my photos</button>
+        <button type="button" class="wizard-next" @onclick="OnOpenApp">Open the admin pages</button>
     }
     else
     {
@@ -67,7 +70,7 @@ else
     [Parameter, EditorRequired]
     public SetupWizard Wizard { get; set; } = default!;
 
-    /// <summary>"Open my photos": the person is logged in, go to the home page.</summary>
+    /// <summary>"Open the admin pages": the admin is logged in, go to the home page (it sends the admin to the users page).</summary>
     [Parameter]
     public EventCallback OnOpenApp { get; set; }
 

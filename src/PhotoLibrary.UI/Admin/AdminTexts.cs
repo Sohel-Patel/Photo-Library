@@ -1,4 +1,5 @@
 using System.Globalization;
+using PhotoLibrary.Contracts.Invites;
 using PhotoLibrary.UI.Setup;
 
 namespace PhotoLibrary.UI.Admin;
@@ -77,4 +78,40 @@ public static class AdminTexts
         phones == 0
             ? $"{userName} had no phone logged in. Nothing else changed."
             : $"{userName} is signed out of {Phones(phones)}.";
+
+    // ---- the invites page (task 4.6f) ----
+
+    /// <summary>The name of an invite in the list: the admin's label, or "No label".</summary>
+    public static string InviteName(InviteListItem invite) =>
+        string.IsNullOrWhiteSpace(invite.Label) ? "No label" : invite.Label;
+
+    /// <summary>
+    /// What the list says about one invite: "Waiting, 42 minutes left", "Used by anna", "Expired", "Cancelled".
+    /// A waiting invite whose time is over reads "Expired" at once (the page does not wait for the next answer of the server).
+    /// </summary>
+    public static string InviteStatus(InviteListItem invite, DateTimeOffset now)
+    {
+        switch (invite.State)
+        {
+            case InviteStates.Used:
+                return string.IsNullOrWhiteSpace(invite.UsedByUserName) ? "Used" : $"Used by {invite.UsedByUserName}";
+            case InviteStates.Cancelled:
+                return "Cancelled";
+            case InviteStates.Expired:
+                return "Expired";
+        }
+
+        var left = invite.ExpiresAtUtc - now;
+        if (left <= TimeSpan.Zero)
+        {
+            return "Expired";
+        }
+
+        var minutes = (int)Math.Ceiling(left.TotalMinutes);
+        return minutes == 1 ? "Waiting, 1 minute left" : string.Create(CultureInfo.InvariantCulture, $"Waiting, {minutes} minutes left");
+    }
+
+    /// <summary>True while the list still offers "Cancel" for this invite.</summary>
+    public static bool CanCancelInvite(InviteListItem invite, DateTimeOffset now) =>
+        invite.State == InviteStates.Waiting && invite.ExpiresAtUtc > now;
 }

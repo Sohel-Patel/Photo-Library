@@ -41,6 +41,7 @@ public sealed partial class FamilyAccountsCheck
         await AdminHasNoPhotosAsync(admin);
         await MemberSidesAsync(memberPage);
         await AdminPasswordPageAsync(admin);
+        await InvitesDesktopAsync(admin, token);
     }
 
     // ---- 1. the admin's top bar and where Photos / Trash / Connect a phone lead ----
@@ -188,6 +189,7 @@ public sealed partial class FamilyAccountsCheck
         await ConfirmAsync(page);
         await WaitForDialogGoneAsync(page);
         await NoticeAsync(page);
+        await WaitForTextAsync(Item(page, _anna.UserName, false).GetByTestId("row-quota"), "No limit"); // the notice shows before the list is read again
         run.Check((await ApiUserAsync(_anna.UserName)).QuotaBytes is null
                   && (await Item(page, _anna.UserName, false).GetByTestId("row-quota").InnerTextAsync()).Trim() == "No limit",
             $"{Tag} \"No limit\" removes it: the API and the row say no limit");
@@ -266,6 +268,7 @@ public sealed partial class FamilyAccountsCheck
         await ConfirmAsync(admin);
         await WaitForDialogGoneAsync(admin);
         await NoticeAsync(admin);
+        await WaitForTextAsync(Item(admin, _member.UserName, false).GetByTestId("row-status"), "On"); // the notice shows before the list is read again
         run.Check((await ApiUserAsync(_member.UserName)).Enabled && (await Item(admin, _member.UserName, false).GetByTestId("row-status").InnerTextAsync()).Trim() == "On",
             $"{Tag} turned on again: the API and the row say On");
         await member.GetByLabel("Password", new PageGetByLabelOptions { Exact = true }).FillAsync(_member.Password);

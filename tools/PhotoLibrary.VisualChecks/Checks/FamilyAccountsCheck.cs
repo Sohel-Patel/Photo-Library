@@ -76,7 +76,8 @@ public sealed partial class FamilyAccountsCheck : IVisualCheck
         {
             // A long login (2 hours), so a slow run never meets an access token that ended; many logins a minute from this computer.
             server = await CopyServer.StartAsync(
-                repoRoot, copy, ["--Auth:AccessTokenMinutes", "120", "--Auth:LoginAttemptsPerMinute", "1000"], cancellationToken);
+                repoRoot, copy,
+                ["--Auth:AccessTokenMinutes", "120", "--Auth:LoginAttemptsPerMinute", "1000", "--PairingAddresses:0", FixedInviteAddress], cancellationToken);
             _server = server.Address;
             _anonymous = new HttpClient { BaseAddress = server.Address };
             await SetUpFamilyAsync(copy, cancellationToken);
@@ -248,6 +249,10 @@ public sealed partial class FamilyAccountsCheck : IVisualCheck
 
     private static async Task WaitForDialogGoneAsync(IPage page) => await page.GetByTestId("confirm-dialog").WaitForAsync(Gone);
 
+
+    /// <summary>Waits until an element's text (trimmed) is exactly <paramref name="text"/>. The "saved" notice appears BEFORE the page has read the list again, so a step that reads the row right after the notice can see the old text.</summary>
+    private static Task WaitForTextAsync(ILocator element, string text) =>
+        Assertions.Expect(element).ToHaveTextAsync(new System.Text.RegularExpressions.Regex($@"^\s*{System.Text.RegularExpressions.Regex.Escape(text)}\s*$"), new LocatorAssertionsToHaveTextOptions { Timeout = 30_000 });
     private static async Task<string> NoticeAsync(IPage page)
     {
         var notice = page.GetByTestId("users-notice");

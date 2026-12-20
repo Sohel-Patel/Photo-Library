@@ -1,0 +1,13 @@
+@page "/invite"
+@layout CenteredLayout
+
+<PageTitle>Join with an invite - PhotoLibrary</PageTitle>
+
+@* A phone's camera app opens the QR code of an invite as this web link. This page only tells the person what to do.
+   It never reads the part of the address after "#" (the secret code is there; a browser does not send it to the server). *@
+<p class="brand">PhotoLibrary</p>
+<h1>Use the app to join</h1>
+<p data-testid="invite-instructions">
+    Open the <strong>PhotoLibrary app</strong> on your phone and tap <strong>Scan QR code</strong>, then point the phone at the code again.
+</p>
+<p class="hint">This page cannot make your account. The invite was not used.</p>

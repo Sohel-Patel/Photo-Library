@@ -755,3 +755,67 @@ input[type=checkbox] {
 .report-facts {
     max-width: 60rem;
 }
+
+/* ---- The admin's invites page (task 4.6f) ---- */
+
+.invites-intro {
+    max-width: 60ch;
+    margin-bottom: 12px;
+}
+
+.invite-form {
+    display: grid;
+    gap: 8px;
+    max-width: 420px;
+    margin-bottom: 16px;
+}
+
+.invite-form .hint {
+    margin: 0;
+}
+
+.invite-box {
+    margin-bottom: 16px;
+}
+
+.invites-heading {
+    margin: 24px 0 8px;
+    font-size: 1.125rem;
+}
+
+.invite-list {
+    display: grid;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    max-width: 640px;
+    list-style: none;
+}
+
+.invite-item {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    padding: 10px 12px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+}
+
+.invite-item-text {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+}
+
+.invite-item-name {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.invite-item-status {
+    color: var(--muted);
+    overflow-wrap: anywhere;
+}

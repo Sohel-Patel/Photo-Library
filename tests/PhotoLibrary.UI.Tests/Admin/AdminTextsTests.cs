@@ -49,3 +49,55 @@ public sealed class AdminTextsTests
         Assert.Equal("3 phones", AdminTexts.Phones(3));
     }
 }
+
+public sealed class InviteTextsTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 12, 20, 12, 0, 0, TimeSpan.Zero);
+
+    private static PhotoLibrary.Contracts.Invites.InviteListItem Item(string state, int endsInMinutes, string? label = "Mum", string? usedBy = null) =>
+        new(Guid.NewGuid(), label, Now.AddMinutes(-5), Now.AddMinutes(endsInMinutes), state, usedBy);
+
+    [Theory]
+    [InlineData("Mum", "Mum")]
+    [InlineData(null, "No label")]
+    [InlineData("  ", "No label")]
+    public void InviteName_IsTheLabelOrNoLabel(string? label, string expected) =>
+        Assert.Equal(expected, AdminTexts.InviteName(Item("Waiting", 10, label)));
+
+    [Fact]
+    public void Waiting_SaysTheMinutesLeft() =>
+        Assert.Equal("Waiting, 42 minutes left", AdminTexts.InviteStatus(Item("Waiting", 42), Now));
+
+    [Fact]
+    public void Waiting_LastMinute_IsSingular() =>
+        Assert.Equal("Waiting, 1 minute left", AdminTexts.InviteStatus(Item("Waiting", 1), Now));
+
+    [Fact]
+    public void WaitingButTimeIsOver_ReadsExpiredAtOnce() =>
+        Assert.Equal("Expired", AdminTexts.InviteStatus(Item("Waiting", -1), Now));
+
+    [Fact]
+    public void Used_NamesTheNewMember() =>
+        Assert.Equal("Used by anna", AdminTexts.InviteStatus(Item("Used", -2, usedBy: "anna"), Now));
+
+    [Fact]
+    public void Used_WhenTheMemberWasDeleted_JustSaysUsed() =>
+        Assert.Equal("Used", AdminTexts.InviteStatus(Item("Used", -2), Now));
+
+    [Fact]
+    public void ExpiredAndCancelled_AreSaidPlainly()
+    {
+        Assert.Equal("Expired", AdminTexts.InviteStatus(Item("Expired", -9), Now));
+        Assert.Equal("Cancelled", AdminTexts.InviteStatus(Item("Cancelled", 30), Now));
+    }
+
+    [Fact]
+    public void OnlyAWaitingInviteWithTimeLeft_CanBeCancelled()
+    {
+        Assert.True(AdminTexts.CanCancelInvite(Item("Waiting", 10), Now));
+        Assert.False(AdminTexts.CanCancelInvite(Item("Waiting", -1), Now));
+        Assert.False(AdminTexts.CanCancelInvite(Item("Used", 10), Now));
+        Assert.False(AdminTexts.CanCancelInvite(Item("Cancelled", 10), Now));
+        Assert.False(AdminTexts.CanCancelInvite(Item("Expired", -10), Now));
+    }
+}

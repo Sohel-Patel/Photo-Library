@@ -1,6 +1,7 @@
 using System.Net.Http.Json;
 using PhotoLibrary.Contracts.Admin;
 using PhotoLibrary.Contracts.Admin.Users;
+using PhotoLibrary.Contracts.Invites;
 using PhotoLibrary.UI.Setup;
 
 namespace PhotoLibrary.UI.Admin;
@@ -42,4 +43,22 @@ public sealed class AdminClient(HttpClient http)
 
     public Task<ApiOutcome<Unit>> DeleteAsync(Guid userId, CancellationToken cancellationToken) =>
         ApiOutcome.SendAsync<Unit>(() => http.DeleteAsync($"api/v1/admin/users/{userId:D}", cancellationToken), cancellationToken);
+
+    // ---- invites (task 4.6f) ----
+
+    /// <summary>Makes an invite. A blank label is sent as "no label". 409 means: no address a phone could use.</summary>
+    public Task<ApiOutcome<InviteCreatedResponse>> CreateInviteAsync(string? label, CancellationToken cancellationToken)
+    {
+        var text = string.IsNullOrWhiteSpace(label) ? null : label.Trim();
+        return ApiOutcome.SendAsync<InviteCreatedResponse>(
+            () => http.PostAsJsonAsync("api/v1/admin/invites", new InviteCreateRequest { Label = text }, cancellationToken), cancellationToken);
+    }
+
+    /// <summary>Open and recent invites. Never the secret code.</summary>
+    public Task<ApiOutcome<List<InviteListItem>>> GetInvitesAsync(CancellationToken cancellationToken) =>
+        ApiOutcome.SendAsync<List<InviteListItem>>(() => http.GetAsync("api/v1/admin/invites", cancellationToken), cancellationToken);
+
+    /// <summary>Cancels an invite nobody used yet (409: a phone used it already).</summary>
+    public Task<ApiOutcome<Unit>> CancelInviteAsync(Guid inviteId, CancellationToken cancellationToken) =>
+        ApiOutcome.SendAsync<Unit>(() => http.DeleteAsync($"api/v1/admin/invites/{inviteId:D}", cancellationToken), cancellationToken);
 }

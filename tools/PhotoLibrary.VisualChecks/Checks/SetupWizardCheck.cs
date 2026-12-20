@@ -147,6 +147,9 @@ public sealed class SetupWizardCheck : IVisualCheck
         run.Check(ConfigHasStorageRoot(server), $"[{size}] the config file now has the chosen folder, and the folder has its database");
 
         // ---------- Step 2: the admin account ----------
+        var adminWords = await page.Locator("[data-testid=admin-explain]").InnerTextAsync();
+        run.Check(adminWords.Contains("only for running the server", StringComparison.Ordinal) && adminWords.Contains("invite your family", StringComparison.Ordinal),
+            $"[{size}] step 2 says the admin account is only for running the server and that the family joins with an invite");
         run.Check(await NoSideScrollAsync(), $"[{size}] step 2: nothing sticks out to the side");
         await ShotAsync("admin");
 
@@ -290,23 +293,25 @@ public sealed class SetupWizardCheck : IVisualCheck
         run.Note(hasAddress
             ? $"phone address: {await page.Locator("[data-testid=phone-address]").First.InnerTextAsync()}"
             : "no phone address (see the message on the page)");
+        run.Check(await page.Locator("[data-testid=invite-link]").CountAsync() == 1 && await page.Locator("[data-testid=connect-phone-link]").CountAsync() == 0
+            && (await page.Locator("[data-testid=invite-link]").GetAttributeAsync("href")) == "admin/invites",
+            $"[{size}] step 5 links to \"Invite a family member\" (the Invites page), not to \"Connect a phone\"");
         run.Check(await Button(page, "Back").CountAsync() == 0, $"[{size}] step 5 has no Back button (the account exists now)");
         run.Check(await NoSideScrollAsync(), $"[{size}] step 5: nothing sticks out to the side");
         await ShotAsync("done");
 
-        await Button(page, "Open my photos").ClickAsync();
-        await StepAsync(run, $"[{size}] \"Open my photos\": the home page shows the photos page for the admin (no photos yet), and the top bar shows the server name", async () =>
+        await Button(page, "Open the admin pages").ClickAsync();
+        await StepAsync(run, $"[{size}] \"Open the admin pages\": the admin lands on the users page (no photos page), and the top bar shows the server name", async () =>
         {
-            await page.WaitForURLAsync(run.Url("/"), new PageWaitForURLOptions { Timeout = 30_000 });
+            await page.WaitForURLAsync(run.Url("/admin/users"), new PageWaitForURLOptions { Timeout = 30_000 });
             await WaitForHomeAsync(page);
-            await page.GetByText("No photos yet").WaitForAsync(new LocatorWaitForOptions { Timeout = 30_000 });
             return (await page.Locator("[data-testid=server-name]").InnerTextAsync()).Trim() == "Check server";
         });
         await ShotAsync("home");
 
         // ---------- After setup ----------
         await page.ReloadAsync();
-        await StepAsync(run, $"[{size}] reload: still logged in, the home page shows the photos page for the admin", async () =>
+        await StepAsync(run, $"[{size}] reload: still logged in, the admin is on the users page", async () =>
         {
             await WaitForHomeAsync(page);
             return true;
@@ -315,9 +320,9 @@ public sealed class SetupWizardCheck : IVisualCheck
         // The wizard asks setup/state, gets 409 ("setup is done") and goes to the home page: that answer is expected.
         run.ExpectErrorAnswer("/api/v1/setup/state", 409);
         await page.GotoAsync(run.Url("/setup"));
-        await StepAsync(run, $"[{size}] /setup after setup goes to the home page", async () =>
+        await StepAsync(run, $"[{size}] /setup after setup goes on to the admin's users page", async () =>
         {
-            await page.WaitForURLAsync(run.Url("/"), new PageWaitForURLOptions { Timeout = 30_000 });
+            await page.WaitForURLAsync(run.Url("/admin/users"), new PageWaitForURLOptions { Timeout = 30_000 });
             await WaitForHomeAsync(page);
             return true;
         });
@@ -381,11 +386,11 @@ public sealed class SetupWizardCheck : IVisualCheck
     private static ILocator Button(IPage page, string name) =>
         page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = name, Exact = true });
 
-    /// <summary>Waits for the home page of the logged-in admin: the "Photos" heading, and the admin's name in the top bar.</summary>
+    /// <summary>Waits for the page of the logged-in admin: the "Users" heading (the admin has no photos, task 4.6e), and the admin's name in the top bar.</summary>
     private static async Task WaitForHomeAsync(IPage page)
     {
         var timeout = new LocatorWaitForOptions { Timeout = 30_000 };
-        await page.GetByRole(AriaRole.Heading, new PageGetByRoleOptions { Name = "Photos", Exact = true }).WaitForAsync(timeout);
+        await page.GetByRole(AriaRole.Heading, new PageGetByRoleOptions { Name = "Users", Exact = true }).WaitForAsync(timeout);
         await page.GetByTestId("user-name").Filter(new LocatorFilterOptions { HasTextString = "admin" }).WaitForAsync(timeout);
     }
 

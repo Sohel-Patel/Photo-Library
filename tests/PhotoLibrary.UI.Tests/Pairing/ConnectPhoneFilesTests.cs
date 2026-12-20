@@ -48,11 +48,11 @@ public sealed class ConnectPhoneFilesTests
     }
 
     [Fact]
-    public void SetupWizardsLastPage_HasOnlyALink_NoQrCode()
+    public void SetupWizardsLastPage_HasOnlyAnInviteLink_NoQrCode()
     {
         var done = Web("Pages", "Setup", "DoneStep.razor");
 
-        Assert.Contains("href=\"connect-phone\"", done, StringComparison.Ordinal);
+        Assert.Contains("href=\"admin/invites\"", done, StringComparison.Ordinal); // since 4.6f the admin invites people; "Connect a phone" is for members
         Assert.Contains("class=\"tap-link\"", done, StringComparison.Ordinal); // a phone-sized tap target (found by check 3.R-web)
         Assert.Contains(".tap-link", Web("wwwroot", "css", "app.css"), StringComparison.Ordinal);
         Assert.DoesNotContain("QrImage", done, StringComparison.Ordinal);

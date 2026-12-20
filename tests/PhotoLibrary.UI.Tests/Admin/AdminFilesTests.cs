@@ -12,6 +12,7 @@ public sealed class AdminFilesTests
     [Theory]
     [InlineData("Admin/UsersPage.razor", "@page \"/admin/users\"")]
     [InlineData("Admin/ReportPage.razor", "@page \"/admin/report\"")]
+    [InlineData("Admin/InvitesPage.razor", "@page \"/admin/invites\"")]
     public void AdminPages_NeedTheAdminRole(string file, string route)
     {
         var page = Web("Pages", file);
@@ -62,6 +63,7 @@ public sealed class AdminFilesTests
 
         Assert.Contains("href=\"admin/users\"", admin, StringComparison.Ordinal);
         Assert.Contains("href=\"admin/report\"", admin, StringComparison.Ordinal);
+        Assert.Contains("href=\"admin/invites\"", admin, StringComparison.Ordinal);
         Assert.DoesNotContain("href=\"trash\"", admin, StringComparison.Ordinal);
         Assert.DoesNotContain("connect-phone", admin, StringComparison.Ordinal);
         Assert.Contains("href=\"trash\"", member, StringComparison.Ordinal);
@@ -109,5 +111,80 @@ public sealed class AdminFilesTests
 
         Assert.Contains("Session.LoggedOutNotice", page, StringComparison.Ordinal);
         Assert.Contains("data-testid=\"login-notice\"", page, StringComparison.Ordinal);
+    }
+}
+
+/// <summary>The invites page, the /invite page and the setup wizard's words, read as plain text (a browser is used by checks 4.6 and 2.3).</summary>
+public sealed class InviteFilesTests
+{
+    private static string Web(params string[] path) => RepoFiles.Read(["src", "PhotoLibrary.Web", .. path]);
+
+    [Fact]
+    public void InvitesPage_HasNoCodeAndMakesNoInviteWhenItOpens()
+    {
+        var page = Web("Pages", "Admin", "InvitesPage.razor");
+        var opening = page[page.IndexOf("OnInitializedAsync", StringComparison.Ordinal)..page.IndexOf("private void OnChanged", StringComparison.Ordinal)];
+
+        Assert.DoesNotContain("MakeAsync", opening, StringComparison.Ordinal); // only the list is read when the page opens
+        Assert.Contains("@onsubmit=\"MakeAsync\"", page, StringComparison.Ordinal);
+        Assert.DoesNotContain("@_state.Link", page, StringComparison.Ordinal); // the secret is drawn as a picture only
+        Assert.Contains("QrImage.ToDataUri(link)", page, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void InvitesPage_LeavingItCancelsNothing()
+    {
+        var page = Web("Pages", "Admin", "InvitesPage.razor");
+        var dispose = page[page.IndexOf("public void Dispose", StringComparison.Ordinal)..];
+
+        Assert.DoesNotContain("CancelAsync", dispose, StringComparison.Ordinal);
+        Assert.DoesNotContain("CancelInvite", dispose, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void InvitesPage_ListShowsLabelAndStatus_AndCancelButtonsAreTestable()
+    {
+        var page = Web("Pages", "Admin", "InvitesPage.razor");
+
+        Assert.Contains("data-testid=\"invite-item-name\"", page, StringComparison.Ordinal);
+        Assert.Contains("data-testid=\"invite-item-status\"", page, StringComparison.Ordinal);
+        Assert.Contains("data-testid=\"invite-cancel\"", page, StringComparison.Ordinal);
+        Assert.Contains("AdminTexts.CanCancelInvite", page, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void InvitePage_NeedsNoLogin_AndNeverReadsTheAddressFragment()
+    {
+        var page = Web("Pages", "InvitePage.razor");
+
+        Assert.Contains("@page \"/invite\"", page, StringComparison.Ordinal);
+        Assert.DoesNotContain("[Authorize]", page, StringComparison.Ordinal);
+        Assert.DoesNotContain("@code", page, StringComparison.Ordinal); // no code at all: nothing can read or send the secret
+        Assert.DoesNotContain("@inject", page, StringComparison.Ordinal);
+        Assert.Contains("Scan QR code", page, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SetupWizard_AdminStepSaysTheAdminIsOnlyForTheServer()
+    {
+        var step = Web("Pages", "Setup", "AdminStep.razor");
+
+        Assert.Contains("only for running the server", step, StringComparison.Ordinal);
+        Assert.Contains("no photos", step, StringComparison.Ordinal);
+        Assert.Contains("invite your family", step, StringComparison.Ordinal);
+        Assert.DoesNotContain("You can add accounts for your family later", step, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SetupWizard_LastPageLinksToTheInvitesPage_NotToConnectAPhone()
+    {
+        var done = Web("Pages", "Setup", "DoneStep.razor");
+
+        Assert.Contains("href=\"admin/invites\"", done, StringComparison.Ordinal);
+        Assert.Contains("Invite a family member", done, StringComparison.Ordinal);
+        Assert.DoesNotContain("connect-phone", done, StringComparison.Ordinal);
+        Assert.DoesNotContain("Open my photos", done, StringComparison.Ordinal);
+        Assert.Contains("class=\"tap-link\"", done, StringComparison.Ordinal); // a phone-sized tap target
+        Assert.DoesNotContain("QrImage", done, StringComparison.Ordinal);
     }
 }
