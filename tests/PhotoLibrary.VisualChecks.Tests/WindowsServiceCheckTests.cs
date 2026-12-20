@@ -230,4 +230,10 @@ public sealed class WindowsServiceCheckTests
     {
         Assert.Contains(StorageCopy.PrefixOfCheck41, StorageCopy.KnownPrefixes);
     }
+
+    [Fact]
+    public void TempFoldersOfCheck46_AreCleanedLikeTheOthers()
+    {
+        Assert.Contains(StorageCopy.PrefixOfCheck46, StorageCopy.KnownPrefixes);
+    }
 }

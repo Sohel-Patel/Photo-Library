@@ -10,9 +10,10 @@
 <dialog class="confirm-dialog" @ref="_dialog" aria-labelledby="@_titleId" aria-describedby="@_messageId" data-testid="confirm-dialog">
     <h2 id="@_titleId" class="confirm-title" data-testid="confirm-title">@Title</h2>
     <p id="@_messageId" class="confirm-message" data-testid="confirm-message">@Message</p>
+    @ChildContent
     <div class="confirm-buttons">
         <button type="button" class="button-secondary" data-cancel data-testid="confirm-cancel" @onclick="CancelAsync">@CancelText</button>
-        <button type="button" class="@(Danger ? "button-danger" : null)" data-testid="confirm-ok" @onclick="ConfirmAsync">@ConfirmText</button>
+        <button type="button" class="@(Danger ? "button-danger" : null)" data-testid="confirm-ok" disabled="@ConfirmDisabled" @onclick="ConfirmAsync">@ConfirmText</button>
     </div>
 </dialog>
 
@@ -45,6 +46,22 @@
     /// <summary>The action button is red (for something that cannot be undone).</summary>
     [Parameter]
     public bool Danger { get; set; } = true;
+
+    /// <summary>Extra content between the explanation and the buttons (the admin's pages put a small form here, task 4.6e).</summary>
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>The action button is off (for example while the answer of the server is awaited).</summary>
+    [Parameter]
+    public bool ConfirmDisabled { get; set; }
+
+    /// <summary>
+    /// The dialog holds a form: pressing the action button does not close it for good, because the parent may find a problem
+    /// and keep the form open. The parent still decides when the dialog goes (it stops drawing it), and the action button can be
+    /// pressed again. Cancel works as always.
+    /// </summary>
+    [Parameter]
+    public bool StayOpen { get; set; }
 
     /// <summary>The person pressed the action button. The parent stops drawing the dialog.</summary>
     [Parameter]
@@ -83,7 +100,7 @@
     // Only the first answer counts: Esc and a button press close the dialog twice in a row.
     private Task CancelAsync() => Answer(OnCancel);
 
-    private Task ConfirmAsync() => Answer(OnConfirm);
+    private Task ConfirmAsync() => StayOpen ? OnConfirm.InvokeAsync() : Answer(OnConfirm);
 
     private Task Answer(EventCallback callback)
     {

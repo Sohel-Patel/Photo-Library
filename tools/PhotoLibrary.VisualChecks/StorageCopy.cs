@@ -52,6 +52,9 @@ public sealed class StorageCopy
     /// <summary>Check 3.5 (pairing with a QR code): its own small server.</summary>
     public const string PrefixOfCheck35 = "3.5-";
 
+    /// <summary>Check 4.6 (family accounts): its own small server with an admin and three members.</summary>
+    public const string PrefixOfCheck46 = "4.6-";
+
     /// <summary>Check 4.1: the temp config and library of the published exe (Part A) and of the installed service (Part B).</summary>
     public const string PrefixOfCheck41 = "4.1-";
 
@@ -59,7 +62,7 @@ public sealed class StorageCopy
     /// Every folder this class makes starts with one of these, so a leftover one is easy to find and safe to delete.
     /// The folders of other checks (2.3-...) are never touched.
     /// </summary>
-    public static readonly IReadOnlyList<string> KnownPrefixes = [PrefixOfCheck24, PrefixOfCheck26, PrefixOfCheck27, PrefixOfCheck32, PrefixOfCheck33, PrefixOfCheck34, PrefixOfCheck35, PrefixOfCheck37, PrefixOfCheck38, PrefixOfCheck3R, PrefixOfCheck41];
+    public static readonly IReadOnlyList<string> KnownPrefixes = [PrefixOfCheck24, PrefixOfCheck26, PrefixOfCheck27, PrefixOfCheck32, PrefixOfCheck33, PrefixOfCheck34, PrefixOfCheck35, PrefixOfCheck37, PrefixOfCheck38, PrefixOfCheck3R, PrefixOfCheck41, PrefixOfCheck46];
 
     // The database inside a storage root (StorageLayout in Core builds the same path; this tool does not reference Core).
     private static readonly string DatabaseRelativePath = Path.Combine("data", "library.db");

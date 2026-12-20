@@ -3,9 +3,19 @@
 <header class="top-bar">
     <span class="app-name" data-testid="server-name">@(string.IsNullOrWhiteSpace(ServerName) ? "PhotoLibrary" : ServerName)</span>
     <nav class="top-nav" aria-label="Main">
-        <NavLink class="top-link" href="" Match="NavLinkMatch.All" data-testid="nav-photos">Photos</NavLink>
-        <NavLink class="top-link" href="trash" data-testid="nav-trash">Trash</NavLink>
-        <NavLink class="top-link" href="connect-phone" data-testid="nav-connect-phone">Connect a phone</NavLink>
+        @if (IsAdmin)
+        {
+            @* The admin runs the server and has no library: no Photos, Trash or "Connect a phone" (task 4.6e). *@
+            <NavLink class="top-link" href="admin/users" data-testid="nav-users">Users</NavLink>
+            <NavLink class="top-link" href="admin/report" data-testid="nav-report">Report</NavLink>
+        }
+        else
+        {
+            <NavLink class="top-link" href="" Match="NavLinkMatch.All" data-testid="nav-photos">Photos</NavLink>
+            <NavLink class="top-link" href="trash" data-testid="nav-trash">Trash</NavLink>
+            <NavLink class="top-link" href="connect-phone" data-testid="nav-connect-phone">Connect a phone</NavLink>
+        }
+        <NavLink class="top-link" href="account/password" data-testid="nav-password">Password</NavLink>
     </nav>
     <span class="top-bar-user">
         <span class="user-name" data-testid="user-name">@UserName</span>
@@ -21,6 +31,10 @@
     /// <summary>The logged-in person's name.</summary>
     [Parameter]
     public string? UserName { get; set; }
+
+    /// <summary>The logged-in account is the admin: the bar shows the server's pages instead of the photo pages.</summary>
+    [Parameter]
+    public bool IsAdmin { get; set; }
 
     /// <summary>Called when the person presses "Log out".</summary>
     [Parameter]

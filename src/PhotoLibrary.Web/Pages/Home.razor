@@ -1,8 +1,10 @@
-﻿@page "/"
+@page "/"
 @attribute [Authorize]
 @using PhotoLibrary.UI.Components.Timeline
 
 <PageTitle>PhotoLibrary</PageTitle>
 
-<h1>Photos</h1>
-<TimelineGrid />
+<MemberArea>
+    <h1>Photos</h1>
+    <TimelineGrid />
+</MemberArea>

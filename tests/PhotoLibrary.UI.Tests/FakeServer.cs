@@ -46,6 +46,9 @@ internal sealed class FakeServer(FakeTimeProvider deviceClock) : HttpMessageHand
 
     public int RefreshCalls { get; private set; }
 
+    /// <summary>When set, a refresh is refused with this "reason" (for example AccountDisabled), like a server whose admin turned the account off.</summary>
+    public string? RefreshRefusalReason { get; set; }
+
     public int LogoutCalls { get; private set; }
 
     public int TestCalls { get; private set; }
@@ -356,6 +359,14 @@ internal sealed class FakeServer(FakeTimeProvider deviceClock) : HttpMessageHand
                 }
 
                 var refresh = await request.Content!.ReadFromJsonAsync<RefreshRequest>(cancellationToken);
+                if (RefreshRefusalReason is { } reason)
+                {
+                    return new HttpResponseMessage(HttpStatusCode.Unauthorized)
+                    {
+                        Content = new StringContent($$"""{"title":"This account is turned off.","status":401,"reason":"{{reason}}"}""", new MediaTypeHeaderValue("application/problem+json")),
+                    };
+                }
+
                 return refresh!.RefreshToken == _validRefreshToken ? IssueTokens() : Problem("The refresh token is not valid. Please log in again.");
 
             case "/api/v1/auth/logout":

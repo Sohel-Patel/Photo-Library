@@ -1,0 +1,273 @@
+@page "/admin/users"
+@attribute [Authorize(Roles = Roles.Admin)]
+@implements IDisposable
+@using PhotoLibrary.Contracts.Admin.Users
+@using PhotoLibrary.UI.Admin
+@using PhotoLibrary.UI.Setup
+@inject AdminClient Client
+@inject TimeProvider Time
+
+<PageTitle>Users - PhotoLibrary</PageTitle>
+
+<h1>Users</h1>
+<p class="hint users-intro">The admin account only runs the server. It has no photos, and nobody can look at another person's photos from here. You see only numbers.</p>
+
+@if (_state is null || _state.Loading && _state.Users.Count == 0)
+{
+    <p class="status-text" data-testid="users-loading" role="status">Loading...</p>
+}
+else
+{
+    @if (_state.Overview is { } overview)
+    {
+        <p class="users-overview" data-testid="users-overview">
+            Disk free: <strong data-testid="overview-free">@AdminTexts.Size(overview.DiskFreeBytes)</strong>.
+            Used by all photos and videos: <strong data-testid="overview-used">@AdminTexts.Size(overview.TotalUsedBytes)</strong>.
+            Server limit: <strong data-testid="overview-limit">@(overview.ServerLimitGb is { } gb ? $"{gb} GB" : "No limit")</strong>.
+            Accounts: <strong data-testid="overview-accounts">@overview.AccountCount</strong>.
+        </p>
+    }
+
+    @if (_state.LoadError is not null)
+    {
+        <div class="error-box" role="alert" data-testid="users-load-error">@_state.LoadError <button type="button" class="button-secondary" @onclick="ReloadAsync">Try again</button></div>
+    }
+
+    @if (_state.Notice is not null)
+    {
+        <div class="notice-box" role="status" data-testid="users-notice">@_state.Notice</div>
+    }
+
+    @if (_state.Error is not null)
+    {
+        <div class="error-box" role="alert" data-testid="users-error">@_state.Error</div>
+    }
+
+    @* A table on a wide screen, one card per account on a narrow one (the stylesheet shows one of the two). *@
+    <div class="users-table-wrap">
+        <table class="users-table" data-testid="users-table">
+            <thead>
+                <tr>
+                    <th scope="col">Name</th>
+                    <th scope="col">Status</th>
+                    <th scope="col" class="num">Photos</th>
+                    <th scope="col" class="num">Videos</th>
+                    <th scope="col" class="num">In trash</th>
+                    <th scope="col" class="num">Storage used</th>
+                    <th scope="col">Limit</th>
+                    <th scope="col">Last seen</th>
+                    <th scope="col" class="num">Phones</th>
+                    <th scope="col">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var user in _state.Users)
+                {
+                    var isAdmin = user.Role == Roles.Admin;
+                    <tr data-testid="user-row" data-user="@user.UserName" data-state="@(user.Enabled ? "on" : "off")">
+                        <th scope="row" class="user-cell-name">
+                            <span data-testid="row-name">@user.UserName</span>
+                            @if (isAdmin)
+                            {
+                                <span class="role-badge">Admin</span>
+                            }
+                        </th>
+                        <td><span class="state-badge @(user.Enabled ? "state-on" : "state-off")" data-testid="row-status">@(user.Enabled ? "On" : "Off")</span></td>
+                        <td class="num" data-testid="row-photos">@Count(user, user.PhotoCount)</td>
+                        <td class="num" data-testid="row-videos">@Count(user, user.VideoCount)</td>
+                        <td class="num" data-testid="row-trash">@Count(user, user.TrashCount)</td>
+                        <td class="num" data-testid="row-used">@(isAdmin ? "-" : AdminTexts.Size(user.UsedBytes))</td>
+                        <td data-testid="row-quota">@(isAdmin ? "-" : AdminTexts.Quota(user.QuotaBytes))</td>
+                        <td data-testid="row-seen">@AdminTexts.LastSeen(user.LastSeenUtc, _state.Now)</td>
+                        <td class="num" data-testid="row-phones">@user.PhoneCount</td>
+                        <td>@Actions(user, "table")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+
+    <ul class="users-cards" data-testid="users-cards">
+        @foreach (var user in _state.Users)
+        {
+            var isAdmin = user.Role == Roles.Admin;
+            <li class="user-card" data-testid="user-card" data-user="@user.UserName" data-state="@(user.Enabled ? "on" : "off")">
+                <div class="user-card-head">
+                    <strong class="user-card-name" data-testid="card-name">@user.UserName</strong>
+                    @if (isAdmin)
+                    {
+                        <span class="role-badge">Admin</span>
+                    }
+                    <span class="state-badge @(user.Enabled ? "state-on" : "state-off")" data-testid="card-status">@(user.Enabled ? "On" : "Off")</span>
+                </div>
+                @if (isAdmin)
+                {
+                    <p class="hint">Runs the server. Has no photos.</p>
+                }
+                else
+                {
+                    <dl class="user-card-facts">
+                        <dt>Photos</dt><dd data-testid="card-photos">@user.PhotoCount</dd>
+                        <dt>Videos</dt><dd data-testid="card-videos">@user.VideoCount</dd>
+                        <dt>In trash</dt><dd data-testid="card-trash">@user.TrashCount</dd>
+                        <dt>Storage used</dt><dd data-testid="card-used">@AdminTexts.Size(user.UsedBytes)</dd>
+                        <dt>Limit</dt><dd data-testid="card-quota">@AdminTexts.Quota(user.QuotaBytes)</dd>
+                        <dt>Last seen</dt><dd data-testid="card-seen">@AdminTexts.LastSeen(user.LastSeenUtc, _state.Now)</dd>
+                        <dt>Phones</dt><dd data-testid="card-phones">@user.PhoneCount</dd>
+                    </dl>
+                }
+                @Actions(user, "card")
+            </li>
+        }
+    </ul>
+}
+
+@if (_state is { Action: not UserAction.None, Target: { } target })
+{
+    @switch (_state.Action)
+    {
+        case UserAction.TurnOff:
+            <ConfirmDialog Title="@AdminTexts.TurnOffTitle(target.UserName)" Message="@AdminTexts.TurnOffMessage(target.UserName)"
+                           ConfirmText="Turn off" ConfirmDisabled="_state.Busy" OnConfirm="ConfirmAsync" OnCancel="_state.Cancel" />
+            break;
+        case UserAction.TurnOn:
+            <ConfirmDialog Title="@AdminTexts.TurnOnTitle(target.UserName)" Message="@AdminTexts.TurnOnMessage(target.UserName)"
+                           ConfirmText="Turn on" Danger="false" ConfirmDisabled="_state.Busy" OnConfirm="ConfirmAsync" OnCancel="_state.Cancel" />
+            break;
+        case UserAction.SignOut:
+            <ConfirmDialog Title="@AdminTexts.SignOutTitle(target.UserName)" Message="@AdminTexts.SignOutMessage(target.UserName)"
+                           ConfirmText="Sign out" ConfirmDisabled="_state.Busy" OnConfirm="ConfirmAsync" OnCancel="_state.Cancel" />
+            break;
+        case UserAction.Delete:
+            <ConfirmDialog Title="@AdminTexts.DeleteTitle(target.UserName)" Message="@AdminTexts.DeleteMessage(target.UserName)"
+                           ConfirmText="Delete account" ConfirmDisabled="_state.Busy" OnConfirm="ConfirmAsync" OnCancel="_state.Cancel" />
+            break;
+        case UserAction.Quota:
+            <ConfirmDialog Title="@($"Storage limit for {target.UserName}")" Message="@($"{target.UserName} uses {AdminTexts.Size(target.UsedBytes)} now (the trash counts too).")"
+                           ConfirmText="Save" Danger="false" StayOpen="true" ConfirmDisabled="_state.Busy" OnConfirm="ConfirmAsync" OnCancel="_state.Cancel">
+                <form class="dialog-form" @onsubmit="ConfirmAsync" @onsubmit:preventDefault>
+                    <label for="quota-gb">Limit in GB</label>
+                    <input id="quota-gb" type="text" inputmode="decimal" autocomplete="off" data-testid="quota-input"
+                           disabled="@_state.NoLimit" @bind="_state.QuotaGbText" @bind:event="oninput" />
+                    <label class="checkbox-label" for="quota-none">
+                        <input id="quota-none" type="checkbox" data-testid="quota-none" checked="@_state.NoLimit" @onchange="OnNoLimitChanged" />
+                        No limit
+                    </label>
+                    @if (_state.QuotaWarning is not null)
+                    {
+                        <p class="hint" role="status" data-testid="quota-warning">@_state.QuotaWarning</p>
+                    }
+                    @if (_state.FormError is not null)
+                    {
+                        <div class="error-box" role="alert" data-testid="dialog-error">@_state.FormError</div>
+                    }
+                    <button type="submit" hidden tabindex="-1" aria-hidden="true">Save</button>
+                </form>
+            </ConfirmDialog>
+            break;
+        case UserAction.Password:
+            <ConfirmDialog Title="@($"New password for {target.UserName}")" Message="@($"Type a new password, then tell it to {target.UserName}. The phones of {target.UserName} are signed out.")"
+                           ConfirmText="Set password" Danger="false" StayOpen="true" ConfirmDisabled="_state.Busy" OnConfirm="ConfirmAsync" OnCancel="_state.Cancel">
+                <form class="dialog-form" @onsubmit="ConfirmAsync" @onsubmit:preventDefault>
+                    <label for="reset-new">New password</label>
+                    <input id="reset-new" type="password" autocomplete="new-password" maxlength="128" data-testid="reset-new"
+                           @bind="_state.NewPassword" @bind:event="oninput" />
+                    <label for="reset-repeat">New password again</label>
+                    <input id="reset-repeat" type="password" autocomplete="new-password" maxlength="128" data-testid="reset-repeat"
+                           @bind="_state.RepeatPassword" @bind:event="oninput" />
+                    @if (_state.PasswordFieldError is not null)
+                    {
+                        <div class="error-box" role="alert" data-testid="dialog-error">@_state.PasswordFieldError</div>
+                    }
+                    @if (_state.FormError is not null)
+                    {
+                        <div class="error-box" role="alert" data-testid="dialog-error">@_state.FormError</div>
+                    }
+                    <button type="submit" hidden tabindex="-1" aria-hidden="true">Set password</button>
+                </form>
+            </ConfirmDialog>
+            break;
+    }
+}
+
+@code {
+    private UsersPageState? _state;
+    private string? _menuFor;
+    private readonly CancellationTokenSource _closed = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        _state = new UsersPageState(Client, Time);
+        _state.Changed += OnChanged;
+        await _state.LoadAsync(_closed.Token);
+    }
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private Task ReloadAsync() => _state!.LoadAsync(_closed.Token);
+
+    private Task ConfirmAsync() => _state!.ConfirmAsync(_closed.Token);
+
+    private void OnNoLimitChanged(ChangeEventArgs args) => _state!.NoLimit = args.Value is true;
+
+    /// <summary>The admin's own row shows "-" where a member's row shows numbers (the admin has no library).</summary>
+    private static string Count(AdminUserItem user, int value) => user.Role == Roles.Admin ? "-" : value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    private void Ask(UserAction action, AdminUserItem user)
+    {
+        _menuFor = null;
+        _state!.Ask(action, user);
+    }
+
+    private void ToggleMenu(string key) => _menuFor = _menuFor == key ? null : key;
+
+    // The actions of one account: a small menu that opens in place (so it is never cut off by the table).
+    private RenderFragment Actions(AdminUserItem user, string kind) => __builder =>
+    {
+        if (user.Role == Roles.Admin)
+        {
+            <span class="hint" data-testid="admin-no-actions">No actions</span>
+            return;
+        }
+
+        var key = kind + user.Id;
+        var open = _menuFor == key;
+        <div class="action-menu" data-testid="@($"{kind}-actions")">
+            <button type="button" class="button-secondary" aria-expanded="@(open ? "true" : "false")" data-testid="@($"{kind}-menu-button")"
+                    @onclick="() => ToggleMenu(key)">Actions</button>
+            @if (open)
+            {
+                <div class="action-list" role="group" aria-label="@($"Actions for {user.UserName}")">
+                    <button type="button" class="button-secondary" data-testid="action-quota" @onclick="() => Ask(UserAction.Quota, user)">Set storage limit</button>
+                    @if (user.Enabled)
+                    {
+                        <button type="button" class="button-secondary" data-testid="action-turn-off" @onclick="() => Ask(UserAction.TurnOff, user)">Turn off</button>
+                    }
+                    else
+                    {
+                        <button type="button" class="button-secondary" data-testid="action-turn-on" @onclick="() => Ask(UserAction.TurnOn, user)">Turn on</button>
+                    }
+                    <button type="button" class="button-secondary" data-testid="action-password" @onclick="() => Ask(UserAction.Password, user)">Reset password</button>
+                    <button type="button" class="button-secondary" data-testid="action-sign-out" @onclick="() => Ask(UserAction.SignOut, user)">Sign out of all phones</button>
+                    <button type="button" class="button-danger-outline" data-testid="action-delete" disabled="@(!user.CanDelete)"
+                            @onclick="() => Ask(UserAction.Delete, user)">Delete account</button>
+                    @if (!user.CanDelete && user.CannotDeleteReason is not null)
+                    {
+                        <p class="hint delete-reason" data-testid="delete-reason">@user.CannotDeleteReason</p>
+                    }
+                </div>
+            }
+        </div>
+    };
+
+    public void Dispose()
+    {
+        if (_state is not null)
+        {
+            _state.Changed -= OnChanged;
+        }
+
+        _closed.Cancel();
+        _closed.Dispose();
+    }
+}

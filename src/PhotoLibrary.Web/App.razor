@@ -9,7 +9,17 @@
                         </main>
                     </Authorizing>
                     <NotAuthorized>
-                        <RedirectToLogin />
+                        @* Nobody logged in: the login page. Logged in, but not allowed (a member opens an admin page): the page does not exist for them. *@
+                        @if (context.User.Identity?.IsAuthenticated == true)
+                        {
+                            <LayoutView Layout="@typeof(CenteredLayout)">
+                                <PhotoLibrary.Web.Pages.NotFound />
+                            </LayoutView>
+                        }
+                        else
+                        {
+                            <RedirectToLogin />
+                        }
                     </NotAuthorized>
                 </AuthorizeRouteView>
                 <FocusOnNavigate RouteData="@routeData" Selector="h1" />

@@ -17,6 +17,9 @@ internal static class AdminEndpoints
 
         // Only admins: invites for new family members (task 4.6b).
         InviteEndpoints.MapAdmin(admin.MapGroup("/invites"));
+
+        // Only admins: the users page (task 4.6e).
+        AdminUserEndpoints.Map(admin);
     }
 
     /// <summary>200 with counts and problems of the whole library. 401 without a login, 403 for a user who is not an admin.</summary>

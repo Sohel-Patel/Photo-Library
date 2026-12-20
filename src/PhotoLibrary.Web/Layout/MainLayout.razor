@@ -5,7 +5,7 @@
 
 @* The layout of the pages for logged-in people: the top bar (name + Log out), then the page. *@
 <AuthorizeView>
-    <TopBar ServerName="@ServerInfo.ServerName" UserName="@context.User.Identity?.Name" OnLogOut="LogOutAsync" />
+    <TopBar ServerName="@ServerInfo.ServerName" UserName="@context.User.Identity?.Name" IsAdmin="@context.User.IsInRole(Roles.Admin)" OnLogOut="LogOutAsync" />
 </AuthorizeView>
 <main class="page">
     @Body

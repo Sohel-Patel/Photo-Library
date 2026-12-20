@@ -81,6 +81,43 @@ public sealed class CheckAccounts
         return new CheckAccounts(admin, member);
     }
 
+    /// <summary>
+    /// Adds one more member to a check's server the way a family does it: the admin makes an invite, the new person accepts it
+    /// (task 4.6e, check 4.6). Throws <see cref="VisualCheckException"/> with the status when a step fails (never a password or a code).
+    /// </summary>
+    /// <param name="http">Its base address is the server. Its default headers are not changed.</param>
+    /// <param name="admin">The admin of that server (<see cref="CheckAccounts.Admin"/>).</param>
+    public static async Task AddMemberAsync(HttpClient http, DevCredentials admin, DevCredentials member, CancellationToken cancellationToken)
+    {
+        string accessToken;
+        using (var login = await http.PostAsJsonAsync(
+                   "api/v1/auth/login",
+                   new LoginRequest { UserName = admin.UserName, Password = admin.Password, DeviceName = "Visual checks (admin)" },
+                   cancellationToken))
+        {
+            await RequireAsync(login, "the admin's login");
+            accessToken = (await login.Content.ReadFromJsonAsync<TokenResponse>(cancellationToken))?.AccessToken
+                ?? throw new VisualCheckException("The admin's login answer was empty.");
+        }
+
+        string code;
+        using (var invite = new HttpRequestMessage(HttpMethod.Post, "api/v1/admin/invites") { Content = JsonContent.Create(new InviteCreateRequest { Label = member.UserName }) })
+        {
+            invite.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+            using var made = await http.SendAsync(invite, cancellationToken);
+            await RequireAsync(made, "the admin's invite");
+            var created = await made.Content.ReadFromJsonAsync<InviteCreatedResponse>(cancellationToken)
+                ?? throw new VisualCheckException("The invite answer was empty.");
+            code = CodeOf(created.InviteLink);
+        }
+
+        using var accept = await http.PostAsJsonAsync(
+            "api/v1/invites/accept",
+            new InviteAcceptRequest { Code = code, UserName = member.UserName, Password = member.Password, DeviceName = DeviceName },
+            cancellationToken);
+        await RequireAsync(accept, $"accepting the invite of {member.UserName}");
+    }
+
     /// <summary>The secret code inside an invite link (<c>.../invite#v=1&amp;id=...&amp;code=...</c>).</summary>
     public static string CodeOf(string inviteLink)
     {

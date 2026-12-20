@@ -544,3 +544,214 @@ input[type=checkbox] {
 .library-problem li {
     margin-bottom: 8px;
 }
+
+/* ---- The admin's pages and "Change password" (task 4.6e) ---- */
+
+/* A calm good-news box (the opposite of .error-box). */
+.notice-box {
+    margin: 12px 0;
+    padding: 10px 12px;
+    background: #eaf6ee;
+    border: 1px solid #b7dcc4;
+    border-radius: 6px;
+    color: #1d5a35;
+    overflow-wrap: anywhere;
+}
+
+.users-intro {
+    max-width: 60ch;
+}
+
+.users-overview {
+    margin: 0 0 16px;
+    padding: 10px 12px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    overflow-wrap: anywhere;
+}
+
+.users-table-wrap {
+    overflow-x: auto;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+}
+
+.users-table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.users-table th,
+.users-table td {
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border);
+    text-align: left;
+    vertical-align: top;
+}
+
+.users-table thead th {
+    color: var(--muted);
+    font-size: 0.875rem;
+    white-space: nowrap;
+}
+
+.users-table tbody tr:last-child th,
+.users-table tbody tr:last-child td {
+    border-bottom: 0;
+}
+
+.users-table .num {
+    text-align: right;
+    white-space: nowrap;
+}
+
+.user-cell-name {
+    font-weight: 700;
+    overflow-wrap: anywhere;
+}
+
+.role-badge,
+.state-badge {
+    display: inline-block;
+    margin-left: 6px;
+    padding: 1px 8px;
+    border-radius: 999px;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.5;
+}
+
+.role-badge {
+    background: #eef0f3;
+    border: 1px solid var(--border);
+    color: var(--muted);
+}
+
+.state-badge {
+    margin-left: 0;
+}
+
+.state-on {
+    background: #eaf6ee;
+    color: #1d5a35;
+}
+
+.state-off {
+    background: #eef0f3;
+    color: var(--muted);
+}
+
+/* One account per card: shown instead of the table on a narrow window. */
+.users-cards {
+    display: none;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.user-card {
+    margin-bottom: 12px;
+    padding: 12px 14px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+}
+
+.user-card-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+.user-card-name {
+    overflow-wrap: anywhere;
+}
+
+.user-card-head .role-badge {
+    margin-left: 0;
+}
+
+.user-card-facts,
+.report-facts {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 2px 16px;
+    margin: 10px 0;
+}
+
+.user-card-facts dt,
+.report-facts dt {
+    color: var(--muted);
+}
+
+.user-card-facts dd,
+.report-facts dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+@media (max-width: 899px) {
+    .users-table-wrap {
+        display: none;
+    }
+
+    .users-cards {
+        display: block;
+    }
+}
+
+/* The actions of one account open in place, so the table never cuts them off. */
+.action-menu {
+    display: grid;
+    justify-items: start;
+    gap: 6px;
+}
+
+.action-list {
+    display: grid;
+    gap: 6px;
+    justify-items: stretch;
+    min-width: 12rem;
+}
+
+.action-list button {
+    text-align: left;
+}
+
+.delete-reason {
+    margin: 0;
+    max-width: 22rem;
+    font-size: 0.875rem;
+}
+
+/* A small form inside a question dialog. */
+.dialog-form {
+    margin: 0 0 12px;
+}
+
+.dialog-form .error-box {
+    margin-top: 10px;
+}
+
+.password-form {
+    max-width: 420px;
+}
+
+.password-form .error-box {
+    margin-top: 8px;
+}
+
+.password-submit {
+    margin-top: 16px;
+}
+
+.password-hint {
+    max-width: 60ch;
+}
+
+.report-facts {
+    max-width: 60rem;
+}

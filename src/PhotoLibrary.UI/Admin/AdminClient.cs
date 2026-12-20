@@ -1,0 +1,45 @@
+using System.Net.Http.Json;
+using PhotoLibrary.Contracts.Admin;
+using PhotoLibrary.Contracts.Admin.Users;
+using PhotoLibrary.UI.Setup;
+
+namespace PhotoLibrary.UI.Admin;
+
+/// <summary>
+/// The API calls of the admin's pages (task 4.6e): the users list, quota, turn off and on, new password, sign out, delete,
+/// and the library report. Every call gives an <see cref="ApiOutcome"/>: a call that cannot reach the server does not throw.
+/// </summary>
+public sealed class AdminClient(HttpClient http)
+{
+    public Task<ApiOutcome<List<AdminUserItem>>> GetUsersAsync(CancellationToken cancellationToken) =>
+        ApiOutcome.SendAsync<List<AdminUserItem>>(() => http.GetAsync("api/v1/admin/users", cancellationToken), cancellationToken);
+
+    public Task<ApiOutcome<AdminOverviewResponse>> GetOverviewAsync(CancellationToken cancellationToken) =>
+        ApiOutcome.SendAsync<AdminOverviewResponse>(() => http.GetAsync("api/v1/admin/overview", cancellationToken), cancellationToken);
+
+    public Task<ApiOutcome<LibraryReportResponse>> GetReportAsync(CancellationToken cancellationToken) =>
+        ApiOutcome.SendAsync<LibraryReportResponse>(() => http.GetAsync("api/v1/admin/library-report", cancellationToken), cancellationToken);
+
+    /// <summary>Sets the member's storage limit in bytes, or removes it (null).</summary>
+    public Task<ApiOutcome<Unit>> SetQuotaAsync(Guid userId, long? quotaBytes, CancellationToken cancellationToken) =>
+        ApiOutcome.SendAsync<Unit>(
+            () => http.PutAsJsonAsync($"api/v1/admin/users/{userId:D}/quota", new SetQuotaRequest { QuotaBytes = quotaBytes }, cancellationToken),
+            cancellationToken);
+
+    public Task<ApiOutcome<Unit>> DisableAsync(Guid userId, CancellationToken cancellationToken) =>
+        ApiOutcome.SendAsync<Unit>(() => http.PostAsync($"api/v1/admin/users/{userId:D}/disable", content: null, cancellationToken), cancellationToken);
+
+    public Task<ApiOutcome<Unit>> EnableAsync(Guid userId, CancellationToken cancellationToken) =>
+        ApiOutcome.SendAsync<Unit>(() => http.PostAsync($"api/v1/admin/users/{userId:D}/enable", content: null, cancellationToken), cancellationToken);
+
+    public Task<ApiOutcome<Unit>> ResetPasswordAsync(Guid userId, string newPassword, CancellationToken cancellationToken) =>
+        ApiOutcome.SendAsync<Unit>(
+            () => http.PostAsJsonAsync($"api/v1/admin/users/{userId:D}/password", new ResetPasswordRequest { NewPassword = newPassword }, cancellationToken),
+            cancellationToken);
+
+    public Task<ApiOutcome<SignOutResponse>> SignOutAsync(Guid userId, CancellationToken cancellationToken) =>
+        ApiOutcome.SendAsync<SignOutResponse>(() => http.PostAsync($"api/v1/admin/users/{userId:D}/sign-out", content: null, cancellationToken), cancellationToken);
+
+    public Task<ApiOutcome<Unit>> DeleteAsync(Guid userId, CancellationToken cancellationToken) =>
+        ApiOutcome.SendAsync<Unit>(() => http.DeleteAsync($"api/v1/admin/users/{userId:D}", cancellationToken), cancellationToken);
+}

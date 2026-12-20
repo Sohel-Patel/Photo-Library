@@ -34,5 +34,6 @@ public static class CheckList
         new WindowsServiceCheck(),
         new InstalledServiceCheck(),
         new LibraryNotFoundCheck(),
+        new FamilyAccountsCheck(),
     ];
 }

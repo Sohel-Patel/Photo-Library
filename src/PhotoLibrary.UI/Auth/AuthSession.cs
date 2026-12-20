@@ -78,6 +78,15 @@ public sealed class AuthSession(
 
     public const string CannotReachServer ="Cannot reach the server. Check that it is running, then try again.";
 
+    /// <summary>The words of the login page after the admin turned this account off (same as the server's answer to a login).</summary>
+    public const string AccountTurnedOffText = "This account is turned off. Ask the person who runs the server.";
+
+    /// <summary>
+    /// Why the person was logged out without asking for it (task 4.6e): the account was turned off while a page was open.
+    /// Null otherwise. The login page shows it; the next good login clears it.
+    /// </summary>
+    public string? LoggedOutNotice { get; private set; }
+
     private readonly SemaphoreSlim _refreshInThisTab = new(1, 1);
     private ITimer? _timer;
 
@@ -137,6 +146,7 @@ public sealed class AuthSession(
             await SaveAsync(response, cancellationToken);
         }
 
+        LoggedOutNotice = null;
         LoginStateChanged?.Invoke();
         return LoginResult.Success;
     }
@@ -286,7 +296,9 @@ public sealed class AuthSession(
 
             if (response.StatusCode == HttpStatusCode.Unauthorized)
             {
-                // The refresh token is too old, revoked, or was used twice: log in again.
+                // The refresh token is too old, revoked, or was used twice: log in again. When the admin turned the account off, the
+                // login page says so (a calm notice, not "wrong password").
+                LoggedOutNotice = await ReadReasonAsync(response, cancellationToken) == AuthReasons.AccountDisabled ? AccountTurnedOffText : null;
                 await ForgetTokensAsync(cancellationToken);
                 LoginStateChanged?.Invoke();
                 return null;
@@ -409,6 +421,23 @@ public sealed class AuthSession(
         {
             using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
             return json.RootElement.TryGetProperty("title", out var title) ? title.GetString() : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The "reason" of a refused answer (see <see cref="AuthReasons"/>), or null.</summary>
+    private static async Task<string?> ReadReasonAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+            return json.RootElement.ValueKind == JsonValueKind.Object
+                && json.RootElement.TryGetProperty(AuthReasons.FieldName, out var reason) && reason.ValueKind == JsonValueKind.String
+                    ? reason.GetString()
+                    : null;
         }
         catch (JsonException)
         {

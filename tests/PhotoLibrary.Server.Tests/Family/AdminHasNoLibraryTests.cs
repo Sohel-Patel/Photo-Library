@@ -168,6 +168,8 @@ public sealed class AdminHasNoLibraryTests
             (HttpMethod.Get, "/api/v1/admin/library-report"),
             (HttpMethod.Get, "/api/v1/admin/phone-addresses"),
             (HttpMethod.Get, "/api/v1/admin/invites"),
+            (HttpMethod.Get, "/api/v1/admin/users"),
+            (HttpMethod.Get, "/api/v1/admin/overview"),
             (HttpMethod.Post, "/api/v1/admin/invites"),
         })
         {

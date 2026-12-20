@@ -242,7 +242,7 @@ public sealed class ScreenFitLibrary : IAsyncDisposable
         return (Pack(r1, index & 3), Pack(g1, (index >> 2) & 3), Pack(b1, (index >> 4) & 3));
     }
 
-    private static string MakePicture(string folder, string fileName, int index, int width, int height)
+    internal static string MakePicture(string folder, string fileName, int index, int width, int height)
     {
         var (r, g, b) = PictureColor(index);
         using var image = new MagickImage(new MagickColor(r, g, b), (uint)width, (uint)height);

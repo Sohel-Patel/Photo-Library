@@ -1,0 +1,117 @@
+@page "/admin/report"
+@attribute [Authorize(Roles = Roles.Admin)]
+@using PhotoLibrary.Contracts.Admin
+@using PhotoLibrary.UI.Admin
+@inject AdminClient Client
+
+<PageTitle>Library report - PhotoLibrary</PageTitle>
+
+<h1>Library report</h1>
+<p class="hint">Only numbers and sizes. No file names, no folders and no pictures are shown here.</p>
+
+@if (_loading)
+{
+    <p class="status-text" role="status" data-testid="report-loading">Loading...</p>
+}
+else if (_error is not null)
+{
+    <div class="error-box" role="alert" data-testid="report-error">@_error</div>
+    <button type="button" class="button-secondary" @onclick="LoadAsync">Try again</button>
+}
+else if (_report is { } report)
+{
+    <h2>Whole library</h2>
+    <dl class="report-facts" data-testid="report-totals">
+        <dt>Photos and videos</dt><dd data-testid="report-assets">@report.Assets</dd>
+        <dt>Photos</dt><dd data-testid="report-photos">@report.Photos (thumbnails ready: @report.PhotosReady, waiting: @report.PhotosPending, failed: @report.PhotosFailed)</dd>
+        <dt>Videos</dt><dd data-testid="report-videos">@report.Videos (pictures ready: @report.VideosReady, waiting: @report.VideosPending, failed: @report.VideosFailed)</dd>
+        <dt>Files on the disk</dt><dd data-testid="report-files">@report.FilesInLibrary</dd>
+        <dt>Entries without a file</dt><dd data-testid="report-rows-without-file">@report.RowsWithoutFile</dd>
+        <dt>Files without an entry</dt><dd data-testid="report-files-without-row">@report.FilesWithoutRow</dd>
+        <dt>Same file twice</dt><dd data-testid="report-duplicates">@report.DuplicateHashes</dd>
+        <dt>Remembered "deleted forever"</dt><dd data-testid="report-fingerprints">@report.DeletedFingerprints</dd>
+    </dl>
+
+    <h2>Per account</h2>
+    @if (report.PerUser.Count == 0)
+    {
+        <p class="hint" data-testid="report-no-users">No account has any photos yet.</p>
+    }
+    else
+    {
+        <div class="users-table-wrap">
+            <table class="users-table report-table" data-testid="report-users">
+                <thead>
+                    <tr>
+                        <th scope="col">Name</th>
+                        <th scope="col" class="num">Photos</th>
+                        <th scope="col" class="num">Videos</th>
+                        <th scope="col" class="num">In trash</th>
+                        <th scope="col" class="num">Size</th>
+                        <th scope="col" class="num">Thumbnails waiting</th>
+                        <th scope="col" class="num">Thumbnails failed</th>
+                        <th scope="col" class="num">Deleted forever</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var user in report.PerUser)
+                    {
+                        <tr data-testid="report-user-row" data-user="@user.UserName">
+                            <th scope="row" class="user-cell-name">@user.UserName</th>
+                            <td class="num">@user.Photos</td>
+                            <td class="num">@user.Videos</td>
+                            <td class="num">@user.InTrash</td>
+                            <td class="num">@AdminTexts.Size(user.Bytes)</td>
+                            <td class="num">@user.ThumbnailsPending</td>
+                            <td class="num">@user.ThumbnailsFailed</td>
+                            <td class="num">@user.DeletedFingerprints</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <ul class="users-cards" data-testid="report-cards">
+            @foreach (var user in report.PerUser)
+            {
+                <li class="user-card" data-testid="report-user-card" data-user="@user.UserName">
+                    <div class="user-card-head"><strong class="user-card-name">@user.UserName</strong></div>
+                    <dl class="user-card-facts">
+                        <dt>Photos</dt><dd>@user.Photos</dd>
+                        <dt>Videos</dt><dd>@user.Videos</dd>
+                        <dt>In trash</dt><dd>@user.InTrash</dd>
+                        <dt>Size</dt><dd>@AdminTexts.Size(user.Bytes)</dd>
+                        <dt>Thumbnails waiting</dt><dd>@user.ThumbnailsPending</dd>
+                        <dt>Thumbnails failed</dt><dd>@user.ThumbnailsFailed</dd>
+                        <dt>Deleted forever</dt><dd>@user.DeletedFingerprints</dd>
+                    </dl>
+                </li>
+            }
+        </ul>
+    }
+}
+
+@code {
+    private bool _loading = true;
+    private string? _error;
+    private LibraryReportResponse? _report;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _error = null;
+        var outcome = await Client.GetReportAsync(CancellationToken.None);
+        if (outcome.Ok && outcome.Value is { } report)
+        {
+            _report = report;
+        }
+        else
+        {
+            _error = outcome.CannotReach ? outcome.Message : "The report could not be read.";
+        }
+
+        _loading = false;
+    }
+}

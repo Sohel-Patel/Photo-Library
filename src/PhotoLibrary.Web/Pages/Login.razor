@@ -1,6 +1,7 @@
 @page "/login"
 @layout CenteredLayout
 @inject IJSRuntime JS
+@inject AuthSession Session
 @inject NavigationManager Navigation
 @inject AuthenticationStateProvider AuthState
 @inject ServerInfoState ServerInfo
@@ -9,6 +10,12 @@
 
 @* The name the owner gave this server in the setup wizard (or the app's name if it has none). *@
 <p class="brand" data-testid="server-name">@(ServerInfo.ServerName ?? "PhotoLibrary")</p>
+@if (Session.LoggedOutNotice is { } notice)
+{
+    @* The account was turned off while a page was open (task 4.6e): a calm notice above the form. *@
+    <div class="notice-box" role="status" data-testid="login-notice">@notice</div>
+}
+
 <LoginForm DeviceName="@_deviceName" OnLoggedIn="GoBackAsync" />
 
 @code {

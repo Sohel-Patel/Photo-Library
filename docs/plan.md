@@ -183,6 +183,13 @@ public class Asset
 | POST | `/api/v1/trash/empty` | Delete forever everything in my trash (202 with the count; the files are finished in the background) |
 | GET, POST | `/api/v1/albums` | Albums (Phase 5) |
 | GET | `/api/v1/admin/library-report` | Admin only: counts per status, duplicates, DB vs disk, how many deleted-forever fingerprints are remembered, and (task 4.6d, C5) `PerUser`: user name, photos, videos, in trash, bytes, thumbnails pending / failed, fingerprints. NUMBERS ONLY: the old `Failed` list with file names and paths is gone (the reasons stay in the server log on the PC) |
+| GET | `/api/v1/admin/overview` | Admin only (task 4.6e). Numbers for the users page: disk free, total used by all accounts, server limit, minimum free space, account count |
+| GET | `/api/v1/admin/users` | Admin only. Every account (the admin first, with zeros): name, role, on / off, photos, videos, in trash, bytes used (trash counts), quota, last seen, phones, `canDelete` + `cannotDeleteReason`. Numbers only |
+| PUT | `/api/v1/admin/users/{id}/quota` | Admin only. Body `{ quotaBytes }`, `null` = no limit. A limit below what is used is allowed (nothing is deleted). 204; admin or unknown id 404 |
+| POST | `/api/v1/admin/users/{id}/disable` and `/enable` | Admin only. Turn a member off or on (`AccountStateService`; open tokens stop at once). 204 |
+| POST | `/api/v1/admin/users/{id}/password` | Admin only. Body `{ newPassword }`. Same rules as other passwords (400 with the words), signs the member out of every phone. 204 |
+| POST | `/api/v1/admin/users/{id}/sign-out` | Admin only. Signs a member out of all phones. 200 `{ phonesSignedOut }` |
+| DELETE | `/api/v1/admin/users/{id}` | Admin only. Only a member with no photos, videos or trash items; otherwise 409 with the reason. Also removes its devices, refresh tokens, pairing codes, fingerprints and an empty library folder |
 
 **Backup flow:** server/info -> find new photos -> SHA-256 each -> assets/check (batches of 500) -> tus upload of missing files -> server verifies hash, moves file into library, writes DB row, queues thumbnails -> phone calls assets/check again -> phone marks backed up. Backup is one-way.
 

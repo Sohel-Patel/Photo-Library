@@ -61,6 +61,14 @@ public sealed class AccessLevelTests
         ["POST /api/v1/admin/invites"] = AccessPolicies.AdminOnly,
         ["GET /api/v1/admin/invites"] = AccessPolicies.AdminOnly,
         ["DELETE /api/v1/admin/invites/{id:guid}"] = AccessPolicies.AdminOnly,
+        ["GET /api/v1/admin/overview"] = AccessPolicies.AdminOnly,
+        ["GET /api/v1/admin/users"] = AccessPolicies.AdminOnly,
+        ["PUT /api/v1/admin/users/{id:guid}/quota"] = AccessPolicies.AdminOnly,
+        ["POST /api/v1/admin/users/{id:guid}/disable"] = AccessPolicies.AdminOnly,
+        ["POST /api/v1/admin/users/{id:guid}/enable"] = AccessPolicies.AdminOnly,
+        ["POST /api/v1/admin/users/{id:guid}/password"] = AccessPolicies.AdminOnly,
+        ["POST /api/v1/admin/users/{id:guid}/sign-out"] = AccessPolicies.AdminOnly,
+        ["DELETE /api/v1/admin/users/{id:guid}"] = AccessPolicies.AdminOnly,
     };
 
     [Fact]

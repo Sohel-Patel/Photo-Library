@@ -1,0 +1,33 @@
+@inject NavigationManager Navigation
+
+@* The pages of a family member's own library (photos, trash, "Connect a phone"). The admin has no library (task 4.6e):
+   an admin who opens one of them is sent to the users page, and nothing of the page is drawn. *@
+@if (_show)
+{
+    @ChildContent
+}
+
+@code {
+    /// <summary>Where the admin goes instead.</summary>
+    public const string AdminHome = "admin/users";
+
+    private bool _show;
+
+    [CascadingParameter]
+    private Task<AuthenticationState>? AuthState { get; set; }
+
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var state = AuthState is null ? null : await AuthState;
+        if (state?.User.IsInRole(Roles.Admin) == true)
+        {
+            Navigation.NavigateTo(AdminHome, replace: true);
+            return;
+        }
+
+        _show = true;
+    }
+}

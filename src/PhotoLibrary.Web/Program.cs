@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Components.WebAssembly.Hosting;
+using PhotoLibrary.UI.Account;
+using PhotoLibrary.UI.Admin;
 using PhotoLibrary.UI.Auth;
 using PhotoLibrary.UI.Pairing;
 using PhotoLibrary.UI.Setup;
@@ -51,6 +53,10 @@ builder.Services.AddScoped(services => new TrashClient(CreatePageHttpClient(serv
 
 // "Connect a phone": the API calls, and the page's state (one per tab; the page leaves no code behind when it is closed).
 builder.Services.AddScoped(services => new PairingClient(CreatePageHttpClient(services)));
+// The admin's pages (users, report) and "Change my password" (task 4.6e): only their API calls. Each page makes its own state.
+builder.Services.AddScoped(services => new AdminClient(CreatePageHttpClient(services)));
+builder.Services.AddScoped(services => new PasswordClient(CreatePageHttpClient(services)));
+
 builder.Services.AddScoped(services => new PairingPageState(services.GetRequiredService<PairingClient>(), services.GetRequiredService<TimeProvider>()));
 
 builder.Services.AddAuthorizationCore();

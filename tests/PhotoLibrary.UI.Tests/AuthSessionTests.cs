@@ -299,4 +299,43 @@ public sealed class AuthSessionTests : IDisposable
 
         await TestApp.WaitUntilAsync(() => _app.Store.Tokens?.AccessToken == "access-2");
     }
+
+    [Fact]
+    public async Task RefreshRefused_BecauseTheAccountIsTurnedOff_LogsOut_AndKeepsTheReason()
+    {
+        await _app.LoginAsync();
+        _app.Server.RefreshRefusalReason = "AccountDisabled";
+
+        var token = await _app.Session.RefreshAsync("access-1", CancellationToken.None);
+
+        Assert.Null(token);
+        Assert.Null(_app.Store.Tokens);
+        Assert.Equal("This account is turned off. Ask the person who runs the server.", _app.Session.LoggedOutNotice);
+    }
+
+    [Fact]
+    public async Task RefreshRefused_ForAnyOtherReason_HasNoNotice()
+    {
+        await _app.LoginAsync();
+        _app.Server.RevokeRefreshToken();
+
+        await _app.Session.RefreshAsync("access-1", CancellationToken.None);
+
+        Assert.Null(_app.Store.Tokens);
+        Assert.Null(_app.Session.LoggedOutNotice);
+    }
+
+    [Fact]
+    public async Task ANewGoodLogin_ClearsTheTurnedOffNotice()
+    {
+        await _app.LoginAsync();
+        _app.Server.RefreshRefusalReason = "AccountDisabled";
+        await _app.Session.RefreshAsync("access-1", CancellationToken.None);
+        Assert.NotNull(_app.Session.LoggedOutNotice);
+        _app.Server.RefreshRefusalReason = null;
+
+        await _app.LoginAsync();
+
+        Assert.Null(_app.Session.LoggedOutNotice);
+    }
 }
