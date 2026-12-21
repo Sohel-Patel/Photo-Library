@@ -275,6 +275,23 @@ public sealed partial class FamilyAccountsCheck : IVisualCheck
     /// <summary>Waits until an element's text (trimmed) is exactly <paramref name="text"/>. The "saved" notice appears BEFORE the page has read the list again, so a step that reads the row right after the notice can see the old text.</summary>
     private static Task WaitForTextAsync(ILocator element, string text) =>
         Assertions.Expect(element).ToHaveTextAsync(new System.Text.RegularExpressions.Regex($@"^\s*{System.Text.RegularExpressions.Regex.Escape(text)}\s*$"), new LocatorAssertionsToHaveTextOptions { Timeout = 30_000 });
+    /// <summary>The text of an account's "limit" cell, read again until it agrees with <paramref name="bytes"/> (at most 30 s; then the last text).</summary>
+    private static async Task<string> WaitForRowQuotaAsync(IPage page, string name, long? bytes)
+    {
+        var cell = Item(page, name, false).GetByTestId("row-quota");
+        var giveUpAt = DateTime.UtcNow.AddSeconds(30);
+        while (true)
+        {
+            var text = (await cell.InnerTextAsync()).Trim();
+            if ((bytes is { } b && SizeTextMatches(text, b)) || DateTime.UtcNow >= giveUpAt)
+            {
+                return text;
+            }
+
+            await page.WaitForTimeoutAsync(200);
+        }
+    }
+
     private static async Task<string> NoticeAsync(IPage page)
     {
         var notice = page.GetByTestId("users-notice");

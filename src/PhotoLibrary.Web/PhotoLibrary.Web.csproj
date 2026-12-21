@@ -6,6 +6,18 @@
     are not filled in, so index.html uses plain file names instead.
   -->
 
+  <PropertyGroup>
+    <!--
+      Never trimmed (bug found in 0.2.0): a Release publish of a Blazor WebAssembly app trims the .NET framework by default, and
+      "-p:PublishTrimmed=false" in deploy\windows\publish.ps1 only reaches the SERVER, not this app. Trimming removed
+      AuthorizeAttribute.set_Policy, and then the .NET runtime in the browser could not build [Authorize(Roles = "Admin")]:
+      every admin page crashed the whole app (Mono assertion in object.c). The app also reads JSON by reflection, which trimming
+      can break the same way. So the whole framework ships as it is (about 6.5 MB compressed instead of 3 MB, loaded once per browser).
+      Guarded by the test WebApp_IsNeverTrimmed (Server.Tests) and by publish.ps1, which stops when the published app is trimmed.
+    -->
+    <PublishTrimmed>false</PublishTrimmed>
+  </PropertyGroup>
+
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" />
     <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.DevServer" PrivateAssets="all" />

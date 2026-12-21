@@ -169,7 +169,9 @@ public sealed partial class FamilyAccountsCheck
         var after = await ApiUserAsync(_anna.UserName);
         run.Check(after.QuotaBytes is { } q && Math.Abs(q - 0.000002 * 1024 * 1024 * 1024) <= 1 && notice.Contains("already uses", StringComparison.Ordinal),
             $"{Tag} saved: the API says {after.QuotaBytes} bytes, the page says \"{notice}\"");
-        var rowQuota = (await Item(page, _anna.UserName, false).GetByTestId("row-quota").InnerTextAsync()).Trim();
+        // The notice comes BEFORE the page has read the list again (see WaitForTextAsync): on the faster published build the row was
+        // still "No limit" when it was read at once. So the row gets up to 30 s to show the new limit.
+        var rowQuota = await WaitForRowQuotaAsync(page, _anna.UserName, after.QuotaBytes);
         run.Check(after.QuotaBytes is { } stored && SizeTextMatches(rowQuota, stored), $"{Tag} the row shows the limit \"{rowQuota}\"");
 
         using var annaApi = await LoginAsync(_anna.UserName, _anna.Password);
@@ -231,6 +233,7 @@ public sealed partial class FamilyAccountsCheck
         await ConfirmAsync(admin);
         await WaitForDialogGoneAsync(admin);
         await NoticeAsync(admin);
+        await WaitForTextAsync(Item(admin, _member.UserName, false).GetByTestId("row-status"), "Off"); // the notice shows before the list is read again
         run.Check(!(await ApiUserAsync(_member.UserName)).Enabled
                   && (await Item(admin, _member.UserName, false).GetByTestId("row-status").InnerTextAsync()).Trim() == "Off"
                   && await Item(admin, _member.UserName, false).GetAttributeAsync("data-state") == "off",
@@ -300,6 +303,9 @@ public sealed partial class FamilyAccountsCheck
         await WaitForDialogGoneAsync(admin);
         var notice = await NoticeAsync(admin);
         var after = await ApiUserAsync(_anna.UserName);
+        // The notice shows before the list is read again (the faster published build read the old "5" here once).
+        await WaitForTextAsync(Item(admin, _anna.UserName, false).GetByTestId("row-phones"), "0");
+
         run.Check(notice == $"{_anna.UserName} is signed out of {before.PhoneCount} phones." && after.PhoneCount == 0
                   && (await Item(admin, _anna.UserName, false).GetByTestId("row-phones").InnerTextAsync()).Trim() == "0",
             $"{Tag} signed out: \"{notice}\", the API and the row now say 0 phones");

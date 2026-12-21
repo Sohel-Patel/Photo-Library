@@ -4,13 +4,17 @@
 .DESCRIPTION
   One run does everything, in this order, and stops with a clear message at the first problem:
     1. Checks (fast, before any build): the signing variables, the release key's fingerprint, and the version rules.
-    2. publish.ps1            -> the self-contained Windows server
+    2. publish.ps1            -> the self-contained Windows server (it stops when the web app is trimmed)
+    2b. Gate: check 4.6 Part A (the admin's and the members' web pages) on THAT published exe (PL_SERVER_EXE), on its own small
+        temporary server. Release 0.2.0 passed every check on the Debug build and still crashed every admin page when published.
     3. build-installer.ps1    -> PhotoLibrary-Setup-<version>.exe
     4. dotnet build (Release, apk) -> the signed phone app, then checks that the APK is signed with the release key
     5. Copies the installer, the APK and README.md into artifacts\release\<version> and writes SHA256SUMS.txt.
-  It only BUILDS and COPIES files. It never installs anything on a phone and never runs the installer.
+  It BUILDS and COPIES files, and runs check 4.6 Part A (a temporary server on this computer only, headless Chrome, everything
+  deleted after). It never installs anything on a phone, never runs the installer and never touches an installed server.
   Needs: PL_ANDROID_KEYSTORE and PL_ANDROID_KEYSTORE_PASSWORD (user variables; the password is only passed to the tools through
-  the variable, it is never printed or written), ANDROID_HOME, JAVA_HOME, Inno Setup 6. No Administrator.
+  the variable, it is never printed or written), ANDROID_HOME, JAVA_HOME, Inno Setup 6, Google Chrome, and the dev login
+  PL_DEV_USER / PL_DEV_PASSWORD (check 4.6 makes its own server's member with it). No Administrator.
   Run from anywhere:  powershell -ExecutionPolicy Bypass -File deploy\windows\build-release.ps1
   -CheckOnly runs only step 1 (no build): handy to see whether a release would be allowed.
 #>
@@ -61,6 +65,9 @@ if (-not $env:PL_ANDROID_KEYSTORE_PASSWORD) {
 }
 if (-not (Test-Path -LiteralPath $env:PL_ANDROID_KEYSTORE -PathType Leaf)) {
     Stop-Release 'PL_ANDROID_KEYSTORE is set, but there is no file at that path.'
+}
+if (-not $env:PL_DEV_USER -or -not $env:PL_DEV_PASSWORD) {
+    Stop-Release 'PL_DEV_USER and PL_DEV_PASSWORD must be set: the gate (check 4.6 Part A on the published server, step 2b) needs the dev login (developer guide 3.4).'
 }
 if (-not $env:ANDROID_HOME) { Stop-Release 'ANDROID_HOME is not set (the Android SDK folder).' }
 if (-not $env:JAVA_HOME) { Stop-Release 'JAVA_HOME is not set (the JDK folder).' }
@@ -136,6 +143,30 @@ if (-not $Output) { $Output = Join-Path $repo "artifacts\release\$version" }
 Write-Host '== 2. Windows server (publish.ps1) =='
 & (Join-Path $PSScriptRoot 'publish.ps1')
 
+# ---------------------------------------------------------------- 2b. the gate: the web pages on the PUBLISHED server
+
+Write-Host '== 2b. Gate: check 4.6 Part A on the published server (PL_SERVER_EXE) =='
+$publishedExe = Join-Path $repo 'artifacts\windows\server\PhotoLibrary.Server.exe'
+if (-not (Test-Path $publishedExe)) { Stop-Release "publish.ps1 finished, but $publishedExe is missing." }
+$savedServerExe = $env:PL_SERVER_EXE
+$savedParts = $env:PL_CHECK_46_PARTS
+try {
+    # The check's own servers start this exe instead of the Debug build. Port 5091 is only a required option here: check 4.6
+    # starts its server on a free port of its own, listening on this computer only.
+    $env:PL_SERVER_EXE = $publishedExe
+    $env:PL_CHECK_46_PARTS = 'A'
+    dotnet run --project (Join-Path $repo 'tools\PhotoLibrary.VisualChecks') -- --server http://localhost:5091 --check 4.6
+    $gateExitCode = $LASTEXITCODE
+}
+finally {
+    $env:PL_SERVER_EXE = $savedServerExe
+    $env:PL_CHECK_46_PARTS = $savedParts
+}
+if ($gateExitCode -ne 0) {
+    Stop-Release "Check 4.6 Part A failed on the published server (exit code $gateExitCode). The screenshots are in .local\shots\4.6. Do not ship this build."
+}
+Write-Host 'Gate passed: check 4.6 Part A on the published server.'
+
 Write-Host '== 3. Installer (build-installer.ps1) =='
 & (Join-Path $PSScriptRoot 'build-installer.ps1')
 $installer = Join-Path $repo "artifacts\windows\PhotoLibrary-Setup-$version.exe"
@@ -199,4 +230,4 @@ Get-ChildItem $Output -File | Sort-Object Name | ForEach-Object { '{0,12:N0}  {1
 Write-Host ''
 Get-Content (Join-Path $Output 'SHA256SUMS.txt')
 Write-Host ''
-Write-Host "Release $version is ready in $Output. Nothing was installed anywhere."
+Write-Host "Release $version is ready in $Output. Nothing was installed anywhere; check 4.6 Part A passed on the published server."

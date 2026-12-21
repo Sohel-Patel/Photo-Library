@@ -22,6 +22,46 @@ public sealed class ReleaseScriptTests
     }
 
     [Fact]
+    public void ReleaseScript_RunsCheck46PartA_OnThePublishedExe_AfterPublishAndBeforeTheInstaller()
+    {
+        var script = Script();
+        var publish = script.IndexOf("publish.ps1')", StringComparison.Ordinal);
+        var gate = script.IndexOf("--check 4.6", StringComparison.Ordinal);
+        var installer = script.IndexOf("build-installer.ps1')", StringComparison.Ordinal);
+        Assert.True(gate > publish, "check 4.6 must run after publish.ps1 (on what was just published)");
+        Assert.True(gate < installer, "check 4.6 must run before the installer is made");
+        Assert.Contains(@"$env:PL_SERVER_EXE = $publishedExe", script);
+        Assert.Contains(@"artifacts\windows\server\PhotoLibrary.Server.exe", script);
+        Assert.Contains("$env:PL_CHECK_46_PARTS = 'A'", script);
+    }
+
+    [Fact]
+    public void ReleaseScript_StopsWhenTheGateFails()
+    {
+        var script = Script();
+        Assert.Contains("$gateExitCode = $LASTEXITCODE", script);
+        Assert.Contains("if ($gateExitCode -ne 0)", script);
+        Assert.Contains("Check 4.6 Part A failed on the published server", script);
+    }
+
+    [Fact]
+    public void ReleaseScript_PutsTheCheckVariablesBack_AfterTheGate()
+    {
+        var script = Script();
+        Assert.Contains("$env:PL_SERVER_EXE = $savedServerExe", script);
+        Assert.Contains("$env:PL_CHECK_46_PARTS = $savedParts", script);
+    }
+
+    [Fact]
+    public void ReleaseScript_StopsWhenTheDevLoginIsMissing_BeforeAnyBuild()
+    {
+        var script = Script();
+        var devLogin = script.IndexOf("if (-not $env:PL_DEV_USER -or -not $env:PL_DEV_PASSWORD)", StringComparison.Ordinal);
+        var firstBuild = script.IndexOf("publish.ps1')", StringComparison.Ordinal);
+        Assert.True(devLogin > 0 && devLogin < firstBuild);
+    }
+
+    [Fact]
     public void ReleaseScript_BuildsTheSignedApkAsAnApkInReleaseMode()
     {
         var script = Script();

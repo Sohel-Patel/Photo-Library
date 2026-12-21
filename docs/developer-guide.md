@@ -298,15 +298,38 @@ To try it by hand you need an Administrator PowerShell and a published build; th
 `powershell -ExecutionPolicy Bypass -File deploy\windows\publish.ps1` (about 45 seconds; the PowerShell policy of this PC
 blocks scripts without `-ExecutionPolicy Bypass`) publishes the server for **win-x64, self-contained** (the .NET runtime is
 inside, so the family PC needs no .NET install; not trimmed) with the web app included, into `artifacts\windows\server`
-(about 180 MB, git-ignored; the folder is emptied first). The developer-only `BlazorDebugProxy` folder and
+(about 190 MB, git-ignored; the folder is emptied first). The developer-only `BlazorDebugProxy` folder and
 `appsettings.Development.json` are removed from it. The installer of task 4.1c packs this folder.
+
+- **The web app is never trimmed either** (bug of release 0.2.0: every admin page was blank on the installed server).
+  `src/PhotoLibrary.Web/PhotoLibrary.Web.csproj` says `<PublishTrimmed>false</PublishTrimmed>` (a Blazor WebAssembly app is
+  trimmed by default in Release; the web app download is about 6.5 MB compressed instead of 3 MB). And the script first
+  deletes the web app's `obj\Release` and `bin\Release`: the step that turns its `.dll` files into `.wasm` files skips a file
+  whose old `.wasm` is newer than the `.dll`, and the framework `.dll` files come from NuGet with old dates. So 0.2.0 shipped
+  `.wasm` files of an earlier TRIMMED publish, cut for the 0.1.0 code: `AuthorizeAttribute.Roles` had no setter, and the
+  .NET runtime in the browser died on `[Authorize(Roles = "Admin")]` (`[MONO] * Assertion at ... object.c:146`).
+  After publishing, the script compares every framework `.wasm` of the published web app with the untrimmed file of the
+  build (`src\PhotoLibrary.Web\obj\Release\net10.0\webcil`, same size required) and stops with "The web app is TRIMMED"
+  otherwise. It prints `Web app: N framework files checked, none is trimmed.`
 
 - **The version** comes from ONE place: `<Version>` in `Directory.Build.props` (now `0.1.0`). `server/info` shows it, the
   exe's file version has it, and the installer and the release folder will read it. Raise it there only.
 - **Try it by hand**, never on the real config: make a temp folder with `config.json` = `{ "StorageRoot": "", "Port": 5093 }`
   and run `PhotoLibrary.Server.exe --ConfigFile <that file> --ListenOnNetwork false`; open `http://localhost:5093`.
-- **Check 2.3 on the published build:** set `PL_SERVER_EXE` to the exe (full path) before running check 2.3. The check then
-  starts that exe (Production environment, own temp config file) instead of the Debug build; a wrong path stops the check.
+- **Checks on the published build:** set `PL_SERVER_EXE` to the exe (full path) before running a check. Every server the
+  check starts itself (`TempServer`: checks 2.3, 4.2 and the wizard part of 3.R-web; `CopyServer`: checks 4.6, 3.R-web and
+  the phone checks) then is that exe (Production environment, started from its own folder, own temp config file) instead of
+  the Debug build; a wrong path stops the check. The check prints `Check servers: the PUBLISHED exe ...` at the top, so a
+  report always says which build was tested. For example check 4.6 Part A on the published build:
+
+  ```powershell
+  $env:PL_SERVER_EXE = "$PWD\artifacts\windows\server\PhotoLibrary.Server.exe"; $env:PL_CHECK_46_PARTS = 'A'
+  dotnet run --project tools/PhotoLibrary.VisualChecks -- --server http://localhost:5091 --check 4.6
+  $env:PL_SERVER_EXE = ''; $env:PL_CHECK_46_PARTS = ''
+  ```
+
+  The release script runs exactly this (8.6, step 2b). A Release-only break is invisible to the Debug checks: 0.2.0 passed
+  all of them and still crashed every admin page once published.
 
 ### 3.3c The Windows installer (task 4.1c)
 
@@ -867,9 +890,11 @@ No GitHub Releases (owner's answer Q7): the folder is copied to a USB stick.
    - `<ApplicationDisplayVersion>` in `src/PhotoLibrary.Mobile/PhotoLibrary.Mobile.csproj`: must be the first two numbers of
      `Version` (`0.1`). The script refuses a different one.
    - `<ApplicationVersion>` in the same file (8.2): a whole number, **higher than the one of every earlier release**.
-2. **Commit** everything (the script warns if the working tree is not clean). Set the signing variables (8.1). Close
-   anything that locks the Android build (Visual Studio, a running emulator build). No Administrator rights are needed.
-3. **Run it** (about 5 to 8 minutes, most of it the Android build):
+2. **Commit** everything (the script warns if the working tree is not clean). Set the signing variables (8.1) and the dev
+   login `PL_DEV_USER` / `PL_DEV_PASSWORD` (3.4; the gate of step 2b needs it). Close anything that locks the Android build
+   (Visual Studio, a running emulator build) and stop any running visual check (only one check runs at a time). Google
+   Chrome must be installed. No Administrator rights are needed.
+3. **Run it** (about 10 to 13 minutes: the Android build and about 4 minutes for check 4.6 Part A):
 
    ```powershell
    powershell -ExecutionPolicy Bypass -File deploy\windows\build-release.ps1
@@ -882,8 +907,13 @@ No GitHub Releases (owner's answer Q7): the folder is copied to a USB stick.
       (it never prints, asks for or writes the password); the key file's SHA-256 fingerprint is the release key's
       (`F3:F6:67:70:AA:88:CB:20:...:53:75:01`, written in the script; this is public, not a secret); `Version` is `x.y.z`;
       `ApplicationDisplayVersion` is `x.y`; `ApplicationVersion` is a whole number; and, when git tags `v<version>` of
-      earlier releases exist, the code is **higher** than theirs (or equal to the tag of the same version: a rebuild).
-   2. `publish.ps1` (3.3b), then `build-installer.ps1` (3.3c). The installer is only built, never run.
+      earlier releases exist, the code is **higher** than theirs (or equal to the tag of the same version: a rebuild);
+      `PL_DEV_USER` and `PL_DEV_PASSWORD` are set.
+   2. `publish.ps1` (3.3b; it stops when the web app is trimmed), then **the gate (2b): check 4.6 Part A on the published
+      exe** (`PL_SERVER_EXE` = `artifacts\windows\server\PhotoLibrary.Server.exe`, `PL_CHECK_46_PARTS=A`; its own small temp
+      server on this computer only, headless Chrome; both variables are put back after). Any failed step stops the release
+      ("Check 4.6 Part A failed on the published server"; screenshots in `.local\shots\4.6`). Then `build-installer.ps1`
+      (3.3c). The installer is only built, never run.
    3. `dotnet build src/PhotoLibrary.Mobile -c Release -p:AndroidPackageFormat=apk` (an old APK file is deleted first, so an
       old one can never be copied).
    4. **The APK is checked:** `apksigner verify` is valid, exactly one signer and its SHA-256 equals the release key's (the
@@ -892,7 +922,8 @@ No GitHub Releases (owner's answer Q7): the folder is copied to a USB stick.
    5. Copies the installer, `com.suhel.photos-Signed.apk` and `README.md` into `artifacts\release\<version>` (the folder is
       made new each time; `artifacts\` is git-ignored) and writes `SHA256SUMS.txt` (`<hash>  <file name>`, one line per file,
       the same format as `sha256sum`), then prints the file list and the checksums.
-   It installs nothing on a phone and does not touch `.devdata`, the gate library or the real `%ProgramData%` config.
+   It installs nothing on a phone and does not touch `.devdata`, the gate library, an installed server or the real
+   `%ProgramData%` config.
 4. **Look at the folder:** three files + `SHA256SUMS.txt`, the sizes look right (installer about 70 MB, APK about 35 MB in version 0.1.0).
 5. **Tag it** (this is what the script's version-code rule reads next time):
    `git tag v<version>` (and `git push origin v<version>` when you use a remote).

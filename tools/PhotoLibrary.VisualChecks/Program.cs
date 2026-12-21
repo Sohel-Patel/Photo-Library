@@ -75,6 +75,14 @@ Console.WriteLine();
 using var http = new HttpClient { BaseAddress = options.Server };
 try
 {
+    // The checks' own servers (TempServer, CopyServer) start the published exe instead of the Debug build when PL_SERVER_EXE names it.
+    // Said at the top, so a report always shows which build was tested (a Release-only break passed the Debug checks in 0.2.0).
+    var serverExe = TempServer.ReadServerExe();
+    Console.WriteLine(serverExe is null
+        ? "Check servers: the Debug build"
+        : $"Check servers: the PUBLISHED exe {serverExe} ({TempServer.ServerExeVariable})");
+    Console.WriteLine();
+
     var api = selected.NeedsLogin ? await DevApi.LoginAsync(http, credentials!, stop.Token) : null;
 
     using var playwright = await Playwright.CreateAsync();
@@ -83,7 +91,19 @@ try
     int failures;
     await using (var run = new CheckRun(browser, options.Server, options.OutputFolder, Console.Out, credentials, options.Device))
     {
-        await selected.RunAsync(run, api, stop.Token);
+        try
+        {
+            await selected.RunAsync(run, api, stop.Token);
+        }
+        catch (Exception ex) when (ex is TimeoutException or PlaywrightException)
+        {
+            // A page never showed what the check waited for (Playwright's time limit, or a Playwright "expect" that did not come true).
+            // That is a failed step, not a crash of the tool, and the browser's console errors usually tell why: in release 0.2.0
+            // the .NET runtime in the page had died.
+            run.Check(false, $"A page did not show what the check waited for in time: {ex.Message.Split('\n')[0].Trim()}");
+            run.CheckBrowserErrors();
+        }
+
         await run.DisposeAsync(); // deletes the test pages now, so their PASS line is counted below
         failures = run.Failures;
     }

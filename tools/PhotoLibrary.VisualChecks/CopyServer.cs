@@ -6,7 +6,8 @@ using PhotoLibrary.Contracts.Server;
 namespace PhotoLibrary.VisualChecks;
 
 /// <summary>
-/// The server that is already built (Debug, <c>dotnet build</c> first) on a TEMPORARY COPY of the dev library
+/// The server that is already built (Debug, <c>dotnet build</c> first; or the published exe when <c>PL_SERVER_EXE</c> names it,
+/// so a check can prove a Release-only break, as in 0.2.0) on a TEMPORARY COPY of the dev library
 /// (<see cref="StorageCopy"/>), on a free port, for checks that delete things (check 2.6). It has its own config file,
 /// listens on this computer only, and <b>refuses to start</b> unless its storage root is inside
 /// the check folder <c>PhotoLibrary.VisualChecks</c> (<see cref="StorageCopy.DefaultParent"/>): whatever a check does to the library, it can never reach <c>.devdata</c>.
@@ -98,8 +99,9 @@ public sealed class CopyServer : IAsyncDisposable
     {
         EnsureInsideTempFolder(copy.StorageRoot, StorageCopy.DefaultParent);
 
+        var serverExe = TempServer.ReadServerExe();
         var serverDll = Path.Combine(repoRoot, "src", "PhotoLibrary.Server", "bin", "Debug", "net10.0", "PhotoLibrary.Server.dll");
-        if (!File.Exists(serverDll))
+        if (serverExe is null && !File.Exists(serverDll))
         {
             throw new VisualCheckException("The server is not built. Run 'dotnet build' first, then run this check again.");
         }
@@ -109,7 +111,7 @@ public sealed class CopyServer : IAsyncDisposable
         var port = PublishedServer.FindFreePort();
         var address = new Uri($"http://localhost:{port}/");
         var logFile = copy.NextLogFile();
-        var (process, log) = StartProcess(repoRoot, logFile, BuildArguments(copy.ConfigFile, copy.StorageRoot, port, extraArguments));
+        var (process, log) = StartProcess(repoRoot, logFile, BuildArguments(copy.ConfigFile, copy.StorageRoot, port, extraArguments), serverExe);
         var server = new CopyServer(copy, address, process, log, logFile);
         try
         {
@@ -123,25 +125,43 @@ public sealed class CopyServer : IAsyncDisposable
         }
     }
 
-    // Like TempServer: "dotnet run --no-build" of the server project, Development (the web app's files are found next to
-    // the build), and nothing of this developer's own PHOTOLIBRARY_ settings: that could point it at the real library.
-    private static (Process Process, StreamWriter Log) StartProcess(string repoRoot, string logFile, IReadOnlyList<string> arguments)
+    /// <summary>
+    /// The program and its arguments (like <see cref="TempServer.BuildCommand"/>): <c>dotnet run --no-build</c> of the Debug build, or,
+    /// when <paramref name="serverExe"/> is given (the variable <c>PL_SERVER_EXE</c>), the published self-contained exe on its own,
+    /// started from its own folder like the installed service. The server's arguments are the same for both.
+    /// </summary>
+    public static (string Program, IReadOnlyList<string> Arguments, string WorkingDirectory) BuildCommand(
+        string repoRoot, IReadOnlyList<string> serverArguments, string? serverExe)
     {
-        var startInfo = new ProcessStartInfo("dotnet")
+        if (serverExe is not null)
         {
-            WorkingDirectory = repoRoot,
+            return (serverExe, serverArguments, Path.GetDirectoryName(serverExe)!);
+        }
+
+        return ("dotnet",
+            ["run", "--project", Path.Combine("src", "PhotoLibrary.Server"), "--no-build", "--no-launch-profile", "--", .. serverArguments],
+            repoRoot);
+    }
+
+    // Like TempServer: the Debug build runs as Development (the web app's files are found next to the build), the published exe as
+    // Production (like an installed server), and nothing of this developer's own PHOTOLIBRARY_ settings: that could point it at the real library.
+    private static (Process Process, StreamWriter Log) StartProcess(string repoRoot, string logFile, IReadOnlyList<string> arguments, string? serverExe)
+    {
+        var (program, programArguments, workingDirectory) = BuildCommand(repoRoot, arguments, serverExe);
+        var startInfo = new ProcessStartInfo(program)
+        {
+            WorkingDirectory = workingDirectory,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
             CreateNoWindow = true,
         };
-        foreach (var argument in new[] { "run", "--project", Path.Combine("src", "PhotoLibrary.Server"), "--no-build", "--no-launch-profile", "--" }
-                     .Concat(arguments))
+        foreach (var argument in programArguments)
         {
             startInfo.ArgumentList.Add(argument);
         }
 
-        startInfo.Environment["ASPNETCORE_ENVIRONMENT"] = "Development";
+        startInfo.Environment["ASPNETCORE_ENVIRONMENT"] = TempServer.EnvironmentFor(serverExe);
         foreach (var name in startInfo.Environment.Keys.Where(key => key.StartsWith("PHOTOLIBRARY_", StringComparison.OrdinalIgnoreCase)).ToList())
         {
             startInfo.Environment.Remove(name);

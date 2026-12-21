@@ -1,4 +1,4 @@
-using System.Text.RegularExpressions;
+﻿using System.Text.RegularExpressions;
 
 namespace PhotoLibrary.Server.Tests.WindowsService;
 
@@ -29,6 +29,40 @@ public sealed class PublishScriptTests
         var script = Script();
         Assert.Contains("PublishTrimmed=false", script);
         Assert.DoesNotContain("PublishTrimmed=true", script);
+    }
+
+    // Release 0.2.0: the web app inside the published server WAS trimmed, and every admin page crashed. These guard the fix.
+
+    [Fact]
+    public void WebApp_IsNeverTrimmed()
+    {
+        var project = RepoFiles.Read("src", "PhotoLibrary.Web", "PhotoLibrary.Web.csproj");
+        Assert.Contains("<PublishTrimmed>false</PublishTrimmed>", project);
+        Assert.DoesNotContain("<PublishTrimmed>true", project);
+        Assert.DoesNotContain("<TrimMode>", project);
+    }
+
+    [Fact]
+    public void PublishScript_DeletesTheWebAppsOldReleaseFolders_BeforePublishing_SoOldTrimmedFilesAreNeverShipped()
+    {
+        var script = Script();
+        var deleteFolders = script.IndexOf("foreach ($folder in 'obj\\Release', 'bin\\Release')", StringComparison.Ordinal);
+        var publish = script.IndexOf("dotnet publish (Join-Path", StringComparison.Ordinal);
+        Assert.True(deleteFolders > 0, "the web app's obj\\Release and bin\\Release are not deleted");
+        Assert.True(deleteFolders < publish, "the old folders must be deleted BEFORE dotnet publish");
+        Assert.Contains(@"src\PhotoLibrary.Web", script);
+    }
+
+    [Fact]
+    public void PublishScript_StopsWhenThePublishedWebAppIsTrimmed()
+    {
+        var script = Script();
+        var publish = script.IndexOf("dotnet publish (Join-Path", StringComparison.Ordinal);
+        var check = script.IndexOf("The web app is TRIMMED", StringComparison.Ordinal);
+        Assert.True(check > publish, "the trimming check must run AFTER dotnet publish");
+        Assert.Contains(@"wwwroot\_framework", script); // the published files ...
+        Assert.Contains(@"obj\Release\net10.0\webcil", script); // ... compared with the untrimmed files of the build
+        Assert.Contains("-ne $file.Length", script);
     }
 
     [Fact]

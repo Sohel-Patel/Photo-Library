@@ -79,5 +79,30 @@ public sealed class CopyServerTests
         Assert.Equal("http://127.0.0.1:5999", all[all.LastIndexOf("--PairingAddresses:0") + 1]);
     }
 
+    // PL_SERVER_EXE (after the 0.2.0 bug): checks 4.6 and 3.R-web can run on the published exe instead of the Debug build.
+
+    [Fact]
+    public void CopyServer_WithoutAnExe_StartsTheDebugServerWithDotnetRun()
+    {
+        string[] serverArguments = ["--ConfigFile", @"C:\t\config.json", "--Port", "51234"];
+        var (program, arguments, folder) = CopyServer.BuildCommand(@"C:\repo", serverArguments, serverExe: null);
+
+        Assert.Equal("dotnet", program);
+        Assert.Contains("--no-build", arguments);
+        Assert.Equal(serverArguments, arguments.SkipWhile(argument => argument != "--").Skip(1));
+        Assert.Equal(@"C:\repo", folder);
+    }
+
+    [Fact]
+    public void CopyServer_WithAnExe_StartsThePublishedServerAloneInItsOwnFolder_WithTheSameServerArguments()
+    {
+        string[] serverArguments = ["--ConfigFile", @"C:\t\config.json", "--Port", "51234"];
+        var (program, arguments, folder) = CopyServer.BuildCommand(@"C:\repo", serverArguments, @"C:\pub\PhotoLibrary.Server.exe");
+
+        Assert.Equal(@"C:\pub\PhotoLibrary.Server.exe", program);
+        Assert.Equal(serverArguments, arguments);
+        Assert.Equal(@"C:\pub", folder);
+    }
+
     private static string TempServerRepoRoot() => TempServer.FindRepoRoot(AppContext.BaseDirectory);
 }
