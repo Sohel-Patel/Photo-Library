@@ -206,9 +206,9 @@ Version 0.2.0 works in a different way: the admin has no photos, and every perso
 1. On the PC: Settings, Apps, **PhotoLibrary server**, **Uninstall** (part 12). This keeps the library and the settings.
 2. **Delete the old library folder** (for example `D:\PhotoLibrary`) yourself in File Explorer.
 3. **Also delete the settings file `C:\ProgramData\PhotoLibrary\config.json`.** If you keep it, 0.2.0 reads the old folder from it and starts in "library not found" mode (part 8).
-4. Run the new `PhotoLibrary-Setup-<version>.exe` (0.2.0) and do the setup page (part 2). Make a new admin account and choose a new library folder.
+4. Run the new `PhotoLibrary-Setup-<version>.exe` (0.2.0 or newer) and do the setup page (part 2). Make a new admin account and choose a new library folder.
 5. Make an invite for every person, yourself too (part 4).
-6. On each phone, open the 0.2.0 APK file over the old app. Then tap **Scan QR code**. The app asks **Make a new account on this phone?**: choose **Log out and continue**, then create your account (part 5).
+6. On each phone, open the new APK file (0.2 or newer) over the old app. Then tap **Scan QR code**. The app asks **Make a new account on this phone?**: choose **Log out and continue**, then create your account (part 5).
 7. Tap **Backup now** on each phone. The phone checks every photo once more with the new server and sends them all again. It does not read the files again, so this is quicker than the first time.
 
 ## 12. Uninstalling

@@ -18,9 +18,10 @@ public class AppSettingsTests
         // Version code 1 was on the gate phone; code 2 was the update test of task 3.9b (adb install -r kept login, list and permissions);
         // code 3 is the T20 update (tabs open at once, "Backed up" counts photos by fingerprint).
         // code 4 is version 0.2 (task 4.6g: family accounts: Create your account, Change password).
+        // code 5 is release 0.2.1 (the server fix of the blank admin pages; released together with the APK).
         // Raise it with every release; this test fails if it is ever set back.
         Assert.True(int.TryParse(MobileProjectFiles.Setting("ApplicationVersion"), out var code));
-        Assert.True(code >= 4, $"ApplicationVersion is {code}; it must never go below 4.");
+        Assert.True(code >= 5, $"ApplicationVersion is {code}; it must never go below 5.");
     }
 
     [Fact]

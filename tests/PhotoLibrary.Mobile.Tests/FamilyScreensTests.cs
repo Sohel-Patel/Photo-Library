@@ -6,9 +6,10 @@ namespace PhotoLibrary.Mobile.Tests;
 public sealed class FamilyScreensTests
 {
     [Fact]
-    public void TheVersionCode_IsFour_AndTheShownVersionIsZeroPointTwo()
+    public void TheVersionCode_IsFive_AndTheShownVersionIsZeroPointTwo()
     {
-        Assert.Equal("4", MobileProjectFiles.Setting("ApplicationVersion"));
+        // 4 was 0.2.0; 5 is 0.2.1 (the fix of the blank admin pages; the phone app itself is unchanged, but every release raises the code).
+        Assert.Equal("5", MobileProjectFiles.Setting("ApplicationVersion"));
         Assert.Equal("0.2", MobileProjectFiles.Setting("ApplicationDisplayVersion"));
     }
 
