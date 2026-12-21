@@ -34,6 +34,19 @@ public sealed class PairingCheckPhoneTests : IDisposable
         return path;
     }
 
+    // ---- which device rows are the phone's (gate 4.6j) ----
+
+    [Theory]
+    [InlineData("Oppo F19 Pro+", true)]
+    [InlineData("PC check helper", false)]
+    [InlineData("Web: Chrome", false)]
+    [InlineData("Visual checks (admin)", false)]
+    [InlineData("Visual checks (invite)", false)]
+    public void OnlyThePhonesOwnLogins_CountAsThePhonesDevices(string deviceName, bool isThePhone)
+    {
+        Assert.Equal(isThePhone, PairingCheck.IsPhoneDevice(deviceName, PairingApi.HelperDeviceName));
+    }
+
     // ---- the reader of compiled assemblies (Part C) ----
 
     [Fact]

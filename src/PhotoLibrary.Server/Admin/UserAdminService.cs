@@ -74,9 +74,10 @@ public sealed class UserAdminService(
             .ToListAsync(cancellationToken);
 
         // A phone counts while it has a login that is not revoked and not over (one device can have several rows: count the device once).
+        // Browser logins (named "Web: ..." by the web app) are not phones and are not counted (gate 4.6j).
         var phones = await db.RefreshTokens
             .Where(t => t.RevokedUtc == null && t.ExpiresUtc > now)
-            .Join(db.Devices, t => t.DeviceId, d => d.Id, (t, d) => new { d.UserId, d.Id })
+            .Join(db.Devices.Where(d => !d.Name.StartsWith(DeviceKinds.WebPrefix) && d.Name != DeviceKinds.WebUnknown), t => t.DeviceId, d => d.Id, (t, d) => new { d.UserId, d.Id })
             .Distinct()
             .GroupBy(x => x.UserId)
             .Select(g => new { UserId = g.Key, Count = g.Count() })

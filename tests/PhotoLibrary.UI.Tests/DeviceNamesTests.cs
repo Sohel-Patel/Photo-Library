@@ -5,6 +5,29 @@ namespace PhotoLibrary.UI.Tests;
 /// <summary>The device name made from the browser's user agent text.</summary>
 public sealed class DeviceNamesTests
 {
+    [Theory]
+    [InlineData("Web: Chrome on Windows", true)]
+    [InlineData("Web: browser on Linux", true)]
+    [InlineData("Web browser", true)]
+    [InlineData("Galaxy S21 FE", false)]
+    [InlineData("Android phone", false)]
+    [InlineData("Visual checks (admin)", false)]
+    public void BrowserLogins_AreToldFromPhones_ByTheirName(string name, bool isBrowser)
+    {
+        Assert.Equal(isBrowser, PhotoLibrary.Contracts.Auth.DeviceKinds.IsBrowser(name));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36")]
+    [InlineData("Mozilla/5.0 (X11; Linux x86_64) Gecko/20100101 Firefox/130.0")]
+    [InlineData("curl/8")]
+    public void EveryNameTheWebAppMakes_IsABrowserLogin(string? userAgent)
+    {
+        Assert.True(PhotoLibrary.Contracts.Auth.DeviceKinds.IsBrowser(DeviceNames.FromUserAgent(userAgent)));
+    }
+
     [Fact]
     public void DeviceName_ChromeOnWindows()
     {

@@ -44,6 +44,9 @@ public sealed class ScreenFitLibrary : IAsyncDisposable
 
     public StorageCopy Copy { get; }
 
+    /// <summary>The admin of this server (a made-up name and password), for the web check's admin pages.</summary>
+    public DevCredentials AdminCredentials { get; private set; } = null!;
+
     public CopyServer Server { get; private set; }
 
     public DevApi Api { get; private set; }
@@ -69,18 +72,19 @@ public sealed class ScreenFitLibrary : IAsyncDisposable
     {
         var copy = StorageCopy.CreateEmpty(StorageCopy.DefaultParent, StorageCopy.PrefixOfCheck3R);
         CopyServer? server = null;
+        CheckAccounts? accounts = null;
         try
         {
             server = await CopyServer.StartAsync(repoRoot, copy, LongLogin, token);
             using (var setupHttp = new HttpClient { BaseAddress = server.Address })
             {
-                await CheckAccounts.SetUpAsync(setupHttp, member, serverName, token);
+                accounts = await CheckAccounts.SetUpAsync(setupHttp, member, serverName, token);
                 run.Check(true, $"The check's own server \"{serverName}\" is set up: an member and the dev user as a member, made by an invite (a small new library; nothing from .devdata)");
             }
 
             var http = new HttpClient { BaseAddress = server.Address, Timeout = TimeSpan.FromMinutes(5) };
             var api = await DevApi.LoginAsync(http, member, token);
-            var library = new ScreenFitLibrary(run, copy, server, api, token) { _member = member };
+            var library = new ScreenFitLibrary(run, copy, server, api, token) { _member = member, AdminCredentials = accounts!.Admin };
             await library.FillAsync(http, ffmpeg);
             return library;
         }

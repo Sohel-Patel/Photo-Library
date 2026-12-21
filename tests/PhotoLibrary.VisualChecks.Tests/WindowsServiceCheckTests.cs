@@ -226,6 +226,17 @@ public sealed class WindowsServiceCheckTests
     }
 
     [Fact]
+    public void PhoneAppVersion_IsReadFromTheMobileProject_NotHardCoded()
+    {
+        // Gate 4.6j: check 3.1 still wanted "0.1" after the app became 0.2 (task 4.6g).
+        var version = ReleaseFiles.ReadAppDisplayVersion(RepoRoot);
+
+        Assert.Matches(@"^\d+\.\d+$", version);
+        Assert.Contains($"<ApplicationDisplayVersion>{version}</ApplicationDisplayVersion>", File.ReadAllText(Path.Combine(RepoRoot, "src", "PhotoLibrary.Mobile", "PhotoLibrary.Mobile.csproj")), StringComparison.Ordinal);
+        Assert.DoesNotContain("\"0.1\"", File.ReadAllText(Path.Combine(RepoRoot, "tools", "PhotoLibrary.VisualChecks", "Checks", "PhoneAppCheck.cs")), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void TempFoldersOfCheck41_AreCleanedLikeTheOthers()
     {
         Assert.Contains(StorageCopy.PrefixOfCheck41, StorageCopy.KnownPrefixes);

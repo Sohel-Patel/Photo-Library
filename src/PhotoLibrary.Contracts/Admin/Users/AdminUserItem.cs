@@ -14,7 +14,7 @@ namespace PhotoLibrary.Contracts.Admin.Users;
 /// <param name="UsedBytes">Size of all originals, the trash included (the same sum the quota counts).</param>
 /// <param name="QuotaBytes">The member's storage limit, or null for no limit.</param>
 /// <param name="LastSeenUtc">The newest "last seen" of the account's phones and browsers, or null when it never logged in.</param>
-/// <param name="PhoneCount">Phones and browsers that are still logged in (a refresh token that is not revoked and not over).</param>
+/// <param name="PhoneCount">Phones (the phone app) that are still logged in (a refresh token that is not revoked and not over). Browser logins are not counted.</param>
 /// <param name="CreatedAtUtc">When the account was made (null for accounts made before version 0.2.0).</param>
 /// <param name="CanDelete">True only for a member who has no photo, video or trash item at all.</param>
 /// <param name="CannotDeleteReason">The reason in plain words when <paramref name="CanDelete"/> is false.</param>

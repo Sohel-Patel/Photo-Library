@@ -288,6 +288,7 @@ public sealed partial class FamilyAccountsCheck
             new LoginRequest { UserName = _anna.UserName, Password = _anna.Password, DeviceName = "Second phone" });
         var second = await secondLogin.Content.ReadFromJsonAsync<TokenResponse>();
         var before = await ApiUserAsync(_anna.UserName);
+        var memberPhonesBefore = (await ApiUserAsync(_member.UserName)).PhoneCount;
         await admin.ReloadAsync();
         await admin.GetByTestId("users-table").WaitForAsync(Opts);
         run.Check(before.PhoneCount >= 3 && (await Item(admin, _anna.UserName, false).GetByTestId("row-phones").InnerTextAsync()).Trim() == before.PhoneCount.ToString(),
@@ -308,7 +309,7 @@ public sealed partial class FamilyAccountsCheck
         run.Check(oldAccess.StatusCode == HttpStatusCode.Unauthorized, $"{Tag} an access token of check-anna stops at once ({(int)oldAccess.StatusCode})");
         using var login = await _anonymous.PostAsJsonAsync("api/v1/auth/login", new LoginRequest { UserName = _anna.UserName, Password = _anna.Password, DeviceName = "After sign-out" });
         run.Check(login.StatusCode == HttpStatusCode.OK, $"{Tag} check-anna can log in again with the password");
-        run.Check((await ApiUserAsync(_member.UserName)).PhoneCount >= 1, $"{Tag} another member's phones were not touched");
+        run.Check((await ApiUserAsync(_member.UserName)).PhoneCount == memberPhonesBefore, $"{Tag} another member's phones were not touched ({memberPhonesBefore} before and after)");
     }
 
     // ---- 6. reset password ----

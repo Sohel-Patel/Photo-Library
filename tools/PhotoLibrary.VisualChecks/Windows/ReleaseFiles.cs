@@ -15,6 +15,16 @@ public static class ReleaseFiles
             : throw new VisualCheckException("Directory.Build.props has no <Version>x.y.z</Version>.");
     }
 
+    /// <summary>The version the phone app shows: &lt;ApplicationDisplayVersion&gt; in the Mobile project (one place; the checks never hard-code it).</summary>
+    public static string ReadAppDisplayVersion(string repoRoot)
+    {
+        var project = File.ReadAllText(Path.Combine(repoRoot, "src", "PhotoLibrary.Mobile", "PhotoLibrary.Mobile.csproj"));
+        var match = Regex.Match(project, @"<ApplicationDisplayVersion>(\d+\.\d+)</ApplicationDisplayVersion>");
+        return match.Success
+            ? match.Groups[1].Value
+            : throw new VisualCheckException("PhotoLibrary.Mobile.csproj has no <ApplicationDisplayVersion>x.y</ApplicationDisplayVersion>.");
+    }
+
     /// <summary>The self-contained server of publish.ps1.</summary>
     public static string PublishedExe(string repoRoot) => Path.Combine(repoRoot, "artifacts", "windows", "server", "PhotoLibrary.Server.exe");
 

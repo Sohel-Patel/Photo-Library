@@ -37,9 +37,10 @@ public sealed class PhoneAppCheck : IVisualCheck
         }
 
         var package = await app.PackageInfoAsync(cancellationToken);
+        var appVersion = Windows.ReleaseFiles.ReadAppDisplayVersion(TempServer.FindRepoRoot(AppContext.BaseDirectory));
         run.Check(
-            package is { VersionName: "0.1", MinSdk: 29, TargetSdk: 36 },
-            $"Android knows the app: version {package.VersionName}, lowest Android {package.MinSdk}, target {package.TargetSdk} (wanted 0.1, 29, 36)");
+            package.VersionName == appVersion && package is { MinSdk: 29, TargetSdk: 36 },
+            $"Android knows the app: version {package.VersionName}, lowest Android {package.MinSdk}, target {package.TargetSdk} (wanted {appVersion}, 29, 36)");
 
         // Step 3: a fresh start; the page loads within 20 seconds.
         await app.StopAsync(cancellationToken);
@@ -75,7 +76,7 @@ public sealed class PhoneAppCheck : IVisualCheck
         var versionLine = await Text(page, "app-version");
         run.Check(title == "Connect to your server", $"The title reads \"Connect to your server\" (got \"{title}\")");
         run.Check(
-            versionLine == $"Version 0.1 on Android {androidVersion}",
+            versionLine == $"Version {appVersion} on Android {androidVersion}",
             $"The version line names the real phone version (got \"{versionLine}\", the phone says Android {androidVersion})");
         await ScreenshotsAsync(run, adb, page, "3-start", cancellationToken);
 

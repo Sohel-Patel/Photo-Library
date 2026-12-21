@@ -19,6 +19,12 @@ public sealed class CheckAccounts
     /// <summary>What the check calls its phone when it accepts the invite.</summary>
     public const string DeviceName = "Visual checks (invite)";
 
+    /// <summary>What the check calls the admin's own login (the check's setup and its admin calls).</summary>
+    public const string AdminDeviceName = "Visual checks (admin)";
+
+    /// <summary>True for a login that the check tool itself made (not a phone's). A check that counts "the phone's devices" must skip these.</summary>
+    public static bool IsOwnLogin(string deviceName) => deviceName is AdminDeviceName or DeviceName;
+
     private CheckAccounts(DevCredentials admin, DevCredentials member)
     {
         Admin = admin;
@@ -51,7 +57,7 @@ public sealed class CheckAccounts
         string accessToken;
         using (var login = await http.PostAsJsonAsync(
                    "api/v1/auth/login",
-                   new LoginRequest { UserName = admin.UserName, Password = admin.Password, DeviceName = "Visual checks (admin)" },
+                   new LoginRequest { UserName = admin.UserName, Password = admin.Password, DeviceName = AdminDeviceName },
                    cancellationToken))
         {
             await RequireAsync(login, "the admin's login");
@@ -92,7 +98,7 @@ public sealed class CheckAccounts
         string accessToken;
         using (var login = await http.PostAsJsonAsync(
                    "api/v1/auth/login",
-                   new LoginRequest { UserName = admin.UserName, Password = admin.Password, DeviceName = "Visual checks (admin)" },
+                   new LoginRequest { UserName = admin.UserName, Password = admin.Password, DeviceName = AdminDeviceName },
                    cancellationToken))
         {
             await RequireAsync(login, "the admin's login");

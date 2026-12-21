@@ -6,7 +6,7 @@ namespace PhotoLibrary.UI.Auth;
 /// </summary>
 public static class DeviceNames
 {
-    public const string Unknown = "Web browser";
+    public const string Unknown = PhotoLibrary.Contracts.Auth.DeviceKinds.WebUnknown;
 
     /// <summary>What the phone app calls itself when the phone has no name and no model.</summary>
     public const string UnknownPhone = "Android phone";

@@ -187,4 +187,38 @@ public sealed class InviteFilesTests
         Assert.Contains("class=\"tap-link\"", done, StringComparison.Ordinal); // a phone-sized tap target
         Assert.DoesNotContain("QrImage", done, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void TopBar_LinksWrapInsteadOfSpillingSideways()
+    {
+        // Gate 4.6j (check 3.R-web): with the "Password" link the bar was too wide at browser zoom 200 % and at 32 px text on a phone.
+        var css = Web("wwwroot", "css", "app.css");
+        var nav = css[css.IndexOf(".top-nav {", StringComparison.Ordinal)..];
+        nav = nav[..nav.IndexOf('}', StringComparison.Ordinal)];
+
+        Assert.Contains("flex-wrap: wrap", nav, StringComparison.Ordinal);
+        Assert.Contains("@media (max-width: 720px)", css, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TopBar_UserNameIsNeverCutWithDots()
+    {
+        var css = Web("wwwroot", "css", "app.css");
+        var name = css[css.IndexOf(".user-name {", StringComparison.Ordinal)..];
+        name = name[..name.IndexOf('}', StringComparison.Ordinal)];
+
+        Assert.DoesNotContain("text-overflow", name, StringComparison.Ordinal);
+        Assert.Contains("overflow-wrap: anywhere", name, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ReportFacts_AreOneColumnOnAPhone()
+    {
+        // Gate 4.6j (check 3.R-web): at 32 px text the two-column list of the report pushed the page sideways.
+        var css = Web("wwwroot", "css", "app.css");
+        var from = css.IndexOf("A phone or big text: the name over its number", StringComparison.Ordinal);
+
+        Assert.True(from > 0, "the phone rule of .report-facts is missing");
+        Assert.Contains("grid-template-columns: minmax(0, 1fr)", css[from..], StringComparison.Ordinal);
+    }
 }

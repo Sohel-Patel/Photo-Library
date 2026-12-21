@@ -104,6 +104,20 @@ public sealed class UserAdminTests
     }
 
     [Fact]
+    public async Task UserList_PhoneCount_DoesNotCountBrowserLogins()
+    {
+        await using var family = await FamilyWorld.StartAsync();
+        var phonesBefore = (await RowAsync(family, ApiTestServer.MemberName)).PhoneCount;
+        await family.Server.LoginOkAsync("Web: Chrome on Windows");
+        await family.Server.LoginOkAsync("Web browser");
+        Assert.Equal(phonesBefore, (await RowAsync(family, ApiTestServer.MemberName)).PhoneCount); // two browsers: no new phone
+        await family.Server.LoginOkAsync("Pixel 9");
+
+        Assert.Equal(phonesBefore + 1, (await RowAsync(family, ApiTestServer.MemberName)).PhoneCount); // only the phone-app login adds one
+        Assert.NotNull((await RowAsync(family, ApiTestServer.MemberName)).LastSeenUtc); // "last seen" still counts every login
+    }
+
+    [Fact]
     public async Task UserList_PhoneCount_SkipsRevokedAndExpired()
     {
         await using var family = await FamilyWorld.StartAsync();

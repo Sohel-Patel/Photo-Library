@@ -346,7 +346,9 @@ input[type=checkbox] {
 .top-bar-user {
     display: flex;
     align-items: center;
-    gap: 12px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px 12px;
     min-width: 0;
     margin-left: auto;
 }
@@ -355,6 +357,7 @@ input[type=checkbox] {
 .top-nav {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 4px;
 }
 
@@ -378,8 +381,9 @@ input[type=checkbox] {
     color: var(--text);
 }
 
-/* A phone: the links get their own row under the name and the Log out button. */
-@media (max-width: 600px) {
+/* A phone or a narrow window (also a desktop browser at zoom 200 %): the links get their own row under the name and the Log out button.
+   The row may wrap (the admin has Users, Invites, Report and Password; big text makes every link wider; task 4.6j). */
+@media (max-width: 720px) {
     .top-bar {
         flex-wrap: wrap;
         row-gap: 0;
@@ -393,10 +397,9 @@ input[type=checkbox] {
 }
 
 .user-name {
-    max-width: 40vw;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    /* A name is never cut with ...: a long one (up to 32 characters) wraps instead (task 4.6j). */
+    max-width: 100%;
+    overflow-wrap: anywhere;
 }
 
 /* ---- Kept from the Blazor template: loading circle and error bar ---- */
@@ -754,6 +757,18 @@ input[type=checkbox] {
 
 .report-facts {
     max-width: 60rem;
+}
+
+/* A phone or big text: the name over its number, so a long name never pushes the page sideways (task 4.6j). */
+@media (max-width: 720px) {
+    .report-facts {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 0;
+    }
+
+    .report-facts dd {
+        margin-bottom: 8px;
+    }
 }
 
 /* ---- The admin's invites page (task 4.6f) ---- */

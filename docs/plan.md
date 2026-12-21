@@ -550,6 +550,10 @@ Small things to look at later; no phase owns them yet.
 - **A forgotten admin password: a reset that works only on the server PC.** Now the README says "write the admin password down" (Q7).
 - **The admin signs out ONE phone** of a member (now: all phones, or the member uses "That was not me" for one phone) (Q9).
 
+**From the Phase 4C gate (owner's choice, 2026-12-21):**
+- **Add the new 4.6 phone screens to check 3.R** ("Create your account", "Change password", the admin-account message on Login, the
+  "This account is turned off" Login). Check 4.6 Part B shows them with real taps and screenshots, but 3.R does not yet run the
+  rules R1 to R9 on them at every pretend phone (about the size of the Backup-tab addition of task 3.8e).
 **From Phase 4, not in Phase 4A (moved 2026-12-18):**
 - **"Library not found" mode re-reads the config file** (found in 4.2b): the 30-second recheck uses the `StorageRoot` and
   `LibraryId` read at start, so a fixed config file needs a restart of the service. Re-reading the file in the recheck would

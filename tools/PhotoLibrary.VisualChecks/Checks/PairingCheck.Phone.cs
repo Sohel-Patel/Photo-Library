@@ -22,6 +22,10 @@ namespace PhotoLibrary.VisualChecks.Checks;
 /// </summary>
 public sealed partial class PairingCheck
 {
+    /// <summary>A device row of the PHONE: not the pairing helper's, not a web page's ("Web: ..."), and not a login the check tool made while it set up the server's accounts (since task 4.6c; gate 4.6j found the check counted those as phones).</summary>
+    internal static bool IsPhoneDevice(string deviceName, string helperName) =>
+        deviceName != helperName && !deviceName.StartsWith("Web:", StringComparison.Ordinal) && !Accounts.CheckAccounts.IsOwnLogin(deviceName);
+
     private const int PhonePort = 5999;
     private const string TooManyPairTriesText = "Too many tries. Wait a minute, then scan the code again.";
     private const string TooManyLoginTriesText = "Too many tries. Wait a minute and try again.";
@@ -634,7 +638,7 @@ public sealed partial class PairingCheck
         /// <summary>The phone's devices on the server, oldest first, without the helper's own and without the web page's ("Web: ...").</summary>
         private List<(Guid Id, string Name)> Devices(string helperName) =>
             CopyDatabase.Query(_copy!, "SELECT Id, Name FROM Devices ORDER BY CreatedAtUtc", reader => (Id: Guid.Parse(reader.GetString(0)), Name: reader.GetString(1)))
-                .Where(device => device.Name != helperName && !device.Name.StartsWith("Web:", StringComparison.Ordinal)).ToList();
+                .Where(device => PairingCheck.IsPhoneDevice(device.Name, helperName)).ToList();
 
         private int ActiveLogins(string helperName) => Devices(helperName).Sum(device => ActiveLoginsOf(device.Id));
 

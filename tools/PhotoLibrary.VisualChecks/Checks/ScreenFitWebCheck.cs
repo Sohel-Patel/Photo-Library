@@ -469,6 +469,103 @@ public sealed class ScreenFitWebCheck : IVisualCheck
         {
             await MeasureAsync(page, "pair-page");
         }
+
+        await AdminScreensAsync(width, height, touch, scale, fontPx);
+    }
+
+    /// <summary>
+    /// The admin's own pages (task 4.6f, gate 4.6j): Users, Invites (with a QR code), Report, Password, and the "/invite" page a phone's
+    /// camera app opens. The admin logs in on a fresh browser window (the member of the photo screens stays out of it).
+    /// </summary>
+    private async Task AdminScreensAsync(int width, int height, bool touch, float scale, int fontPx)
+    {
+        var admin = _library.AdminCredentials;
+        var page = await _run.NewPageAsync(width, height, touch, scale);
+        if (fontPx > 0)
+        {
+            await SetBrowserFontAsync(page, fontPx);
+        }
+
+        if (!await TryAsync("admin-users", async () =>
+        {
+            await page.GotoAsync(_library.Server.Address.AbsoluteUri + "login");
+            await page.Locator("#login-user-name").FillAsync(admin.UserName);
+            await page.Locator("#login-password").FillAsync(admin.Password);
+            await page.Locator("form.login-form button[type=submit]").ClickAsync();
+            await page.Locator("[data-testid=nav-users]").WaitForAsync(Opts);
+            await page.WaitForFunctionAsync("() => document.querySelectorAll('[data-testid=user-row],[data-testid=user-card]').length > 0", null, new PageWaitForFunctionOptions { Timeout = Wait });
+        }))
+        {
+            return;
+        }
+
+        await MeasureAsync(page, "admin-users");
+        await PageProbeScript.ScrollToEndAsync(page);
+        await MeasureAsync(page, "admin-users-end");
+
+        // A question dialog of the page (the quota one), judged by rule R9 like the other dialogs.
+        if (await TryAsync("admin-quota-dialog", async () =>
+        {
+            await page.Locator("[data-testid=table-menu-button]:visible, [data-testid=card-menu-button]:visible").First.ClickAsync();
+            await page.Locator("[data-testid=action-quota]:visible").First.ClickAsync();
+            await page.GetByTestId("confirm-dialog").WaitForAsync(Opts);
+        }))
+        {
+            await MeasureAsync(page, "admin-quota-dialog");
+            await page.GetByTestId("confirm-cancel").ClickAsync();
+            await page.GetByTestId("confirm-dialog").WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Detached, Timeout = Wait });
+        }
+
+        if (await TryAsync("admin-invites", async () =>
+        {
+            await page.Locator("[data-testid=nav-invites]").ClickAsync();
+            await page.Locator("[data-testid=make-invite]").WaitForAsync(Opts);
+        }))
+        {
+            await MeasureAsync(page, "admin-invites");
+            if (await TryAsync("admin-invites-qr", async () =>
+            {
+                await page.Locator("[data-testid=make-invite]").ClickAsync();
+                await page.Locator("[data-testid=invite-qr]").WaitForAsync(Opts);
+                await page.WaitForFunctionAsync("() => { const i = document.querySelector('[data-testid=invite-qr]'); return i && i.complete && i.naturalWidth > 0; }");
+            }))
+            {
+                await MeasureAsync(page, "admin-invites-qr");
+                await PageProbeScript.ScrollToEndAsync(page);
+                await MeasureAsync(page, "admin-invites-qr-end");
+            }
+        }
+
+        if (await TryAsync("admin-report", async () =>
+        {
+            await page.Locator("[data-testid=nav-report]").ClickAsync();
+            await page.Locator("[data-testid=report-totals]").WaitForAsync(Opts);
+        }))
+        {
+            await MeasureAsync(page, "admin-report");
+            await PageProbeScript.ScrollToEndAsync(page);
+            await MeasureAsync(page, "admin-report-end");
+        }
+
+        if (await TryAsync("account-password", async () =>
+        {
+            await page.Locator("[data-testid=nav-password]").ClickAsync();
+            await page.Locator("input[type=password]").First.WaitForAsync(Opts);
+        }))
+        {
+            await MeasureAsync(page, "account-password");
+        }
+
+        // The page a phone's camera app opens for an invite (no login needed; the code behind the "#" is never read by the page).
+        if (await TryAsync("invite-page", async () =>
+        {
+            await page.GotoAsync(_library.Server.Address.AbsoluteUri + "invite#v=1&id=00000000000000000000000000000001&code=AAAAAAAAAAAAAAAAAAAAAA");
+            await page.Locator("main, [data-testid=invite-instructions]").First.WaitForAsync(Opts);
+            await Task.Delay(300, _token);
+        }))
+        {
+            await MeasureAsync(page, "invite-page");
+        }
     }
 
     private async Task CancelAsync(IPage page, string screen) =>
