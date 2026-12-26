@@ -574,7 +574,17 @@ Small things to look at later; no phase owns them yet.
 - **Docker** image + docker-compose.yml (storage root as a volume).
 - **Faster cold start of the app** (about 3 to 4 s in T21; AOT / startup tracing).
 - **Videos over 4 GB** are "Too big" forever (`MaxUploadSizeMb` 4,096): a higher limit, or keep it (Phase 4A only says so in the README).
-- **FFmpeg licence decision** (bundle FFmpeg in the installer or keep "install it yourself"; depends on the app's licence, still open).
+- **FFmpeg licence decision:** the owner decided on 2026-12-26 that the installer brings FFmpeg. Which build and what its licence
+  asks: plan `docs/tasks/4.8-ffmpeg-in-the-installer.md` (release 0.2.2; our own small LGPL build, its source and licence inside the
+  installer). Close this item when 4.8 is done.
+- **Pictures for AV1 videos** (owner, 2026-12-26): FFmpeg's own AV1 reader needs a graphics card, so AV1 needs a build with the dav1d
+  library. The small build of task 4.8 does not have it. Until then AV1 videos become "failed" and need "rebuild thumbnails" (below) afterwards.
+- **A clear warning on the admin Report page when FFmpeg is missing** (owner, 2026-12-26): today the page only shows videos as "waiting", so
+  nobody sees why. It should say that FFmpeg was not found, how many videos wait for it, and what to do.
+- **README steps for FFmpeg** (owner, 2026-12-26): how to check that it works, and how to use your own FFmpeg (`FfmpegPath`; a Windows
+  service does not see a user's PATH).
+- **A "rebuild thumbnails" action for failed videos** (owner, 2026-12-26): sets Failed videos back to Pending, so they are tried again
+  (for example after an FFmpeg update). Belongs with "Rebuild all thumbnails" in "Phase 2, admin pages".
 - **Run check 4.1 Part B once from a NON-Administrator shell** (owner's choice, 2026-12-19), to prove the UAC self-restart path:
   check 4.1 starts check `4.1-service` with `runas`, the owner clicks Yes, the lines come back through `part-b.log`. In 4.1d the
   shell was already Administrator, so Part B ran in the same process and this path never ran for real (only its command line is
