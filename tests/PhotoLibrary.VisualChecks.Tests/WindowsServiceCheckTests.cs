@@ -1,4 +1,5 @@
 using System.Text.Json;
+using PhotoLibrary.Contracts.Assets;
 using PhotoLibrary.VisualChecks;
 using PhotoLibrary.VisualChecks.Checks;
 using PhotoLibrary.VisualChecks.Windows;
@@ -42,6 +43,60 @@ public sealed class WindowsServiceCheckTests
         {
             Directory.Delete(root, recursive: true);
         }
+    }
+
+    [Fact]
+    public void VideoSteps_TellTheInstalledFfmpegFromAnyOtherOne()
+    {
+        const string installed = @"C:\Program Files\PhotoLibrary\ffmpeg\ffmpeg.exe";
+        var good = $"[INF] FFmpeg found: ffmpeg version 9.1 ({installed})";
+        var other = @"[INF] FFmpeg found: ffmpeg version 9.1 (C:\tools\ffmpeg.exe)";
+
+        Assert.True(InstalledServiceCheck.NamesOnlyThisFfmpeg(["[INF] started", good], installed));
+        Assert.False(InstalledServiceCheck.NamesOnlyThisFfmpeg([good, other], installed));
+        Assert.False(InstalledServiceCheck.NamesOnlyThisFfmpeg(["[INF] FFmpeg not found"], installed));
+    }
+
+    [Fact]
+    public void VideoSteps_FindTheVideosTheWayTheServerNamesThem()
+    {
+        static AssetSummary Item(string type) =>
+            new(Guid.NewGuid(), type, "", "", 1, null, null, null, DateTime.UtcNow, DateTime.Now, "Pending", false, new AssetUrls(null, null, ""));
+
+        var videos = InstalledServiceCheck.VideosOf([Item("Photo"), Item("Video"), Item("Video")]);
+
+        Assert.Equal(2, videos.Count);
+    }
+
+    [Fact]
+    public void VideoSteps_NoticeAFileThatIsGoneOrChanged()
+    {
+        var root = Directory.CreateTempSubdirectory("pl-kept-").FullName;
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(root, "2026"));
+            File.WriteAllText(Path.Combine(root, "2026", "kept.mp4"), "one");
+            File.WriteAllText(Path.Combine(root, "changed.webp"), "two");
+            File.WriteAllText(Path.Combine(root, "gone.webp"), "three");
+            var before = InstalledServiceCheck.Fingerprints(root);
+
+            File.WriteAllText(Path.Combine(root, "changed.webp"), "TWO");
+            File.Delete(Path.Combine(root, "gone.webp"));
+
+            Assert.Equal(["changed.webp", "gone.webp"], InstalledServiceCheck.GoneOrChanged(before, InstalledServiceCheck.Fingerprints(root)));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void VideoSteps_AskFfmpegForTheRightCodec()
+    {
+        Assert.Contains("libx264", FfmpegTools.EncoderArguments("libx264"));
+        Assert.Contains("hvc1", FfmpegTools.EncoderArguments("libx265"));
+        Assert.Contains("-frames:v", FfmpegTools.EncoderArguments("mjpeg"));
     }
 
     [Fact]

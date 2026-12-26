@@ -20,14 +20,16 @@ namespace PhotoLibrary.VisualChecks.Checks;
 /// <item>B8 the web app answers on 5092; B9 a normal stop is NOT a failure (no restart), start again;</item>
 /// <item>B10 the setup wizard's storage step: the service stops with exit code 3 and the service manager starts it again by itself, the wizard goes on
 /// (the library is a temp folder in the check folder);</item>
+/// <item>B10b (task 4.8d) a member uploads an H.264 MP4, an HEVC MOV and a photo: the service makes their pictures with the installed FFmpeg;</item>
 /// <item>B11 a forced kill: the service comes back by itself (the second failure in the hour: after 60 s);</item>
-/// <item>B12 upgrade (the installer again, WITHOUT /PORT): config, port and library kept; B13 uninstall: service, rule, Event Log source and
-/// "Installed apps" entry gone, config and library kept.</item>
+/// <item>B12 the "ffmpeg" folder is removed (an install like 0.2.1) and two new videos stay waiting; then upgrade (the installer again, WITHOUT
+/// /PORT): config, port and library kept, and the waiting videos get their pictures;</item>
+/// <item>B13 uninstall: service, rule, Event Log source, "Installed apps" entry and FFmpeg gone; config, originals and thumbnails kept.</item>
 /// </list>
 /// At the end everything is put back as it was (also after a failure): uninstall, temp library deleted, %ProgramData%\PhotoLibrary deleted only if
 /// it did not exist before, an Event Log source that existed before is put back; then the PC is compared with the state before the check.
 /// </summary>
-public sealed class InstalledServiceCheck : IVisualCheck
+public sealed partial class InstalledServiceCheck : IVisualCheck
 {
     public const string CheckName = "4.1-service";
 
@@ -219,7 +221,7 @@ public sealed class InstalledServiceCheck : IVisualCheck
 
     /// <summary>The steps B1 to B13, in order. A step that cannot go on throws; the clean-up runs anyway.</summary>
     [SupportedOSPlatform("windows")]
-    private sealed class PartB(CheckRun run, string installer, string version, string tempFolder, string library, CancellationToken cancellationToken)
+    private sealed partial class PartB(CheckRun run, string installer, string version, string tempFolder, string library, CancellationToken cancellationToken)
     {
         private static readonly Uri Address = new($"http://localhost:{Port}/");
 
@@ -286,10 +288,13 @@ public sealed class InstalledServiceCheck : IVisualCheck
             // ---------- B10 the wizard's storage step = a service restart ----------
             await WizardAsync(status.ProcessId);
 
+            // ---------- B10b videos on the new install ----------
+            await NewInstallVideosAsync();
+
             // ---------- B11 a forced kill ----------
             await KillAsync();
 
-            // ---------- B12 upgrade ----------
+            // ---------- B12 upgrade, over an installation without FFmpeg ----------
             await UpgradeAsync();
 
             // ---------- B13 uninstall ----------
@@ -447,6 +452,8 @@ public sealed class InstalledServiceCheck : IVisualCheck
 
         private async Task UpgradeAsync()
         {
+            await RemoveFfmpegAndUploadAsync();
+            var logLinesBefore = LibraryLog().Count;
             var configBefore = await File.ReadAllBytesAsync(InstalledNames.ConfigFile, cancellationToken);
             var pidBefore = (await WindowsMachine.QueryServiceAsync(cancellationToken)).ProcessId;
             var (code, log) = await RunInstallerAsync("upgrade", null); // no /PORT: the port must come from the config file
@@ -463,10 +470,13 @@ public sealed class InstalledServiceCheck : IVisualCheck
             using var login = await _http.PostAsJsonAsync("api/v1/auth/login",
                 new LoginRequest { UserName = AdminUser, Password = AdminPassword, DeviceName = "Check 4.1" }, cancellationToken);
             run.Check(login.IsSuccessStatusCode, $"B12 the admin account still logs in ({(int)login.StatusCode})");
+            await CheckRepairedAsync(logLinesBefore);
         }
 
         private async Task UninstallStepAsync()
         {
+            var originals = Fingerprints(Path.Combine(library, "library"));
+            var thumbs = Fingerprints(Path.Combine(library, "thumbs"));
             var clock = Stopwatch.StartNew();
             var gone = await UninstallAsync();
             run.Check(gone, $"B13 silent uninstall finished ({clock.Elapsed.TotalSeconds:0} s)");
@@ -476,6 +486,7 @@ public sealed class InstalledServiceCheck : IVisualCheck
             run.Check(!WindowsMachine.UninstallEntryExists(), "B13 the \"Installed apps\" entry is gone");
             run.Check(!Directory.Exists(InstalledNames.ProgramFolder), $"B13 {InstalledNames.ProgramFolder} is gone");
             run.Check(!WindowsMachine.PortAnswers(Port), $"B13 nothing answers on port {Port}");
+            CheckKeptAfterUninstall(originals, thumbs);
             var config = ReadConfig();
             run.Check(config.Port == Port && string.Equals(config.StorageRoot, library, StringComparison.OrdinalIgnoreCase),
                 "B13 the config file is KEPT (port and library folder still in it)");

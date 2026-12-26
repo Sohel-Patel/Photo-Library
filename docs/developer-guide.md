@@ -500,11 +500,10 @@ The settings of the family accounts (`Auth:InviteMinutes` default 60, allowed 5 
 10) are set in `appsettings.json` or on the command line like `--Auth:InviteMinutes 5`; a family PC keeps the defaults (they are not in the README on purpose). The router (DHCP reservation) part is general advice and the Jio Fiber paragraph is written from public
 information, not tested on a Jio router.
 
-### 3.3g FFmpeg (task 4.8, work in progress)
+### 3.3g FFmpeg (task 4.8)
 
-> **Work in progress**, for release 0.2.2. The build script exists (below), the server looks in the `ffmpeg` folder next to its program
-> (4.8b) and the installer puts FFmpeg there (4.8c). Still open: the proof with the installed service (4.8d). The released installer (0.2.1)
-> does **not** bring FFmpeg. Full plan, measurements and steps: [docs/tasks/4.8-ffmpeg-in-the-installer.md](tasks/4.8-ffmpeg-in-the-installer.md).
+The Windows installer brings FFmpeg (from release 0.2.2; the released installer 0.2.1 does **not**). Proved with the installed service by check
+4.1 Part B (section 7.3). Full plan, measurements and steps: [docs/tasks/4.8-ffmpeg-in-the-installer.md](tasks/4.8-ffmpeg-in-the-installer.md).
 
 FFmpeg makes the small pictures (thumbnails) of videos. The server starts `ffmpeg.exe` as a separate program. Without it, videos still play,
 but they show a grey box in the grid and stay "waiting" until a server start that finds FFmpeg.
@@ -529,7 +528,7 @@ not searched as a second try, because a set `FfmpegPath` always wins. Until 0.2.
 **How it gets into the installer (4.8c).** `publish.ps1` runs `build-ffmpeg.ps1` first (it uses the finished, checked program if there is one)
 and copies it to `artifacts\windows\server\ffmpeg`: `ffmpeg.exe`, `NOTICE.txt`, `licenses\`, `source\` (FFmpeg's source and our `build.sh`).
 `assert-ffmpeg-folder.ps1` then stops unless every file is there and `ffmpeg.exe` and the source have the SHA-256 of `ffmpeg.json`.
-`build-installer.ps1` runs the same check before it packs. The installer puts the folder into `C:\Program Files\PhotoLibrary\ffmpeg`; an
+`build-installer.ps1` runs the same check before it packs. The installer puts the folder into `%ProgramFiles%\PhotoLibrary\ffmpeg`; an
 update over an older install adds it, uninstall removes it (photos and thumbnails stay).
 
 **Build it** (no Administrator; the first time it downloads about 158 MB):
@@ -841,7 +840,7 @@ or the task notes; "not timed" means nobody wrote it down.
 | `3.R` | The app on every screen size (pretend phones), rules R1 to R9, writes a report. On an emulator it first restarts the emulator **cold** (never Quick Boot; since gate 4.5a) and gives the WebView debug link 60 s instead of 20 s | phone or emulator, `dotnet build` first | `... --check 3.R --device <serial>` | about 10 min on the Oppo, much longer on the emulator (run in slices with `PL_CHECK_3R_PROFILES`; each slice adds a cold start of about 1.5 to 2 min) |
 | `3.R-restore` | A helper: puts a phone back (size, density, rotation) after a killed 3.R | phone | `... --check 3.R-restore --device <serial>` | seconds |
 | `3.R-web` | The web app at 10 window sizes, zoom 200 %, bigger text; report. Since gate 4.6j it also logs in as the check server's ADMIN (a fresh browser window) and measures Users (top, end, the quota dialog), Invites (empty, with a QR, end), Report (top, end), Password and the `/invite` page at every size | nothing running | `... --server http://localhost:5091 --check 3.R-web` | not timed |
-| `4.1` | Windows server. A: the published exe on a temp config (setup and normal mode, web app at 2 sizes, writes nothing outside its temp folder; A6: with no FFmpeg on the server's PATH an uploaded video gets its picture from the `ffmpeg` folder next to the exe). B (only with `PL_CHECK_41_OWNER_PRESENT=1`): installs the real service on port 5092, checks it, uninstalls, puts the PC back (section 7.3) | `build-installer.ps1 -Publish` first; `ffmpeg` + `ffprobe` on the PATH (they make A6's video); for B the owner at the PC (UAC prompt) | `... --server http://localhost:5091 --check 4.1` | A about 1 min; A + B about 4 min |
+| `4.1` | Windows server. A: the published exe on a temp config (setup and normal mode, web app at 2 sizes, writes nothing outside its temp folder; A6: with no FFmpeg on the server's PATH an uploaded video gets its picture from the `ffmpeg` folder next to the exe). B (only with `PL_CHECK_41_OWNER_PRESENT=1`): installs the real service on port 5092, checks it (also that the service makes video pictures with the installed FFmpeg), uninstalls, puts the PC back (section 7.3) | `build-installer.ps1 -Publish` first; `ffmpeg` + `ffprobe` on the PATH (they make A6's video); for B the owner at the PC (UAC prompt) | `... --server http://localhost:5091 --check 4.1` | A about 1 min; A + B about 4 min |
 | `4.2` | Library not found (task 4.2b). A real server on a temp folder: normal start (marker + `LibraryId` made), the library folder renamed away (503, the page says why at desktop and phone size, nothing created), renamed back (the open page leaves the message by itself, 3 s recheck), another library, a broken marker | `dotnet build` first; no login, no dev server | `... --server http://localhost:5091 --check 4.2` | about 1 min |
 | `4.6` | Family accounts, Part A: the admin's web pages (task 4.6e). Own small server (`4.6-`) with the admin `check-admin` and three members made by invites (the dev user with 3 photos, a clip and 1 trashed photo; `check-anna` with 2 photos; empty `check-ben`). Headless Chrome at 1280x800 and 390x844 (touch): the admin's top bar and redirects, the user list's numbers equal the uploads and the API, quota set / lower than used / removed, turn off (the member's open page goes to Login with the "turned off" words) and on, sign out, reset password, delete blocked / allowed, the report page holds no file name, the admin's token gets 403 for every photo address, a member sees "Page not found" on admin pages, the password page for a member and the admin; phone: cards, menus and dialogs inside the screen, controls at least 44 px, nothing sticks out. Since task 4.6f also the Invites page (the server gets `--PairingAddresses:0 http://127.0.0.1:5999`): no invite before the click, the QR read back with ZXing equals the API's link (starts with the setting's address and `/invite#v=1&id=`, no localhost, password or user name), a label, the countdown, the list ("Waiting, N minutes left", "Used by <name>", "Cancelled", "No label"), several open invites at once, Cancel from the list, a phone uses the invite and the page names the new member, a used or cancelled invite is refused, leaving the page cancels nothing, a member gets 403 on `admin/invites`, the `/invite` page needs no login and sends no secret; phone size: QR big enough, inside the screen, controls at least 44 px. Expiry of an invite is not waited for (invites live 60 minutes; the server and UI tests cover it) | `dotnet build` first; `PL_DEV_USER` / `PL_DEV_PASSWORD` only to name the first member; the dev server does not need to run, `.devdata` is never opened | `... --server http://localhost:5091 --check 4.6` | about 2 min | **Part B (task 4.6g, the phone; `--device <serial>`, `PL_CHECK_46_PARTS=A,B` picks parts, a partial run is "NOT a formal run"):** its own server (prefix `4.6-`) holds ONLY the admin `check-admin`; the phone is linked with `adb reverse` (port 5999, invite links say `http://127.0.0.1:5999`) and "scans" invites through the Debug scan file. Steps B1 to B13: app 0.2 / code 4; scan an invite and the "Create your account" screen (server name, password rule, no code on the page); form mistakes send nothing; the server's own words for a refused name; create the account (role User, invite "Used by", one phone, no secrets in the app's files); a backup of 2 pictures lands only in the member's folder and the admin gets 403 on the timeline; scanning while logged in asks first, Cancel changes nothing, a used invite keeps the login; the admin on the phone gets the clear message and no device; used / expired / cancelled invites say why and what to do; turned off while open goes to Login with the "turned off" words and the right password gives the same words; "Change password" (wrong current password gets the server's words, the old password stops, other logins are signed out, the phone stays logged in, Back goes to Settings); sign out of all phones gives Login; clean-up puts the phone back.
 | `emulator-start` / `emulator-stop` | Start / stop the emulator (5.3) | HAP enabled | see 5.3 | 20 to 90 s |
@@ -887,6 +886,7 @@ prompt, click Yes. Its lines then appear with `B|` in front; the full text is `p
 Administrator PowerShell there is no prompt and Part B runs in the same process.
 
 1. Build first: `powershell -ExecutionPolicy Bypass -File deploy\windows\build-installer.ps1 -Publish`.
+   Part B also needs `ffmpeg` and `ffprobe` on your PATH: they make the test videos (the service cannot see your PATH).
 2. In PowerShell: `$env:PL_CHECK_41_OWNER_PRESENT = '1'`, then
    `dotnet run --project tools/PhotoLibrary.VisualChecks -- --server http://localhost:5091 --check 4.1`.
 
@@ -896,10 +896,15 @@ It refuses to start next to a real installation (a `PhotoLibrary` service, `%Pro
 the running process), recovery 5 s / 60 s / 60 s with a reset after 1 hour, failure flag, SID type; Event Log source; ONE firewall
 rule, Private only, TCP 5092, the installed exe; the config file with the port, and Modify rights on its folder; the start-up
 log; the web app on 5092; a normal `sc stop` does NOT restart it; the wizard's storage step: the service stops with exit code 3
-and comes back by itself after about 5 s, the wizard goes on (the rest of the wizard is done too); `taskkill /F`: it comes back
-by itself (the second failure within the hour, so after about 60 s); upgrade = the installer again WITHOUT `/PORT`: the config
+and comes back by itself after about 5 s, the wizard goes on (the rest of the wizard is done too); **videos (4.8d)**: a member uploads an
+H.264 MP4, an HEVC MOV and a photo, all get their pictures, the thumbnail files belong to the service's account and the library log names
+`ffmpeg\ffmpeg.exe` in the program folder; `taskkill /F`: it comes back
+by itself (the second failure within the hour, so after about 60 s); **update over an install without FFmpeg**: the service is stopped, the
+`ffmpeg` folder deleted (like 0.2.1), two new videos stay waiting; then upgrade = the installer again WITHOUT `/PORT`: the waiting videos get
+their pictures by themselves, the config
 file byte for byte the same, still 5092, the same library, the admin can log in; uninstall: service, rule, Event Log source,
-"Installed apps" entry and program folder gone, config file and library kept, no rights left for the service account.
+"Installed apps" entry and program folder (with FFmpeg) gone, config file and library kept (originals and thumbnails byte for byte), no
+rights left for the service account.
 
 At the end it always puts the PC back (also after a failure): uninstall if needed, temp library deleted,
 `%ProgramData%\PhotoLibrary` deleted only if it did not exist before, an Event Log source that was there before is put back

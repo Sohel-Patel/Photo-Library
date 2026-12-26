@@ -41,7 +41,7 @@ The phone and the browser never touch files directly. Every read and write goes 
 | Mobile | .NET MAUI Blazor Hybrid, Android first | Reuses the shared UI, with native access to the photo gallery and background work |
 | Images | Magick.NET | Thumbnails, HEIC/HEIF support, WebP output |
 | Metadata | MetadataExtractor | Date taken, GPS, camera, orientation |
-| Video | FFmpeg via FFMpegCore (optional) | Poster frames (task 2.7) and duration. Skipped if FFmpeg is not installed |
+| Video | FFmpeg, started as a program. The Windows installer brings our own small build (task 4.8) | Poster frames (task 2.7). Without FFmpeg (Linux, developers) videos wait without a picture |
 | Large uploads | tusdotnet (tus protocol) | Uploads resume after a Wi-Fi drop or shutdown |
 | Login | ASP.NET Core Identity + JWT access and refresh tokens | Standard password hashing, per-device tokens for phones |
 | Logs | Serilog, rolling files in the storage root | Users can attach a log file to a bug report |
@@ -396,8 +396,8 @@ are in `docs/tasks/2.7-video-improvements.md` (approved plan; it also says what 
   NEW PowerShell (the PATH is read when it starts). `ffmpeg -version` must print a version. Then restart the server. The same
   download has `ffprobe`. Linux: `sudo apt install ffmpeg`. Docker: the image will install it. If the server runs as a Windows
   Service later, the service may not see your PATH: set `FfmpegPath` in the config file then.
-- **For Phase 4 (open):** should the Windows installer offer or include FFmpeg? Check its license first. Until then FFmpeg is
-  something the user installs; the README must say how.
+- **Decided in task 4.8 (2026-12-26):** FFmpeg comes with the Windows installer (`docs/tasks/4.8-ffmpeg-in-the-installer.md`);
+  nothing has to be installed by hand on Windows.
 
 **B. Swipe on videos**
 
@@ -576,7 +576,7 @@ Small things to look at later; no phase owns them yet.
 - **Videos over 4 GB** are "Too big" forever (`MaxUploadSizeMb` 4,096): a higher limit, or keep it (Phase 4A only says so in the README).
 - **FFmpeg licence decision:** the owner decided on 2026-12-26 that the installer brings FFmpeg. Which build and what its licence
   asks: plan `docs/tasks/4.8-ffmpeg-in-the-installer.md` (release 0.2.2; our own small LGPL build, its source and licence inside the
-  installer). Close this item when 4.8 is done.
+  installer). **Done** (4.8d, 2026-12-26); release 0.2.2 is step 4.8e.
 - **Pictures for AV1 videos** (owner, 2026-12-26): FFmpeg's own AV1 reader needs a graphics card, so AV1 needs a build with the dav1d
   library. The small build of task 4.8 does not have it. Until then AV1 videos become "failed" and need "rebuild thumbnails" (below) afterwards.
 - **A clear warning on the admin Report page when FFmpeg is missing** (owner, 2026-12-26): today the page only shows videos as "waiting", so
@@ -585,7 +585,7 @@ Small things to look at later; no phase owns them yet.
   service does not see a user's PATH).
 - **A "rebuild thumbnails" action for failed videos** (owner, 2026-12-26): sets Failed videos back to Pending, so they are tried again
   (for example after an FFmpeg update). Belongs with "Rebuild all thumbnails" in "Phase 2, admin pages".
-- **Run check 4.1 Part B once from a NON-Administrator shell** (owner's choice, 2026-12-19), to prove the UAC self-restart path:
+- **Done (4.8d, 2026-12-26):** **Run check 4.1 Part B once from a NON-Administrator shell** (owner's choice, 2026-12-19), to prove the UAC self-restart path:
   check 4.1 starts check `4.1-service` with `runas`, the owner clicks Yes, the lines come back through `part-b.log`. In 4.1d the
   shell was already Administrator, so Part B ran in the same process and this path never ran for real (only its command line is
   unit-tested).
@@ -594,8 +594,10 @@ Small things to look at later; no phase owns them yet.
 - **Run the Android 10 emulator in the Phase 4A gate** (owner's choice, 2026-12-20): check 3.8 Part A on `PL_Pixel5_API29`
   (`PL_EMULATOR_AVD=PL_Pixel5_API29`, the native path). Not in the 4.5a run (not in the owner's list).
 - **Code-sign the installer and the server exe so Smart App Control and SmartScreen don't block them** (found in the 4.5b gate, 2026-12-20: Smart App Control blocked the installer with no "Run anyway" and had to be turned off; the README now explains it).
-- **Run check 4.1 Part B on a separate PC or a virtual machine, because the dev PC now has a real installation** (it refuses to start next to one).
+- **Done (4.8d, 2026-12-26, on the second PC):** **Run check 4.1 Part B on a separate PC or a virtual machine, because the dev PC now has a real installation** (it refuses to start next to one).
 - **Check the README's Jio Fiber address reservation steps on a real Jio router** (not done in the 4.5b gate, 2026-12-20).
+- **Investigate the one-time failure of `InviteCode_IsNeverStored`** (Server.Tests, seen once on 2026-12-26 in a full `dotnet test` run during 4.8d;
+  it then passed 6 times alone and in a full server test run). **Keep the error message the next time it fails** (the output was filtered, so the cause is not known).
 
 - Investigate the file-proxy download variance (876 ms through the app vs ~10 ms from the server in gate 3.9c). (Gate 3.9c, check 3.3
   step A6l: a 3.8 MB original took 876 ms through the app's file proxy in one run and 262 to 577 ms in the next, while the server alone sends

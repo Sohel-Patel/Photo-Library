@@ -55,13 +55,14 @@ public sealed class FfmpegTools
     /// <paramref name="turnedBy90"/>: saved as <paramref name="width"/> x <paramref name="height"/> with the "turn 90 degrees"
     /// flag, like a phone video held upright: people see it <paramref name="height"/> wide and <paramref name="width"/> high.
     /// </summary>
-    public async Task MakeClipAsync(string file, double seconds, int width, int height, bool turnedBy90, CancellationToken cancellationToken)
+    public async Task MakeClipAsync(
+        string file, double seconds, int width, int height, bool turnedBy90, CancellationToken cancellationToken, string encoder = "libx264")
     {
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         var plain = turnedBy90 ? file + ".plain.mp4" : file;
         var duration = seconds.ToString(CultureInfo.InvariantCulture);
         await RunAsync(Ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", $"testsrc=size={width}x{height}:rate=25:duration={duration}",
-            "-c:v", "libx264", "-pix_fmt", "yuv420p", plain], cancellationToken);
+            .. EncoderArguments(encoder), plain], cancellationToken);
 
         if (turnedBy90)
         {
@@ -69,6 +70,22 @@ public sealed class FfmpegTools
             File.Delete(plain);
         }
     }
+
+    /// <summary>
+    /// How FFmpeg is asked for one kind of file: <c>libx264</c> (H.264), <c>libx265</c> (HEVC, marked "hvc1" like an iPhone video) or
+    /// <c>mjpeg</c> (with a very short clip and a .jpg name: a plain photo).
+    /// </summary>
+    public static IReadOnlyList<string> EncoderArguments(string encoder) => encoder switch
+    {
+        "libx265" => ["-c:v", encoder, "-pix_fmt", "yuv420p", "-tag:v", "hvc1", "-x265-params", "log-level=error"],
+        "mjpeg" => ["-c:v", encoder, "-pix_fmt", "yuvj420p", "-frames:v", "1", "-update", "1"],
+        _ => ["-c:v", encoder, "-pix_fmt", "yuv420p"],
+    };
+
+    /// <summary>The codec of the first video stream, as ffprobe names it ("h264", "hevc").</summary>
+    public async Task<string> ReadCodecAsync(string file, CancellationToken cancellationToken) =>
+        (await RunAsync(Ffprobe, ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name", "-of", "csv=p=0", "file:" + file],
+            cancellationToken)).Trim();
 
     /// <summary>Cuts a file in half: an MP4 without its end (where the index is) cannot be read by anything.</summary>
     public static async Task CutInHalfAsync(string file, CancellationToken cancellationToken)
