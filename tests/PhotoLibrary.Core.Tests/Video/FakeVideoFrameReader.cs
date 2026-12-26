@@ -64,7 +64,7 @@ internal sealed class FakeVideoFrameReader : IVideoFrameReader
         else
         {
             using var picture = new MagickImage(MagickColors.Green, (uint)FrameWidth, (uint)FrameHeight);
-            picture.Write(framePath, MagickFormat.Png);
+            picture.Write(framePath, MagickFormat.Bmp);
         }
 
         return Task.FromResult(true);

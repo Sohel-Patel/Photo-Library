@@ -29,7 +29,7 @@ public sealed class ThumbnailHostedService(
     public override async Task StartAsync(CancellationToken cancellationToken)
     {
         ImageEngine.Configure(options.Value.ThumbnailMemoryLimitMb, layout.ThumbsTmp);
-        DeleteLeftoverTempFiles(); // also the pictures of videos (thumbs/tmp/<id>-frame.png) left by a sudden stop
+        DeleteLeftoverTempFiles(); // also the pictures of videos (thumbs/tmp/<id>-frame.bmp) left by a sudden stop
         await videoToolsStarter.RunAsync(cancellationToken);
         await base.StartAsync(cancellationToken);
     }

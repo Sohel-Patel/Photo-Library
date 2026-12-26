@@ -32,9 +32,9 @@ public sealed class ThumbnailPaths(StorageLayout layout)
     }
 
     /// <summary>
-    /// Where the temporary picture of a video is saved while its poster is made (<c>thumbs/tmp/&lt;assetId&gt;-frame.png</c>).
-    /// It is deleted right after. A leftover from a sudden stop is deleted when the server starts.
+    /// Where the temporary picture of a video is saved while its poster is made (<c>thumbs/tmp/&lt;assetId&gt;-frame.bmp</c>).
+    /// BMP, not PNG: our own small FFmpeg can write BMP without any extra library. It is deleted right after. A leftover from a sudden stop is deleted when the server starts.
     /// </summary>
     public string GetFramePath(Guid assetId) =>
-        Path.Combine(layout.ThumbsTmp, $"{assetId:D}-frame.png");
+        Path.Combine(layout.ThumbsTmp, $"{assetId:D}-frame.bmp");
 }

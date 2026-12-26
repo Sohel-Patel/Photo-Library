@@ -19,9 +19,11 @@ public sealed record FfmpegLocation(string? Path, string? Problem, bool SettingI
 /// Finds the FFmpeg program, which makes the pictures (posters) of videos.
 /// <list type="bullet">
 /// <item>The FfmpegPath setting names a folder (ffmpeg is looked for inside it) or the ffmpeg file itself.</item>
-/// <item>If the setting is empty, the folders of the PATH are searched.</item>
-/// <item>If the setting is set but wrong, FFmpeg counts as "not found". The PATH is NOT searched then:
-/// a wrong setting must not be hidden by a different FFmpeg that happens to be installed.</item>
+/// <item>If the setting is empty, the <c>ffmpeg</c> folder next to the server program is looked at first: the
+/// Windows installer puts our own FFmpeg there (task 4.8). A Windows service does not see a user's PATH.</item>
+/// <item>If there is none, the folders of the PATH are searched (developers, Linux, Docker).</item>
+/// <item>If the setting is set but wrong, FFmpeg counts as "not found". Nothing else is searched then:
+/// a wrong setting must not be hidden by a different FFmpeg that happens to be there.</item>
 /// </list>
 /// </summary>
 public static class FfmpegLocator
@@ -29,13 +31,30 @@ public static class FfmpegLocator
     /// <summary>The file name of FFmpeg on this operating system.</summary>
     public static string ExecutableName => OperatingSystem.IsWindows() ? "ffmpeg.exe" : "ffmpeg";
 
-    /// <param name="setting">The FfmpegPath setting. Empty or null: search the PATH.</param>
+    /// <summary>The name of the folder next to the server program that holds the FFmpeg that came with it.</summary>
+    public const string BundledFolderName = "ffmpeg";
+
+    /// <param name="setting">The FfmpegPath setting. Empty or null: look next to the program, then on the PATH.</param>
     /// <param name="pathVariable">The PATH variable. Null: the one of this computer. (Tests give their own.)</param>
-    public static FfmpegLocation Locate(string? setting, string? pathVariable = null)
+    /// <param name="programFolder">
+    /// The folder of the server program. Null: the one of this program (also right for a Windows service,
+    /// whose current folder is a different one). (Tests give their own.)
+    /// </param>
+    public static FfmpegLocation Locate(string? setting, string? pathVariable = null, string? programFolder = null)
     {
-        return string.IsNullOrWhiteSpace(setting)
-            ? SearchPath(pathVariable ?? Environment.GetEnvironmentVariable("PATH"))
-            : UseSetting(setting.Trim());
+        if (!string.IsNullOrWhiteSpace(setting))
+        {
+            return UseSetting(setting.Trim());
+        }
+
+        return NextToProgram(programFolder ?? AppContext.BaseDirectory)
+            ?? SearchPath(pathVariable ?? Environment.GetEnvironmentVariable("PATH"));
+    }
+
+    private static FfmpegLocation? NextToProgram(string programFolder)
+    {
+        var file = System.IO.Path.Combine(programFolder, BundledFolderName, ExecutableName);
+        return File.Exists(file) ? new FfmpegLocation(System.IO.Path.GetFullPath(file), Problem: null) : null;
     }
 
     private static FfmpegLocation UseSetting(string setting)
@@ -86,7 +105,9 @@ public static class FfmpegLocator
             }
         }
 
-        return new FfmpegLocation(null, "FFmpeg not found: it is not on the PATH. Video posters are skipped.");
+        return new FfmpegLocation(
+            Path: null,
+            Problem: $"FFmpeg not found: there is none in the program's '{BundledFolderName}' folder and none on the PATH. Video posters are skipped.");
     }
 
     private static string? TryFullPath(string path)

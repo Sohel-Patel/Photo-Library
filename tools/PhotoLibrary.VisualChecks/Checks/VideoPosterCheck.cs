@@ -15,7 +15,7 @@ namespace PhotoLibrary.VisualChecks.Checks;
 ///   (no "Thumbnails:" line, no error); the report shows every video Pending; the grid shows grey cells. Three made-up clips are
 ///   uploaded (0.5 s, 3 s portrait with the turn flag, a broken one cut in half): they stay Pending. One video goes to the trash.
 ///   The server stops, the copy stays.</item>
-/// <item>Part B, FFmpeg from the PATH, same copy: the log says "FFmpeg found". Every video outside the trash becomes Ready,
+/// <item>Part B, no setting (FFmpeg next to the server program, else from the PATH), same copy: the log says "FFmpeg found". Every video outside the trash becomes Ready,
 ///   the broken clip Failed with a reason, the trashed one stays Pending. Every poster: both links 200 WebP, small enough,
 ///   upright (the shape of <c>ffprobe</c>'s size plus rotation). Desktop (1280 x 800) and phone (390 x 844, touch): the grid
 ///   (picture + badge, grey cells for failed videos), the viewer (the poster before Play, plays, a swipe on the phone), the
@@ -150,7 +150,7 @@ public sealed class VideoPosterCheck : IVisualCheck
             // ---- Part B: FFmpeg from the PATH, same copy ----
             server = await CopyServer.StartAsync(repoRoot, copy, [], cancellationToken);
             c.Server = server;
-            run.Note($"[B] the copy server runs at {server.Address}, FfmpegPath is empty (FFmpeg comes from the PATH)");
+            run.Note($"[B] the copy server runs at {server.Address}, FfmpegPath is empty (the server finds FFmpeg by itself; its log names the file)");
             await PartBAsync(c);
         }
         catch (VisualCheckException ex)

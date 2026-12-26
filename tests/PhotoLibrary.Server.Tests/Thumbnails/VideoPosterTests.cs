@@ -183,6 +183,41 @@ public sealed class VideoPosterTests
         Assert.Empty(Directory.GetFiles(layout.ThumbsTmp));
     }
 
+    // ----- Videos that waited for FFmpeg -----
+
+    [Fact]
+    public async Task VideoThatWaitedWithoutFfmpeg_GetsItsPosterAfterARestartThatFindsIt()
+    {
+        using var folder = new TempFolder();
+        var storage = Path.Combine(folder.Path, "storage");
+        var ffmpegFile = Path.Combine(folder.Path, FfmpegLocator.ExecutableName);
+        var bytes = VideoBytes();
+
+        // First start: no FFmpeg. The video waits.
+        Guid video;
+        await using (var first = new ApiTestServer(storage))
+        {
+            Assert.Equal(HttpStatusCode.Created, (await first.SetupAsync()).StatusCode);
+            video = await AddAssetAsync(first, bytes, AssetType.Video);
+            await RunUntilDoneAsync(first);
+            Assert.Equal(ThumbStatus.Pending, (await GetAssetAsync(first, video)).ThumbStatus);
+        }
+
+        // Second start on the same data, now with FFmpeg: the job of the start itself does the video. Nobody asks for it.
+        await File.WriteAllTextAsync(ffmpegFile, "pretend ffmpeg");
+        await using var second = new ApiTestServer(
+            storage,
+            new Dictionary<string, string?> { [nameof(PhotoLibraryOptions.FfmpegPath)] = ffmpegFile },
+            thumbnailJob: true);
+        await WaitUntilAsync(async () => (await GetAssetAsync(second, video)).ThumbStatus == ThumbStatus.Ready, "the waiting video is Ready");
+
+        var asset = await GetAssetAsync(second, video);
+        Assert.Null(asset.ThumbError);
+        Assert.True(File.Exists(ThumbnailPath(second, video, ThumbnailSize.Small)));
+        Assert.True(File.Exists(ThumbnailPath(second, video, ThumbnailSize.Preview)));
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(Path.Combine(storage, asset.RelativePath)));
+    }
+
     // ----- Links and files -----
 
     [Fact]

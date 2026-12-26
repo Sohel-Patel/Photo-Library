@@ -502,8 +502,8 @@ information, not tested on a Jio router.
 
 ### 3.3g FFmpeg (task 4.8, work in progress)
 
-> **Work in progress.** This describes the plan for release 0.2.2. The build script exists (below), but the server and the installer do not use
-> its result yet, and today's installer (0.2.1) does **not** bring FFmpeg. Full plan, measurements and steps: [docs/tasks/4.8-ffmpeg-in-the-installer.md](tasks/4.8-ffmpeg-in-the-installer.md).
+> **Work in progress**, for release 0.2.2. The build script exists (below) and the server already looks in the `ffmpeg` folder next to its
+> program (4.8b). The installer does not put FFmpeg there yet, and the released installer (0.2.1) does **not** bring FFmpeg. Full plan, measurements and steps: [docs/tasks/4.8-ffmpeg-in-the-installer.md](tasks/4.8-ffmpeg-in-the-installer.md).
 
 FFmpeg makes the small pictures (thumbnails) of videos. The server starts `ffmpeg.exe` as a separate program. Without it, videos still play,
 but they show a grey box in the grid and stay "waiting" until a server start that finds FFmpeg.
@@ -511,7 +511,12 @@ but they show a grey box in the grid and stay "waiting" until a server start tha
 **Why it will ship inside the installer.** The Windows service runs under its own account (`NT SERVICE\PhotoLibrary`), and that account does not
 see a user's PATH. On the family server FFmpeg was installed for the user only, so it worked in a terminal but the service did not find it,
 and 462 videos had no thumbnail. A family member must never have to solve this. From 0.2.2 the server also looks in the `ffmpeg` folder next to
-its own program. The order: `FfmpegPath`, then that folder, then the PATH.
+its own program. The order: `FfmpegPath`, then that folder (`ffmpeg\ffmpeg.exe`), then the PATH. A `FfmpegPath` that is set but wrong still means
+"not found": nothing else is tried. The log line "FFmpeg found: ..." names the file that is used. The videos that waited get their pictures at the
+first start that finds FFmpeg; nothing has to be done by hand.
+
+To try your own build with the Debug server: copy `.local\ffmpeg\9.1\ffmpeg.exe` to `src\PhotoLibrary.Server\bin\Debug\net10.0\ffmpeg\`, start the
+server (or run check 2.7), and delete that folder afterwards, so other runs use the PATH again.
 
 **The trap: `FfmpegPath` in a user's profile folder.** `winget install Gyan.FFmpeg` puts FFmpeg inside the user's profile. Do not point `FfmpegPath`
 there: the service account normally may not read a user's profile. The log then says "there is no ffmpeg there", although you can see the file. The PATH is
@@ -565,7 +570,7 @@ question: ask a lawyer before selling the app.
 - Never commit the program, the source archive or MSYS2.
 
 **Good to know:**
-- The temporary frame will be **BMP** instead of PNG: FFmpeg needs an extra library to write PNG, and none for BMP. The thumbnails stay WebP.
+- The temporary frame is **BMP**, not PNG: FFmpeg needs an extra library to write PNG, and none for BMP. The thumbnails stay WebP.
 - **AV1 videos get no picture** with this build. AV1 is on the Backlog.
 - **Security updates are our job.** A new FFmpeg version means: change the version and the checksums in `ffmpeg.json`
   (leave `programSha256` empty first; the script prints the new one) and the version in `NOTICE.txt`, build with `-Twice`, run the reading test and

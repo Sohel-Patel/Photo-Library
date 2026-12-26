@@ -114,8 +114,9 @@ public sealed class PhotoLibraryOptions
 
     /// <summary>
     /// Where FFmpeg is: the folder that holds it, or the ffmpeg file itself. FFmpeg makes the pictures (posters)
-    /// of videos. Empty: the server looks for it on the PATH. If this is set but wrong, FFmpeg counts as
-    /// "not found" (the PATH is not searched) and videos get no posters. FFmpeg is optional.
+    /// of videos. Empty: the server looks in the "ffmpeg" folder next to its own program, then on the PATH.
+    /// If this is set but wrong, FFmpeg counts as "not found" (nothing else is searched) and videos get no
+    /// posters. The server works without FFmpeg.
     /// </summary>
     public string FfmpegPath { get; set; } = "";
 

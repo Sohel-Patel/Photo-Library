@@ -22,6 +22,16 @@ public sealed class FfmpegLocatorTests : IDisposable
         return folder;
     }
 
+    /// <summary>Makes a program folder with a (pretend) ffmpeg in its "ffmpeg" folder, as the installer does.</summary>
+    private string ProgramFolderWithFfmpeg()
+    {
+        FolderWithFfmpeg(Path.Combine("program", FfmpegLocator.BundledFolderName));
+        return Path.Combine(_folder.Path, "program");
+    }
+
+    private static string BundledFile(string programFolder) =>
+        Path.Combine(programFolder, FfmpegLocator.BundledFolderName, FfmpegLocator.ExecutableName);
+
     private string EmptyFolder(string name)
     {
         var folder = Path.Combine(_folder.Path, name);
@@ -30,12 +40,12 @@ public sealed class FfmpegLocatorTests : IDisposable
     }
 
     [Fact]
-    public void EmptySetting_LooksForFfmpegOnThePath()
+    public void NothingNextToTheProgram_LooksForFfmpegOnThePath()
     {
         var onPath = FolderWithFfmpeg("on-path");
         var path = string.Join(Path.PathSeparator, EmptyFolder("other"), onPath);
 
-        var result = FfmpegLocator.Locate(setting: "", pathVariable: path);
+        var result = FfmpegLocator.Locate(setting: "", pathVariable: path, programFolder: EmptyFolder("program"));
 
         Assert.True(result.Found);
         Assert.Equal(Path.Combine(onPath, FfmpegLocator.ExecutableName), result.Path);
@@ -45,11 +55,55 @@ public sealed class FfmpegLocatorTests : IDisposable
     [Fact]
     public void EmptySetting_NothingOnThePath_SaysSo()
     {
-        var result = FfmpegLocator.Locate(setting: null, pathVariable: EmptyFolder("other"));
+        var result = FfmpegLocator.Locate(setting: null, pathVariable: EmptyFolder("other"), programFolder: EmptyFolder("program"));
 
         Assert.False(result.Found);
         Assert.False(result.SettingIsWrong); // no FFmpeg is normal: it is optional
-        Assert.Equal("FFmpeg not found: it is not on the PATH. Video posters are skipped.", result.Problem);
+        Assert.Equal(
+            "FFmpeg not found: there is none in the program's 'ffmpeg' folder and none on the PATH. Video posters are skipped.",
+            result.Problem);
+    }
+
+    [Fact]
+    public void FfmpegNextToTheProgram_IsFound_WithoutAnySettingOrPath()
+    {
+        var program = ProgramFolderWithFfmpeg();
+
+        var result = FfmpegLocator.Locate(setting: "", pathVariable: "", programFolder: program);
+
+        Assert.Equal(BundledFile(program), result.Path);
+        Assert.Null(result.Problem);
+    }
+
+    [Fact]
+    public void FfmpegNextToTheProgram_WinsOverOneOnThePath()
+    {
+        var program = ProgramFolderWithFfmpeg();
+
+        var result = FfmpegLocator.Locate(setting: "", pathVariable: FolderWithFfmpeg("on-path"), programFolder: program);
+
+        Assert.Equal(BundledFile(program), result.Path);
+    }
+
+    [Fact]
+    public void Setting_WinsOverTheOneNextToTheProgram()
+    {
+        var mine = FolderWithFfmpeg("my-ffmpeg");
+
+        var result = FfmpegLocator.Locate(setting: mine, pathVariable: "", programFolder: ProgramFolderWithFfmpeg());
+
+        Assert.Equal(Path.Combine(mine, FfmpegLocator.ExecutableName), result.Path);
+    }
+
+    [Fact]
+    public void WrongSetting_MeansNotFound_EvenIfOneIsNextToTheProgram()
+    {
+        var wrong = Path.Combine(_folder.Path, "no-ffmpeg-here");
+
+        var result = FfmpegLocator.Locate(setting: wrong, pathVariable: "", programFolder: ProgramFolderWithFfmpeg());
+
+        Assert.False(result.Found);
+        Assert.True(result.SettingIsWrong);
     }
 
     [Fact]

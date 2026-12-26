@@ -22,7 +22,7 @@ public sealed class RealFfmpegTests : IDisposable
     public void Dispose() => _folder.Dispose();
 
     private string ClipPath => Path.Combine(_folder.Path, "clip.mp4");
-    private string FramePath => Path.Combine(_folder.Path, "frame.png");
+    private string FramePath => Path.Combine(_folder.Path, "frame.bmp");
 
     private static string Ffmpeg => RealFfmpeg.Path!;
 
