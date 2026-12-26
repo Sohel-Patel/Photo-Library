@@ -19,9 +19,10 @@ public class AppSettingsTests
         // code 3 is the T20 update (tabs open at once, "Backed up" counts photos by fingerprint).
         // code 4 is version 0.2 (task 4.6g: family accounts: Create your account, Change password).
         // code 5 is release 0.2.1 (the server fix of the blank admin pages; released together with the APK).
+        // code 6 is release 0.2.2 (the Windows installer brings FFmpeg).
         // Raise it with every release; this test fails if it is ever set back.
         Assert.True(int.TryParse(MobileProjectFiles.Setting("ApplicationVersion"), out var code));
-        Assert.True(code >= 5, $"ApplicationVersion is {code}; it must never go below 5.");
+        Assert.True(code >= 6, $"ApplicationVersion is {code}; it must never go below 6.");
     }
 
     [Fact]
