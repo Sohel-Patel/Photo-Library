@@ -92,6 +92,24 @@ public sealed class ServerStatusWatch : IDisposable
     /// <summary>The server was off and is on again (not raised for the first answer after a start).</summary>
     public event Action? CameBackOnline;
 
+    /// <summary>
+    /// "Look again now": the app came to the screen, the network changed, or the person tapped "Check now". Raised just before the question,
+    /// so <see cref="ServerFinder"/> knows that it may search at once when the server does not answer.
+    /// </summary>
+    public event Action? FreshLook;
+
+    /// <summary>True between <see cref="Resume"/> and <see cref="Pause"/>.</summary>
+    public bool IsOnTheScreen
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _timer is not null;
+            }
+        }
+    }
+
     public ServerStatus Status
     {
         get
@@ -162,6 +180,7 @@ public sealed class ServerStatusWatch : IDisposable
             _timer ??= _time.CreateTimer(_ => _ = CheckSafelyAsync(), null, CheckEvery, CheckEvery);
         }
 
+        FreshLook?.Invoke();
         return CheckSafelyAsync();
     }
 
@@ -190,6 +209,7 @@ public sealed class ServerStatusWatch : IDisposable
             onTheScreen = _timer is not null;
         }
 
+        FreshLook?.Invoke();
         return onTheScreen ? CheckSafelyAsync() : Task.CompletedTask;
     }
 
@@ -197,7 +217,13 @@ public sealed class ServerStatusWatch : IDisposable
     /// Asks the server now ("Check now", a tap on the chip, a network change). Does nothing while no server is chosen or
     /// nobody is logged in. The answer reaches <see cref="Status"/> through <see cref="ServerTrust.Answered"/>.
     /// </summary>
-    public async Task CheckNowAsync(CancellationToken cancellationToken)
+    public Task CheckNowAsync(CancellationToken cancellationToken)
+    {
+        FreshLook?.Invoke();
+        return AskAsync(cancellationToken);
+    }
+
+    private async Task AskAsync(CancellationToken cancellationToken)
     {
         TaskCompletionSource? mine = null;
         Task running;
@@ -247,7 +273,7 @@ public sealed class ServerStatusWatch : IDisposable
     {
         try
         {
-            await CheckNowAsync(CancellationToken.None);
+            await AskAsync(CancellationToken.None);
         }
         catch (Exception)
         {
@@ -271,7 +297,8 @@ public sealed class ServerStatusWatch : IDisposable
 
     private void OnAnswered(TrustAnswer answer)
     {
-        if (_connection.Current is not { } server || answer == TrustAnswer.DifferentServer)
+        // Another server at the address: the Connect screen says so. While the app still looks for its own server, that one is simply "off".
+        if (_connection.Current is not { } server || (answer == TrustAnswer.DifferentServer && !_trust.IsSearchingFirst))
         {
             return;
         }

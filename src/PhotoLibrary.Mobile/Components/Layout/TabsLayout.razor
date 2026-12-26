@@ -2,6 +2,7 @@
 @inject ServerConnection Connection
 @inject AuthSession Session
 @inject NavigationManager Navigation
+@inject BackController Back
 
 @* The frame of the three tab pages (Photos, Trash, Settings): the page, and the bottom bar under it.
    The pages are not drawn before the check "is there a server and a login?" is done, so the grid never starts to load
@@ -9,6 +10,7 @@
 @if (_ready)
 {
     <div class="tabs-page" data-testid="tabs-page">
+        <ServerKeyChangedBox OnTypeAddress="TypeAddress" />
         @Body
     </div>
     <BottomBar />
@@ -32,5 +34,12 @@
         }
 
         _ready = true;
+    }
+
+    // "Type the address" in the box about a changed key (task 4.9d): like "Change server" in Settings, Back returns there.
+    private void TypeAddress()
+    {
+        Back.ConnectIsOpenedFrom("settings");
+        Navigation.NavigateTo("connect", replace: true);
     }
 }

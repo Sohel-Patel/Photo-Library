@@ -9,7 +9,9 @@ using PhotoLibrary.VisualChecks.Windows;
 namespace PhotoLibrary.VisualChecks.Checks;
 
 /// <summary>
-/// Task 4.9: phones find the server again by themselves. Only Part A exists so far (this PC, no phone, no Administrator): a real server process
+/// Task 4.9: phones find the server again by themselves. Part A runs on this PC, Part C (<c>FindServerCheck.Emulator.cs</c>) on the Android emulator;
+/// Part B (the Oppo on the real Wi-Fi) comes with task 4.9f. Which part runs: <c>PL_CHECK_49_PARTS</c>, else C when <c>--device</c> names an emulator and A
+/// when it does not. Part A (no phone, no Administrator): a real server process
 /// on an empty temp folder (<see cref="TempServer"/>, prefix <c>4.9-</c>, port of <c>--server</c>) announces itself on the REAL home network, and
 /// <see cref="MdnsListener"/> plays the phone.
 /// <list type="number">
@@ -21,7 +23,7 @@ namespace PhotoLibrary.VisualChecks.Checks;
 /// </list>
 /// Windows must call this PC's network "Private", or the server (rightly) announces nothing and A3 fails.
 /// </summary>
-public sealed class FindServerCheck : IVisualCheck
+public sealed partial class FindServerCheck : IVisualCheck
 {
     public const string Prefix = "4.9-";
 
@@ -32,11 +34,40 @@ public sealed class FindServerCheck : IVisualCheck
 
     public string Name => "4.9";
 
-    public string Description => "Finding the server: Part A, the server announces itself on the home network (type, id and port only), answers questions, says goodbye; never in setup or \"library not found\" mode";
+    public string Description => "Finding the server: Part A, the server announces itself on the home network (type, id and port only), answers questions, says goodbye; never in setup or \"library not found\" mode. Part C (--device emulator-5554): the app refuses every wrong server";
 
     public bool NeedsLogin => false;
 
+    /// <summary>The parts of a run: what the variable says, or the part that fits the device.</summary>
+    public static IReadOnlyList<string> ChooseParts(string? fromVariable, string? device)
+    {
+        if (string.IsNullOrWhiteSpace(fromVariable))
+        {
+            return [device is not null && Phone.Emulator.IsEmulator(device) ? "C" : "A"];
+        }
+
+        var parts = fromVariable.ToUpperInvariant().Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length > 0 && parts.All(part => part is "A" or "C")
+            ? parts
+            : throw new VisualCheckException("PL_CHECK_49_PARTS can hold A and C (Part B comes with task 4.9f).");
+    }
+
     public async Task RunAsync(CheckRun run, DevApi? api, CancellationToken cancellationToken)
+    {
+        var parts = ChooseParts(Environment.GetEnvironmentVariable("PL_CHECK_49_PARTS"), run.Device);
+        run.Note($"check 4.9, part(s) {string.Join(", ", parts)}");
+        if (parts.Contains("A"))
+        {
+            await PartAAsync(run, cancellationToken);
+        }
+
+        if (parts.Contains("C"))
+        {
+            await PartCAsync(run, cancellationToken);
+        }
+    }
+
+    private static async Task PartAAsync(CheckRun run, CancellationToken cancellationToken)
     {
         if (!OperatingSystem.IsWindows())
         {

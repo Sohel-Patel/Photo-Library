@@ -21,4 +21,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Finding the server again at a new address (task 4.9d): needed to hear announcements on the home Wi-Fi. Android gives it without a question.
+         For API 37 the app will also need ACCESS_LOCAL_NETWORK. -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
 </manifest>

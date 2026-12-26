@@ -91,6 +91,38 @@ public static class MauiProgram
             services.GetRequiredService<ILastSeenStore>(),
             services.GetRequiredService<TimeProvider>()));
 
+        // The same server at a new address (task 4.9d): the server's public key, read once from the saved address, and the search on the home Wi-Fi.
+        // The proof question goes straight to the network handler: no login can be added to it, and no redirect is followed.
+        services.AddSingleton<IServerProofChecker, EcdsaProofChecker>();
+        services.AddSingleton<ICurrentWifi, AndroidCurrentWifi>();
+#if DEBUG
+        // Debug builds only: a file takes the place of the LISTENING (see DebugAnnouncementFile). All the rules stay switched on.
+        services.AddSingleton<IServerDiscovery>(_ => new DebugAnnouncementFile(new AndroidServerDiscovery(), FileSystem.AppDataDirectory));
+#else
+        services.AddSingleton<IServerDiscovery, AndroidServerDiscovery>();
+#endif
+        services.AddSingleton<IWaitingBackup>(services => new WaitingBackupFromController(services.GetRequiredService<BackupController>));
+        services.AddSingleton(services => new ServerKeyKeeper(
+            services.GetRequiredService<ServerConnection>(),
+            services.GetRequiredService<ServerTrust>(),
+            services.GetRequiredService<AuthSession>(),
+            services.GetRequiredService<ServerStatusWatch>(),
+            NewPageClient(services),
+            services.GetRequiredService<IServerProofChecker>()));
+        services.AddSingleton(services => new ServerFinder(
+            services.GetRequiredService<ServerConnection>(),
+            services.GetRequiredService<ServerTrust>(),
+            services.GetRequiredService<ServerConnector>(),
+            services.GetRequiredService<AuthSession>(),
+            services.GetRequiredService<ServerStatusWatch>(),
+            services.GetRequiredService<IServerDiscovery>(),
+            services.GetRequiredService<ICurrentWifi>(),
+            services.GetRequiredService<IWaitingBackup>(),
+            new ServerProofQuestion(
+                services.GetRequiredService<HttpMessageHandler>(), services.GetRequiredService<IServerProofChecker>(), services.GetRequiredService<TimeProvider>()),
+            services.GetRequiredService<TimeProvider>(),
+            line => Android.Util.Log.Info("PhotoLibrary", line)));
+
         // Photos and videos: the page asks the APP's address (https://0.0.0.1/api/v1/files/...: the server's links stay short,
         // see FileLinks) and the app fetches the file from the chosen server, through the same chain but with no token
         // handler (a signed link needs none). Android's WebView would block a plain-http picture in an https page.

@@ -74,6 +74,27 @@ public sealed class ServerTrust
     public event Action<string>? DifferentServerFound;
 
     /// <summary>
+    /// Set by <see cref="ServerFinder"/> (task 4.9d, owner's decision Q4): asked when another server answers at the saved address. True means "I
+    /// look for our own server first": <see cref="DifferentServerFound"/> is then not raised now, but by <see cref="TellDifferentServer"/> when the
+    /// search found nothing. It must answer at once (the first question of the app waits for it).
+    /// </summary>
+    public Func<bool>? SearchFirst { get; set; }
+
+    /// <summary>True while another server answers at the saved address and the app looks for its own server before it tells the person.</summary>
+    public bool IsSearchingFirst { get; private set; }
+
+    /// <summary>The search for our own server found nothing: tell the person about the other server now.</summary>
+    public void TellDifferentServer(string message)
+    {
+        IsSearchingFirst = false;
+        DifferentServerFound?.Invoke(message);
+    }
+
+    /// <summary>True when <paramref name="uri"/> goes to the server that is saved NOW (scheme, host and port).</summary>
+    public bool IsSavedServer(Uri uri) =>
+        _connection.Address is { } saved && uri.GetLeftPart(UriPartial.Authority) == saved.GetLeftPart(UriPartial.Authority);
+
+    /// <summary>
     /// Raised after every real question to the server (app start, after a failed request, a network change, the app back on
     /// the screen, the status watch's own checks), with what the server said. Not raised when nothing was asked (no server
     /// chosen) or when the picture changed while the question was on its way (that answer is thrown away and asked again).
@@ -233,9 +254,17 @@ public sealed class ServerTrust
             }
         }
 
-        if (answer == TrustAnswer.DifferentServer)
+        if (answer == TrustAnswer.DifferentServer && SearchFirst?.Invoke() == true)
         {
-            DifferentServerFound?.Invoke(ConnectTexts.NotTheServerYouLoggedInTo(saved.Address));
+            IsSearchingFirst = true;
+        }
+        else
+        {
+            IsSearchingFirst = false;
+            if (answer == TrustAnswer.DifferentServer)
+            {
+                DifferentServerFound?.Invoke(ConnectTexts.NotTheServerYouLoggedInTo(saved.Address));
+            }
         }
 
         if (stillCurrent)

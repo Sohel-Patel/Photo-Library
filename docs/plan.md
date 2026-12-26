@@ -577,8 +577,8 @@ Open question for its plan: browsers show a warning for a home server's own cert
   (a free "limited distribution" account, up to 20 devices; see D2 in `docs/tasks/3.0-phase-3-overview.md` and item 8 in
   `docs/tasks/3.9-phase-3-gate.md` section 5).
 - **In-app fix for a changed PC address** (the app finds the same `ServerId` at a new address without a new QR scan).
-  Phase 4A only documents a router DHCP reservation. **Being built as task 4.9** (the server side is
-  done: 4.9b, 4.9c; the phone side comes next): `docs/tasks/4.9-find-the-server.md`.
+  Phase 4A only documents a router DHCP reservation. **Being built as task 4.9** (server side
+  done: 4.9b, 4.9c; phone side built: 4.9d; the check on the real phone comes next): `docs/tasks/4.9-find-the-server.md`.
 - **Phone address QR on the web page, scanned to reconnect** (owner, 2026-12-26): the web app shows a QR code with only the server's
   address and server ID (no login code). A phone that is already logged in scans it and keeps its login. For homes where the automatic
   finding of task 4.9 does not work (for example a router that blocks multicast).

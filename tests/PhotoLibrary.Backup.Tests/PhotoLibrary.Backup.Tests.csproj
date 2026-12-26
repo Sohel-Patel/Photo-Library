@@ -22,6 +22,8 @@
     <ProjectReference Include="..\..\src\PhotoLibrary.Backup\PhotoLibrary.Backup.csproj" />
     <!-- The server talk (task 3.7b) is tested against the REAL server (in memory), the same one the Server tests use. -->
     <ProjectReference Include="..\..\src\PhotoLibrary.Server\PhotoLibrary.Server.csproj" />
+    <!-- The phone app's chain of handlers (which server, which address), for the address change in the middle of a backup (task 4.9d). -->
+    <ProjectReference Include="..\..\src\PhotoLibrary.UI\PhotoLibrary.UI.csproj" />
   </ItemGroup>
 
   <!-- The helpers that start a real test server, shared with the Server tests (linked, not copied). -->

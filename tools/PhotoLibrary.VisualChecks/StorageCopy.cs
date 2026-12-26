@@ -58,11 +58,14 @@ public sealed class StorageCopy
     /// <summary>Check 4.1: the temp config and library of the published exe (Part A) and of the installed service (Part B).</summary>
     public const string PrefixOfCheck41 = "4.1-";
 
+    /// <summary>Check 4.9 Part C: the small servers of the "wrong server is refused" tests on the emulator.</summary>
+    public const string PrefixOfCheck49 = "4.9-";
+
     /// <summary>
     /// Every folder this class makes starts with one of these, so a leftover one is easy to find and safe to delete.
     /// The folders of other checks (2.3-...) are never touched.
     /// </summary>
-    public static readonly IReadOnlyList<string> KnownPrefixes = [PrefixOfCheck24, PrefixOfCheck26, PrefixOfCheck27, PrefixOfCheck32, PrefixOfCheck33, PrefixOfCheck34, PrefixOfCheck35, PrefixOfCheck37, PrefixOfCheck38, PrefixOfCheck3R, PrefixOfCheck41, PrefixOfCheck46];
+    public static readonly IReadOnlyList<string> KnownPrefixes = [PrefixOfCheck24, PrefixOfCheck26, PrefixOfCheck27, PrefixOfCheck32, PrefixOfCheck33, PrefixOfCheck34, PrefixOfCheck35, PrefixOfCheck37, PrefixOfCheck38, PrefixOfCheck3R, PrefixOfCheck41, PrefixOfCheck46, PrefixOfCheck49];
 
     // The database inside a storage root (StorageLayout in Core builds the same path; this tool does not reference Core).
     private static readonly string DatabaseRelativePath = Path.Combine("data", "library.db");

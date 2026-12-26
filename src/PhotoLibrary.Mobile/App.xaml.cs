@@ -10,11 +10,17 @@ public partial class App : Application
     private readonly AppFileRequests _files;
     private readonly ServerStatusWatch _status;
     private readonly AndroidBackupPermissions _permissions;
+    private readonly ServerKeyKeeper _keys;
+    private readonly ServerFinder _finder;
 
     // The watch is asked for here, before anything else asks the server a question: it must hear the answer of the app start,
-    // so the chip is right from the first screen.
-    public App(ServerTrust trust, AppFileRequests files, ServerStatusWatch status, AndroidBackupPermissions permissions)
+    // so the chip is right from the first screen. The key keeper and the finder (task 4.9d) only listen to the watch and to ServerTrust, so they must
+    // exist before the first question too; nobody else asks for the finder.
+    public App(ServerTrust trust, AppFileRequests files, ServerStatusWatch status, AndroidBackupPermissions permissions,
+        ServerKeyKeeper keys, ServerFinder finder)
     {
+        _keys = keys;
+        _finder = finder;
         _trust = trust;
         _files = files;
         _status = status;

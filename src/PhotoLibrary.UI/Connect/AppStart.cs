@@ -53,6 +53,9 @@ public sealed class AppStart(ServerConnection connection, ServerTrust trust, Aut
         {
             TrustAnswer.Verified => new StartDecision(StartPage.Home),
             TrustAnswer.CannotReach => new StartDecision(StartPage.Home, ServerReachable: false),
+            // Another server is at the saved address, but the app looks for its own one first (task 4.9d). When it finds nothing,
+            // ServerTrust.DifferentServerFound sends the person to Connect. Nothing private goes anywhere meanwhile.
+            _ when trust.IsSearchingFirst => new StartDecision(StartPage.Home, ServerReachable: false),
             _ => new StartDecision(StartPage.Connect, ConnectTexts.NotTheServerYouLoggedInTo(saved.Address)),
         };
     }

@@ -1,0 +1,46 @@
+@using PhotoLibrary.UI.Connect
+@implements IDisposable
+@inject ServerKeyKeeper Keeper
+
+@* Task 4.9d: a server with our id used another key. The app changed nothing by itself; the person decides. The address where that server was found is
+   NOT shown: it could be a stranger's. Shown once per app start, until the person typed the address again. *@
+@if (Keeper.ShowMessage)
+{
+    <div class="calm-box" role="status" data-testid="key-changed-box">
+        <p data-testid="key-changed-text"><strong>@ServerKeyTexts.Headline</strong> @ServerKeyTexts.Explanation</p>
+        <div class="button-row">
+            <button type="button" data-testid="key-changed-type" @onclick="TypeAsync">@ServerKeyTexts.TypeTheAddress</button>
+            <button type="button" class="button-secondary" data-testid="key-changed-close" @onclick="Keeper.MessageSeen">@ServerKeyTexts.NotNow</button>
+        </div>
+    </div>
+}
+
+@code {
+    private bool _disposed;
+
+    /// <summary>Opens the screen where the address is typed.</summary>
+    [Parameter, EditorRequired]
+    public EventCallback OnTypeAddress { get; set; }
+
+    protected override void OnInitialized() => Keeper.MessageChanged += OnMessageChanged;
+
+    private async Task TypeAsync()
+    {
+        Keeper.MessageSeen();
+        await OnTypeAddress.InvokeAsync();
+    }
+
+    private void OnMessageChanged()
+    {
+        if (!_disposed)
+        {
+            _ = InvokeAsync(StateHasChanged);
+        }
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        Keeper.MessageChanged -= OnMessageChanged;
+    }
+}

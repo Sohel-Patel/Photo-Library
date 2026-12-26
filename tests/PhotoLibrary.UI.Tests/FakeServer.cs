@@ -72,6 +72,15 @@ internal sealed class FakeServer(FakeTimeProvider deviceClock) : HttpMessageHand
     /// <summary>Addresses (<c>host:port</c>) where <c>server/info</c> gives another server id (another computer behind that address).</summary>
     public Dictionary<string, Guid> ServerIdByHost { get; } = [];
 
+    /// <summary>
+    /// Other computers on the pretend network (<c>host:port</c>): each one answers by itself (task 4.9d). Their requests are also in
+    /// <see cref="Uris"/> and <see cref="Log"/>.
+    /// </summary>
+    public Dictionary<string, HttpMessageInvoker> Computers { get; } = [];
+
+    /// <summary>What <c>server/key</c> answers (needs a login); null: 404, like a server from before task 4.9b.</summary>
+    public byte[]? PublicKey { get; set; }
+
     // ----- Pairing with a QR code (POST devices/pair) -----
 
     /// <summary>The code that logs a phone in. Single use, like the real server's.</summary>
@@ -263,6 +272,11 @@ internal sealed class FakeServer(FakeTimeProvider deviceClock) : HttpMessageHand
 
         Log.Add($"{request.Method} {request.RequestUri!.AbsolutePath}" + (request.Headers.Authorization is null ? "" : " +token"));
 
+        if (Computers.TryGetValue(request.RequestUri.Authority, out var computer))
+        {
+            return await computer.SendAsync(request, cancellationToken);
+        }
+
         // The trash routes need the HTTP method too (DELETE assets/{id}, POST assets/{id}/restore, trash...), so they are
         // handled before the switch below, which looks at the path only.
         var path = request.RequestUri!.AbsolutePath;
@@ -350,6 +364,9 @@ internal sealed class FakeServer(FakeTimeProvider deviceClock) : HttpMessageHand
                 CurrentPassword = change.NewPassword;
                 PasswordChanges++;
                 return new HttpResponseMessage(HttpStatusCode.NoContent);
+
+            case "/api/v1/server/key" when PublicKey is not null:
+                return IsAuthorized(request) ? Json(new ServerKeyResponse(PublicKey)) : Problem("Not logged in.");
 
             case "/api/v1/server/status":
                 return IsAuthorized(request) ? Json(Status) : Problem("Not logged in.");

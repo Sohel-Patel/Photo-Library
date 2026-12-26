@@ -44,6 +44,16 @@ public sealed class ServerOnlineFromWatch(ServerStatusWatch watch) : IServerOnli
 }
 
 /// <summary>
+/// "Is a running backup waiting for the server?" Then the app may look for the server at a new address, also with the screen off (task 4.9d). The
+/// controller is asked for late: it is made after the finder, and it uses the same server parts.
+/// </summary>
+public sealed class WaitingBackupFromController(Func<BackupController> controller) : IWaitingBackup
+{
+    public bool IsWaitingForServer =>
+        controller().Status is { Phase: BackupPhase.Running, Progress.Stage: PhotoLibrary.Backup.Engine.BackupStage.WaitingForServer };
+}
+
+/// <summary>
 /// Who backs up to which server: the chosen server and the logged-in person (<see cref="BackupTarget"/>). The user name needs one
 /// question to the server, so it is looked up in the background when the login or the server changes, and again when the server
 /// comes back; <see cref="Current"/> is null until it is known (and always when nobody is logged in).
@@ -65,7 +75,7 @@ public sealed class AppBackupAccount : IBackupAccount, IDisposable
         _session = session;
         _api = api;
         _watch = watch;
-        _connection.Changed += OnChanged;
+        _connection.Changed += OnConnectionChanged;
         _session.LoginStateChanged += OnChanged;
         _watch.CameBackOnline += OnChanged;
         _ = RefreshAsync();
@@ -93,9 +103,20 @@ public sealed class AppBackupAccount : IBackupAccount, IDisposable
 
     public void Dispose()
     {
-        _connection.Changed -= OnChanged;
+        _connection.Changed -= OnConnectionChanged;
         _session.LoginStateChanged -= OnChanged;
         _watch.CameBackOnline -= OnChanged;
+    }
+
+    // The same server at a new address (task 4.9d, or a typed address): the same person on the same server, so the answer stays right.
+    private void OnConnectionChanged()
+    {
+        if (Volatile.Read(ref _target) is { } target && _connection.Current?.ServerId.ToString("N") == target.ServerId)
+        {
+            return;
+        }
+
+        OnChanged();
     }
 
     private void OnChanged()

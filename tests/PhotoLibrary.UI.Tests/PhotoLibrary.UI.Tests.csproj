@@ -29,6 +29,8 @@
   <ItemGroup>
     <!-- The web app's QR drawing, compiled into the tests too (the web app is a browser project and is not referenced here). -->
     <Compile Include="..\..\src\PhotoLibrary.Web\Pairing\QrImage.cs" Link="Pairing\QrImage.cs" />
+    <!-- The phone app's signature check (task 4.9d): plain .NET, but the app itself is an Android project. -->
+    <Compile Include="..\..\src\PhotoLibrary.Mobile\Connect\EcdsaProofChecker.cs" Link="Connect\EcdsaProofChecker.cs" />
   </ItemGroup>
 
 </Project>

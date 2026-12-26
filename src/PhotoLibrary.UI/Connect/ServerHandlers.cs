@@ -82,6 +82,14 @@ public sealed class ServerIdentityHandler(ServerTrust trust) : DelegatingHandler
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         await trust.EnsureVerifiedAsync(cancellationToken);
+
+        // The saved address can change while a request is on its way through this chain (task 4.9d: the app found its server at a new address).
+        // The yes above is then about the NEW address, and this request still carries the old one: another computer may be there now.
+        if (!trust.IsSavedServer(request.RequestUri!))
+        {
+            throw new HttpRequestException("The server's address changed. The request was not sent.");
+        }
+
         try
         {
             return await base.SendAsync(request, cancellationToken);
