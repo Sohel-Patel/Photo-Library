@@ -534,6 +534,11 @@ Open: app name, license (MIT or AGPL-3.0), iOS scope, public or private repo, de
 
 Small things to look at later; no phase owns them yet.
 
+**IMPORTANT: HTTPS on the home network (encrypt all traffic, pinned to the server key)** (owner, 2026-12-26). Today the phone and the web
+app talk to the server over plain `http` at home, so someone who can listen to the Wi-Fi traffic can read logins, tokens and photos. The
+app should use `https` and accept only the server whose key it saved (the key pair of task 4.9, `docs/tasks/4.9-find-the-server.md`).
+Open question for its plan: browsers show a warning for a home server's own certificate.
+
 **Clean-up (owner, 2026-12-20):**
 - **Every test cleans up its temp folders.** Unit tests may keep using `%TEMP%` (the only place outside the repo they may
   write), but many leave their folders behind: on 2026-12-20 `%TEMP%\PhotoLibraryTests` held 9,461 old files, and
@@ -568,7 +573,13 @@ Small things to look at later; no phase owns them yet.
   (a free "limited distribution" account, up to 20 devices; see D2 in `docs/tasks/3.0-phase-3-overview.md` and item 8 in
   `docs/tasks/3.9-phase-3-gate.md` section 5).
 - **In-app fix for a changed PC address** (the app finds the same `ServerId` at a new address without a new QR scan).
-  Phase 4A only documents a router DHCP reservation.
+  Phase 4A only documents a router DHCP reservation. **Planned as task 4.9 (decisions and security rules
+  2026-12-26), not built yet:** `docs/tasks/4.9-find-the-server.md`.
+- **Phone address QR on the web page, scanned to reconnect** (owner, 2026-12-26): the web app shows a QR code with only the server's
+  address and server ID (no login code). A phone that is already logged in scans it and keeps its login. For homes where the automatic
+  finding of task 4.9 does not work (for example a router that blocks multicast).
+- **Jio address reservation guide** (owner, 2026-12-26): step-by-step instructions with the real menu names of a Jio router. Do it together
+  with "Check the README's Jio Fiber address reservation steps" below.
 - **Linux package** (self-contained .tar.gz + install script, systemd unit, x64 and ARM64 / Raspberry Pi). The storage
   marker of 4.2 already covers the "unmounted disk" risk there.
 - **Docker** image + docker-compose.yml (storage root as a volume).
