@@ -1,0 +1,22 @@
+FFmpeg in PhotoLibrary
+======================
+
+PhotoLibrary uses FFmpeg 9.1 to make the small pictures of videos. It starts ffmpeg.exe as a separate program.
+
+FFmpeg is free software under the GNU Lesser General Public License (LGPL), version 2.1 or later.
+It belongs to the FFmpeg developers, not to PhotoLibrary: https://ffmpeg.org
+It comes without any warranty. The licence text is in licenses\COPYING.LGPLv2.1.
+
+This copy
+- was built by the PhotoLibrary project from the official source ffmpeg-9.1.tar.xz, without any change to that source;
+- has only a few parts of FFmpeg switched on and contains no other libraries. source\build.sh shows every switch;
+- does not contain the GPL or "nonfree" parts of FFmpeg.
+
+Folders
+- source\    the complete source of this copy (ffmpeg-9.1.tar.xz) and the script that builds it (build.sh)
+- licenses\  the licence texts. Besides FFmpeg's own: small parts of the compiler that are inside the program (the mingw-w64
+             runtime and its winpthreads, and GCC's libgcc under the GPL 3 with the GCC Runtime Library Exception)
+
+This software is based in part on the work of the Independent JPEG Group.
+
+You may use your own FFmpeg instead: write its full path as "FfmpegPath" in PhotoLibrary's config.json and restart the service.

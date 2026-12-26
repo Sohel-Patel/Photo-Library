@@ -502,8 +502,8 @@ information, not tested on a Jio router.
 
 ### 3.3g FFmpeg (task 4.8, work in progress)
 
-> **Work in progress.** This describes the decision and the plan for release 0.2.2. The build script does not exist yet, and today's
-> installer (0.2.1) does **not** bring FFmpeg. Full plan, measurements and steps: [docs/tasks/4.8-ffmpeg-in-the-installer.md](tasks/4.8-ffmpeg-in-the-installer.md).
+> **Work in progress.** This describes the plan for release 0.2.2. The build script exists (below), but the server and the installer do not use
+> its result yet, and today's installer (0.2.1) does **not** bring FFmpeg. Full plan, measurements and steps: [docs/tasks/4.8-ffmpeg-in-the-installer.md](tasks/4.8-ffmpeg-in-the-installer.md).
 
 FFmpeg makes the small pictures (thumbnails) of videos. The server starts `ffmpeg.exe` as a separate program. Without it, videos still play,
 but they show a grey box in the grid and stay "waiting" until a server start that finds FFmpeg.
@@ -520,7 +520,25 @@ not searched as a second try, because a set `FfmpegPath` always wins. Until 0.2.
 2. Put its full path in `%ProgramData%\PhotoLibrary\config.json` as `"FfmpegPath"` (write backslashes twice).
 3. Restart the **PhotoLibrary** service.
 
-**Why we build our own small FFmpeg.** We only read H.264 and HEVC (and old 3GP) from MP4 and MOV and save one frame. We compared:
+**Build it** (no Administrator; the first time it downloads about 158 MB):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File deploy\windows\build-ffmpeg.ps1
+```
+
+You should see "FFmpeg 9.1 is ready" and the SHA-256 after about 4 to 5 minutes. The result is `.local\ffmpeg\9.1`: `ffmpeg.exe`, `licenses\`, `source\`
+and `NOTICE.txt`. Run it again and it only says "already built". `-Rebuild` builds again; `-Twice` builds in two folders and compares the programs.
+What it is built from (version, files, SHA-256) is in `deploy\ffmpeg\ffmpeg.json`, the FFmpeg switches in `deploy\ffmpeg\build.sh`.
+
+**Reading test** (needs a normal FFmpeg on the PATH, which makes the test clips; about 3 minutes):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File deploy\windows\test-ffmpeg.ps1 -Library .devdata\library
+```
+
+You should see PASS on every line. Each picture must be byte for byte the one a normal FFmpeg makes. The library folder is only read.
+
+**Why we build our own small FFmpeg.** We only read H.264, HEVC, VP9 and ProRes (and old 3GP) from MP4 and MOV and save one frame. We compared:
 
 | | A: ready-made LGPL build (BtbN) | B: our own small LGPL build (**chosen**) |
 | --- | --- | --- |
@@ -542,14 +560,16 @@ question: ask a lawyer before selling the app.
   pinned by SHA-256 too.
 - The program gets a fixed date instead of the build time. Then two builds are byte for byte the same, and we can pin the SHA-256 of our own
   `ffmpeg.exe`. Proved in two folders on one PC; the other PC is still to be tried.
-- **Keep a USB copy of the build tool files** and the source (about 155 MB). Old files can disappear from the download servers.
+- **Keep a USB copy of `.local\ffmpeg\download\9.1`** (build tool files and source, about 158 MB). Old files can disappear from the download
+  servers. Copy the folder to the same place on the other PC and the script downloads nothing.
 - Never commit the program, the source archive or MSYS2.
 
 **Good to know:**
 - The temporary frame will be **BMP** instead of PNG: FFmpeg needs an extra library to write PNG, and none for BMP. The thumbnails stay WebP.
 - **AV1 videos get no picture** with this build. AV1 is on the Backlog.
-- **Security updates are our job.** A new FFmpeg version means: change the version and the checksums, build again, run the reading test and make a
-  release. Look at ffmpeg.org before every release.
+- **Security updates are our job.** A new FFmpeg version means: change the version and the checksums in `ffmpeg.json`
+  (leave `programSha256` empty first; the script prints the new one) and the version in `NOTICE.txt`, build with `-Twice`, run the reading test and
+  make a release. Look at ffmpeg.org before every release.
 
 ### 3.4 The dev accounts (admin and member)
 
