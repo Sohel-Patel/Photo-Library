@@ -31,8 +31,8 @@ Only when BOTH answers say so are you on a PC without a family server.
 - **Per PC, never in git:** `.devdata` (each PC has its own dev library and dev accounts, 3.3 and 3.4), the release signing key
   (8.5), `.local`, the environment variables (1.2), installed tools, virtual phones (5.3), adb's key (a phone asks again for USB
   debugging on each PC) and firewall rules (1.5).
-- **Emulators on the second PC (no family server):** both virtual phones have 3072 MB RAM there (`hw.ramSize` in the `config.ini` of each
-  virtual phone), because it has less free memory. Run only ONE emulator at a time. All other settings are the same as on the first PC.
+- **Emulators on the second PC (no family server):** both virtual phones have 4096 MB RAM there (`hw.ramSize` in the `config.ini` of each
+  virtual phone). Run only ONE emulator at a time. All other settings are the same as on the first PC.
 - **The Debug signing key must be the same on both PCs.** It is `%LOCALAPPDATA%\Xamarin\Mono for Android\debug.keystore`. .NET makes a
   different one on each PC, and a phone refuses an update signed with another key until the app is uninstalled (that deletes the app's
   data). Copy the first PC's file by USB to the same place, over any key the new PC made, BEFORE the app is installed on a phone or

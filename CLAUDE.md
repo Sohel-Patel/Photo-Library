@@ -66,7 +66,7 @@ The owner develops on two PCs. One of them is also the family's real server (see
 - **End every session with commit and push**, so that `git status` is clean and `main` equals `origin/main`. Say in the commit message when the work is unfinished or a test fails.
 - Per PC, never in git: `.devdata`, the release signing key, `.local`, the environment variables (also installed tools, virtual phones, adb's key, firewall rules).
 - Variables: every PC needs `ANDROID_HOME` and `JAVA_HOME`; `ANDROID_AVD_HOME` for emulators; `PL_DEV_USER` and `PL_DEV_PASSWORD` for checks that log in; `PL_ANDROID_KEYSTORE` and `PL_ANDROID_KEYSTORE_PASSWORD` only on a PC that builds releases.
-- **Emulators on the second PC (the one without the family server):** it has less free memory, so both virtual phones have 3072 MB RAM there and only ONE emulator runs at a time. All their other settings are the same as on the first PC, whose settings do not change.
+- **Emulators on the second PC (the one without the family server):** both virtual phones have 4096 MB RAM there and only ONE emulator runs at a time. All their other settings are the same as on the first PC, whose settings do not change.
 - **The Debug signing key must be the same on both PCs:** `%LOCALAPPDATA%\Xamarin\Mono for Android\debug.keystore`, copied by USB from the first PC, never in git. .NET makes a different key on each PC; with a different key a phone refuses the Debug app until the old one is uninstalled, and that deletes the app's data. On a new PC: do not install the app on any phone or emulator before the first PC's key is in place (building is fine); it replaces any key that PC made itself.
 
 ## Releasing an update to a family phone
