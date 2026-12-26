@@ -135,10 +135,29 @@ public sealed class WindowsServiceCheckTests
     {
         var clean = new MachineState(false, false, 0, false, false, false, false, false);
 
-        Assert.Equal(@"D:\PhotoLibraryHome", InstalledNames.HomeLibraryFolder);
+        Assert.Equal("PhotoLibraryHome", InstalledNames.HomeLibraryFolderName);
         Assert.Equal(5090, InstalledNames.HomePort);
         Assert.Single((clean with { HomeLibraryExists = true }).ReasonsNotToStart(5092));
         Assert.Single((clean with { HomePortAnswers = true }).ReasonsNotToStart(5092));
+    }
+
+    [Fact]
+    public void FamilyLibraryFolder_IsFoundOnAnyDrive_WhateverItsLetter()
+    {
+        var pretendDrives = Directory.CreateTempSubdirectory("pl-drives-").FullName;
+        try
+        {
+            var empty = Directory.CreateDirectory(Path.Combine(pretendDrives, "first")).FullName;
+            var family = Directory.CreateDirectory(Path.Combine(pretendDrives, "second")).FullName;
+            Directory.CreateDirectory(Path.Combine(family, InstalledNames.HomeLibraryFolderName));
+
+            Assert.False(InstalledNames.HomeLibraryExistsIn([empty]));
+            Assert.True(InstalledNames.HomeLibraryExistsIn([empty, family]));
+        }
+        finally
+        {
+            Directory.Delete(pretendDrives, recursive: true);
+        }
     }
 
     [Fact]

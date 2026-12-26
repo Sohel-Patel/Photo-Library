@@ -2,7 +2,7 @@ namespace PhotoLibrary.VisualChecks;
 
 /// <summary>
 /// Everything the visual checks write lives inside the repository, in the git-ignored folder <c>.local</c> at the repository root
-/// (owner's rule, 2026-12-20: nothing of this project outside <c>D:\Workspace\PhotoLibraryDev</c>):
+/// (owner's rule, 2026-12-20: nothing of this project outside the repository folder):
 /// <code>
 /// .local\shots\&lt;check&gt;\                          screenshots and reports (the default of --out)
 /// .local\check.lock                                  "only one check at a time" (see CheckLock)

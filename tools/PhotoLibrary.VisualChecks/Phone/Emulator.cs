@@ -10,7 +10,7 @@ namespace PhotoLibrary.VisualChecks.Phone;
 /// </summary>
 public static class Emulator
 {
-    /// <summary>The Android 16 virtual phone (the default). Its disk is in the folder ANDROID_AVD_HOME (D:\Android\avd).</summary>
+    /// <summary>The Android 16 virtual phone (the default). Its disk is in the folder ANDROID_AVD_HOME.</summary>
     public const string DefaultAvdName = "PL_Pixel9_API36";
 
     /// <summary>The Android 10 virtual phone (task 3.8b): start it with the variable <c>PL_EMULATOR_AVD=PL_Pixel5_API29</c>.</summary>

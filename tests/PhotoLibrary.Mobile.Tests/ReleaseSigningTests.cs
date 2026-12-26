@@ -18,7 +18,7 @@ public class ReleaseSigningTests
         Assert.DoesNotContain(".keystore", project.Replace("PL_ANDROID_KEYSTORE", ""), StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain(".jks", project, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain(".pfx", project, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotMatch(@"[A-Za-z]:\\", project); // no drive path such as D:\Android\keys
+        Assert.DoesNotMatch(@"[A-Za-z]:\\", project); // no drive path at all (the key file comes from the variable)
     }
 
     [Fact]

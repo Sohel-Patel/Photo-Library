@@ -498,3 +498,6 @@ $RECYCLE.BIN/
 
 # Config file of the dev server (task 4.1a): it never reads the real %ProgramData% file
 src/PhotoLibrary.Server/config.development.json
+
+# The repo uses PhotoLibrary.slnx. An editor may create a .sln beside it (C# Dev Kit does); it is never committed
+/*.sln

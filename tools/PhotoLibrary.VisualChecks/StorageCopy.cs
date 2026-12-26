@@ -159,7 +159,7 @@ public sealed class StorageCopy
 
     /// <summary>
     /// Where the copies go: <c>&lt;repo&gt;\.local\PhotoLibrary.VisualChecks</c>, inside the repository in its git-ignored
-    /// <c>.local</c> folder (owner's rule, 2026-12-20), for example <c>D:\Workspace\PhotoLibraryDev\.local\PhotoLibrary.VisualChecks</c>.
+    /// <c>.local</c> folder (owner's rule, 2026-12-20), that is <c>&lt;repo&gt;\.local\PhotoLibrary.VisualChecks</c>.
     /// The copies are several GB, so they stay on the repository's drive, not on the nearly full system drive. Set
     /// <see cref="FolderVariable"/> to put the folder somewhere else. The repository is the one this tool was built in
     /// (never <c>PL_CHECK_REPO_ROOT</c>), see <see cref="LocalFolders"/>.

@@ -283,9 +283,9 @@ public sealed class DeviceChoiceTests
     [Fact]
     public void EmulatorCmdText_KeepsTheQuotesCmdNeeds_AndWritesALog()
     {
-        var text = Emulator.CmdArguments(@"D:\Android\sdk\emulator\emulator.exe", @"C:\Temp\emulator.log", showWindow: false);
+        var text = Emulator.CmdArguments(@"C:\sdk\emulator\emulator.exe", @"C:\Temp\emulator.log", showWindow: false);
 
-        Assert.StartsWith("/c \"\"D:\\Android\\sdk\\emulator\\emulator.exe\" -avd PL_Pixel9_API36", text);
+        Assert.StartsWith("/c \"\"C:\\sdk\\emulator\\emulator.exe\" -avd PL_Pixel9_API36", text);
         Assert.EndsWith("> \"C:\\Temp\\emulator.log\" 2>&1\"", text);
     }
 

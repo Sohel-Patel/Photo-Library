@@ -4,23 +4,16 @@ using PhotoLibrary.VisualChecks;
 namespace PhotoLibrary.VisualChecks.Tests;
 
 /// <summary>
-/// The owner's rule (CLAUDE.md, 2026-12-20): everything this project creates lives inside the repository (data, logs, screenshots and temp
-/// copies in the git-ignored <c>.local</c> folder). These tests read the program code, the check tool and the scripts (<c>src</c>, <c>tools</c>,
-/// <c>deploy</c>) and fail on a hard-coded place outside the repository, except the allowed ones below. Comments are not read (they may name
-/// a place as an example). The unit tests themselves may use %TEMP% (only the user-folder rule is checked there).
+/// The owner's rules (CLAUDE.md): everything this project creates lives inside the repository (data, logs, screenshots and temp copies in
+/// the git-ignored <c>.local</c> folder), and the repository works on any PC. So the program code, the check tool and the scripts
+/// (<c>src</c>, <c>tools</c>, <c>deploy</c>) and the working instructions never name a fixed drive: a place outside the repository comes
+/// from a variable (ANDROID_HOME, ANDROID_AVD_HOME, JAVA_HOME, PL_ANDROID_KEYSTORE, %ProgramData%, %ProgramFiles%). Comments are not
+/// read (they may name a place as an example). The unit tests themselves may use %TEMP% (only the user-folder rule is checked there).
 /// </summary>
 public sealed partial class NoPathsOutsideTheRepoTests
 {
-    /// <summary>The only places outside the repository that the code may name (the rule in CLAUDE.md).</summary>
-    private static readonly string[] AllowedPlaces =
-    [
-        @"D:\Android",                    // SDK, virtual phones, JDK, signing key
-        @"C:\Users\PREDATOR\.android",    // adb's key
-        @"D:\PhotoLibraryHome",           // the family's real library (the checks only REFUSE to run next to it)
-        @"C:\ProgramData\PhotoLibrary",   // the real config and the server's start-up log
-        @"C:\Program Files\PhotoLibrary", // the installed server
-        @"D:\Workspace\PhotoLibraryDev",  // the repository itself
-    ];
+    /// <summary>The files a person or Claude Code follows on either PC. The records in docs/tasks and docs/plan.md are not checked.</summary>
+    private static readonly string[] Instructions = ["CLAUDE.md", "docs/developer-guide.md", "docs/codebase-map.md"];
 
     /// <summary>
     /// Text that looks like a path but only SHOWS an example to the person in the setup wizard (the server never creates it by itself:
@@ -47,15 +40,26 @@ public sealed partial class NoPathsOutsideTheRepoTests
     private static string Repo => TempServer.FindRepoRoot(AppContext.BaseDirectory, otherCheckout: null);
 
     [Fact]
-    public void TheCode_NamesNoDriveFolderOutsideTheRepository_ExceptTheAllowedOnes()
+    public void TheCode_NamesNoFixedDriveFolder()
     {
         var found = CodeLines(["src", "tools", "deploy"])
             .SelectMany(line => DrivePath().Matches(line.Text).Select(match => (line.Where, Path: match.Value)))
-            .Where(hit => !IsAllowed(hit.Path))
+            .Where(hit => !IsExampleText(hit.Path))
             .Select(hit => $"{hit.Where}: {hit.Path}")
             .ToList();
 
-        Assert.True(found.Count == 0, "Hard-coded places outside the repository:\n" + string.Join("\n", found));
+        Assert.True(found.Count == 0, "Hard-coded drive paths (use a variable or a path inside the repository):\n" + string.Join("\n", found));
+    }
+
+    [Fact]
+    public void TheInstructions_NameNoFixedDrive_SoTheyWorkOnEveryPc()
+    {
+        var found = Instructions
+            .SelectMany(file => File.ReadLines(Path.Combine(Repo, file)).Select((text, index) => (Where: $"{file}:{index + 1}", Text: text)))
+            .SelectMany(line => DrivePath().Matches(line.Text).Select(match => $"{line.Where}: {match.Value}"))
+            .ToList();
+
+        Assert.True(found.Count == 0, "An instruction names a fixed drive:\n" + string.Join("\n", found));
     }
 
     [Fact]
@@ -84,14 +88,22 @@ public sealed partial class NoPathsOutsideTheRepoTests
     [Fact]
     public void TheScan_FindsAHardCodedPath_AndLetsTheAllowedOnesAndCommentsPass()
     {
-        Assert.False(IsAllowed(@"D:\TestPhotos"));
-        Assert.False(IsAllowed(@"D:\PhotoLibraryHomeCopy"));
-        Assert.False(IsAllowed(@"D:\Workspace\PhotoLibrary.VisualChecks"));
-        Assert.True(IsAllowed(@"D:\Android\sdk"));
-        Assert.True(IsAllowed(@"D:\PhotoLibraryHome"));
-        Assert.True(IsAllowed(@"d:\workspace\photolibrarydev\.local\shots"));
-        Assert.Equal(@"C:\Program Files\PhotoLibrary", DrivePath().Match(@"to C:\Program Files\PhotoLibrary now").Value);
-        Assert.Equal(@"C:\ProgramData\PhotoLibrary", DrivePath().Match(@"in C:\ProgramData\PhotoLibrary were kept").Value);
+        foreach (var fixedDrive in new[] { @"D:\Android\sdk", @"F:\Workspace\Android", @"C:\Users\someone\.android", @"C:\ProgramData\PhotoLibrary" })
+        {
+            Assert.Matches(DrivePath(), fixedDrive);
+        }
+
+        foreach (var variable in new[]
+        {
+            @"%ANDROID_HOME%\platform-tools", @"$env:ANDROID_AVD_HOME\x.avd", @"$(PL_ANDROID_KEYSTORE)", @"%JAVA_HOME%\bin",
+            @"%ProgramData%\PhotoLibrary\config.json", @"%ProgramFiles%\PhotoLibrary", @"<repo>\.local\shots",
+        })
+        {
+            Assert.DoesNotMatch(DrivePath(), variable);
+        }
+
+        Assert.True(IsExampleText(@"D:\PhotoLibrary."));
+        Assert.False(IsExampleText(@"D:\PhotoLibraryHome"));
 
         Assert.Equal(@"D:\TestPhotos", DrivePath().Match(@"var x = @""D:\TestPhotos"";").Value);
         Assert.Equal(@"C:\Temp\x", DrivePath().Match(@"var x = ""C:\\Temp\\x"";").Value.Replace(@"\\", @"\", StringComparison.Ordinal));
@@ -102,13 +114,11 @@ public sealed partial class NoPathsOutsideTheRepoTests
         Assert.Equal("", WithoutComment(@"; D:\TestPhotos", ".iss"));
     }
 
-    private static bool IsAllowed(string path)
+    private static bool IsExampleText(string path)
     {
         var plain = path.Replace(@"\\", @"\", StringComparison.Ordinal);
-        return AllowedPlaces.Any(place => plain.Equals(place, StringComparison.OrdinalIgnoreCase)
-                || plain.StartsWith(place + @"\", StringComparison.OrdinalIgnoreCase))
-            || ExampleTexts.Any(example => plain.Equals(example, StringComparison.OrdinalIgnoreCase)
-                || plain.Equals(example.TrimEnd('.'), StringComparison.OrdinalIgnoreCase));
+        return ExampleTexts.Any(example => plain.Equals(example, StringComparison.OrdinalIgnoreCase)
+            || plain.Equals(example.TrimEnd('.'), StringComparison.OrdinalIgnoreCase));
     }
 
     // The installer build looks for Inno Setup in its normal per-user program folder (allowed: a normal install folder).

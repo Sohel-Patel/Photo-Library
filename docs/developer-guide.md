@@ -1,7 +1,7 @@
 # Developer guide (working by hand, without Claude Code)
 
 For a developer who works in VS Code and PowerShell. Every command here is the real one for this repo. Run them from the
-repo folder `D:\Workspace\PhotoLibraryDev` in **PowerShell** unless a step says otherwise. Each step has "You should see"
+repo folder (`PhotoLibraryDev`, wherever you cloned it) in **PowerShell** unless a step says otherwise. Each step has "You should see"
 so you know it worked.
 
 **Rules for this guide:** it never contains passwords or keys, only the NAMES of environment variables. Your values live
@@ -10,6 +10,31 @@ step first.
 
 Related files: `CLAUDE.md` (project rules), `docs/plan.md` (the full plan), `docs/codebase-map.md` (where code lives),
 `docs/tasks/` (one note per bigger task).
+
+---
+
+## 0. Working from two PCs
+
+There are two development PCs. One is also the family's real server (the Windows service `PhotoLibrary` exists there; the
+protection rules in `CLAUDE.md` apply only on that PC). The other has no family server. **GitHub is the only link between
+them.** Check which PC you are on with `sc.exe query PhotoLibrary` (error 1060 = no family server here).
+
+- **Start every session** with `git pull --ff-only`. If it refuses, the two PCs have different commits: stop and sort that out first.
+- **End every session** with commit and push. `git status` must be clean and say "up to date with 'origin/main'".
+- **Per PC, never in git:** `.devdata` (each PC has its own dev library and dev accounts, 3.3 and 3.4), the release signing key
+  (8.5), `.local`, the environment variables (1.2), installed tools, virtual phones (5.3), adb's key (a phone asks again for USB
+  debugging on each PC) and firewall rules (1.5).
+- **Never write a drive letter or a user folder** in code, scripts or instructions: use paths relative to the repo, or the variables.
+  `NoPathsOutsideTheRepoTests` fails otherwise. `docs/tasks` and `docs/plan.md` also hold records of past runs; their paths belong
+  to the first PC, so do not copy them.
+
+| Variable | Which PC needs it |
+| --- | --- |
+| `ANDROID_HOME`, `JAVA_HOME` | every PC (without them `dotnet build` of the whole solution fails) |
+| `ANDROID_AVD_HOME` | a PC that runs emulators |
+| `PL_DEV_USER`, `PL_DEV_PASSWORD` | a PC that runs checks with a login |
+| `PL_ANDROID_KEYSTORE`, `PL_ANDROID_KEYSTORE_PASSWORD` | only a PC that builds releases (with the SAME key file, copied from a backup, 8.5) |
+| `PL_DEV_ADMIN_USER`, `PL_ANDROID_KEY_ALIAS`, `PL_DEVICE`, `PL_VISUALCHECKS_FOLDER`, `PL_GATE_PHOTOS`, `PL_GATE_STORAGE`, `PL_ISCC` | optional, on any PC (1.2) |
 
 ---
 
@@ -44,8 +69,8 @@ FFmpeg: `winget install Gyan.FFmpeg` (or any build; the folder must be on the PA
 Inno Setup (no Administrator needed): `winget install --id JRSoftware.InnoSetup --exact --scope user --accept-package-agreements --accept-source-agreements`
 (it goes to `%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe`).
 
-On this PC the Android parts live in `D:\Android\sdk` (SDK), `D:\Android\jdk` (JDK 17), `D:\Android\avd` (virtual phones)
-and `D:\Android\keys` (the release key, see section 8). You can use other folders: only the variables below must point to
+Keep the Android parts together in one folder of your choice, with `sdk` (SDK), `jdk` (JDK 17), `avd` (virtual phones)
+and `keys` (the release key, see section 8) inside. Any folders work: only the variables below must point to
 them. Install the SDK packages with the SDK manager from the command-line tools:
 
 ```powershell
@@ -53,7 +78,7 @@ them. Install the SDK packages with the SDK manager from the command-line tools:
 & "$env:ANDROID_HOME\cmdline-tools\19.0\bin\sdkmanager.bat" "platforms;android-36" "build-tools;36.0.0" "platform-tools" "emulator" "system-images;android-36;google_apis;x86_64" "system-images;android-29;google_apis;x86_64"
 ```
 
-> Never install the emulator packages from Git Bash with `--sdk_root=D:\Android\sdk`: Bash eats the backslashes and makes a
+> Never install the emulator packages from Git Bash with a `--sdk_root=` path that has backslashes: Bash eats the backslashes and makes a
 > stray folder. Use PowerShell and quote the path.
 
 ### 1.2 Environment variables (names only)
@@ -63,9 +88,9 @@ PowerShell window.
 
 | Name | What it holds | Needed for |
 | --- | --- | --- |
-| `ANDROID_HOME` | the Android SDK folder (here `D:\Android\sdk`) | the app build, `adb`, emulators, phone checks |
-| `JAVA_HOME` | the JDK 17 folder (here `D:\Android\jdk`) | the app build |
-| `ANDROID_AVD_HOME` | where virtual phones are stored (here `D:\Android\avd`) | emulators |
+| `ANDROID_HOME` | the Android SDK folder | the app build, `adb`, emulators, phone checks |
+| `JAVA_HOME` | the JDK 17 folder | the app build |
+| `ANDROID_AVD_HOME` | where virtual phones are stored | emulators |
 | `PL_DEV_USER` | the user name of your dev MEMBER (it owns the photos of the dev library; here the old dev user `devadmin`) | visual checks that log in |
 | `PL_DEV_PASSWORD` | the password of the dev member, and of the dev admin too | visual checks that log in |
 | `PL_DEV_ADMIN_USER` | optional, the user name of the dev ADMIN (default `dev-server-admin`; never the same as `PL_DEV_USER`) | admin calls of the checks, the one-time conversion (3.4a) |
@@ -90,15 +115,15 @@ Everything this project makes lives inside the repo. Data, logs, screenshots and
 | `.local\PhotoLibrary.VisualChecks\temp\` | the small temp servers (`2.3-`, `4.2-` ...), test pages, touch scripts, `emulator.log` |
 | `.local\gate3\storage` | the default storage folder of a Phase 3 gate server (`PL_GATE_STORAGE`) |
 
-The only places outside the repo are: `D:\Android` (SDK, virtual phones, JDK, signing key), `C:\Users\<you>\.android`
+The only places outside the repo are: the folders named by `ANDROID_HOME`, `ANDROID_AVD_HOME`, `JAVA_HOME` and `PL_ANDROID_KEYSTORE`, `%USERPROFILE%\.android`
 (adb's key), `%TEMP%` for the unit tests' temp folders only, the normal .NET / NuGet / Inno Setup / Chrome install folders,
-and the family's real server (`D:\PhotoLibraryHome`, `C:\ProgramData\PhotoLibrary`, `C:\Program Files\PhotoLibrary`, the
+and, on the family-server PC only, the real server (its `PhotoLibraryHome` folder, `%ProgramData%\PhotoLibrary`, `%ProgramFiles%\PhotoLibrary`, the
 service). The test `NoPathsOutsideTheRepoTests` fails when code in `src`, `tools` or `deploy` names any other place.
 
 Set a normal (non-secret) path variable like this, then open a new window:
 
 ```powershell
-[Environment]::SetEnvironmentVariable('ANDROID_HOME', 'D:\Android\sdk', 'User')
+[Environment]::SetEnvironmentVariable('ANDROID_HOME', (Read-Host 'Full path of the Android SDK folder'), 'User')
 ```
 
 For the two password variables use the Windows dialog (no command line, so nothing lands in your PowerShell history).
@@ -113,7 +138,7 @@ dotnet tool list                       # dotnet-ef
 & "$env:ANDROID_HOME\platform-tools\adb.exe" version   # Android Debug Bridge version 1.0.41 ...
 ffmpeg -version                        # ffmpeg version ...
 ffprobe -version
-Test-Path "C:\Program Files\Google\Chrome\Application\chrome.exe"   # True
+Test-Path "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"   # True
 ```
 
 Check that variables are SET without showing their values:
@@ -244,7 +269,7 @@ server first.
 
 ### 3.3 Where the data is, and how to reset it safely
 
-`D:\Workspace\PhotoLibraryDev\.devdata` holds `library` (original photos), `thumbs`, `data` (the SQLite database),
+`.devdata` in the repo folder holds `library` (original photos), `thumbs`, `data` (the SQLite database),
 `uploads`, `backups` and `logs` (the server log, one file per day). It is git-ignored. The checks and tests are written
 so they never change it (they work on temp copies), except normal use of the dev server.
 
@@ -341,7 +366,7 @@ Inno Setup 6 (section 1.1; it finds `ISCC.exe` in the per-user or the all-users 
 It only builds the installer: **running it needs Administrator rights and changes this PC** (check 4.1 Part B, task 4.1d).
 
 What the installer does:
-- Files to `C:\Program Files\PhotoLibrary`. An optional page asks for the port (default 5080), only when there is no
+- Files to `%ProgramFiles%\PhotoLibrary`. An optional page asks for the port (default 5080), only when there is no
   `%ProgramData%\PhotoLibrary\config.json` yet; a port other than 5080 is written into a new config file. With a config
   file (upgrade, reinstall) the port is read from it and the file is never changed. Silent install: `/VERYSILENT /PORT=5092`.
 - Windows service `PhotoLibrary`: Automatic (Delayed Start), runs as the limited virtual account `NT SERVICE\PhotoLibrary`,
@@ -355,7 +380,7 @@ What the installer does:
 - Uninstall: stops and deletes the service, takes back the folder rights, deletes the firewall rule and the Event Log
   source. It **never** deletes the photo library or `%ProgramData%\PhotoLibrary` (the config file), and says so.
 - The setup log of a run is `%TEMP%\Setup Log <date> #<n>.txt` (every command and its exit code); `/LOG=<file>` writes it there instead.
-- Silent uninstall: `"C:\Program Files\PhotoLibrary\unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART`. It copies itself to
+- Silent uninstall: `& "$env:ProgramFiles\PhotoLibrary\unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART`. It copies itself to
   `%TEMP%` and the first process ends at once: wait until the service and `unins000.exe` are gone.
 - **The published exe can be started from any folder.** `dotnet publish` marks the build as published (assembly metadata
   `PhotoLibrary.PublishedBuild`, only when `_IsPublishing` is true), and a published build or a service reads `appsettings.json`
@@ -434,7 +459,7 @@ listener, not an inline attribute). Debug inspection (`WebViewCheck`, Playwright
 console error. **When you change one policy, change the other and the tests** (`Mobile.Tests/PagePolicyTests.cs`,
 `Server.Tests/Security/PhonePagePolicyMatchesServerTests.cs`).
 
-**Running a check against another checkout (gate 4.3).** To find out whether a failure is new, clone the repo into the git-ignored `.local` folder on a SHORT path (for example `D:\Workspace\PhotoLibraryDev\.local\old`; the Android build fails on long paths, so not deeper than that), check out the older commit, run `dotnet build` there, then run the check from your normal folder with `PL_CHECK_REPO_ROOT=D:\Workspace\PhotoLibraryDev\.local\old`: the check builds and installs THAT checkout's app and starts THAT checkout's server, but this folder's check code runs. Do not run the check program from the clone itself: Windows Firewall asks once per program path and an unanswered prompt becomes a Block rule that only an Administrator can remove (it breaks Part D of 3.8 and Part B of 3.5, which listen for the phone). Never check out another commit in your working folder.
+**Running a check against another checkout (gate 4.3).** To find out whether a failure is new, clone the repo into the git-ignored `.local` folder on a SHORT path (for example `.local\old`; the Android build fails on long paths, so not deeper than that), check out the older commit, run `dotnet build` there, then run the check from your normal folder with `$env:PL_CHECK_REPO_ROOT = "$PWD\.local\old"`: the check builds and installs THAT checkout's app and starts THAT checkout's server, but this folder's check code runs. Do not run the check program from the clone itself: Windows Firewall asks once per program path and an unanswered prompt becomes a Block rule that only an Administrator can remove (it breaks Part D of 3.8 and Part B of 3.5, which listen for the phone). Never check out another commit in your working folder.
 
 **423 Locked after a cut (gate 4.3).** When the Wi-Fi goes off and on in the middle of a piece, the server may still hold the upload for the old request for a while and answers HEAD or PATCH with 423. The backup engine waits (3 s steps, 5 minutes at most) and keeps the upload; check 3.8 Part D prints how often it saw a 423 and, if it fails, the big file's own server-log lines (`UploadLogReader.ExplainFile`).
 
@@ -442,7 +467,7 @@ console error. **When you change one policy, change the other and the tests** (`
 
 `README.md` (repo root) is written for the person who installs PhotoLibrary at home, not for developers. **When you change something it
 says, change the README in the same commit**: the installer file name (`PhotoLibrary-Setup-<version>.exe`), the port, the paths
-(`C:\ProgramData\PhotoLibrary\config.json`, `...\logs`, `C:\Program Files\PhotoLibrary`), a screen text it quotes (wizard steps,
+(`%ProgramData%\PhotoLibrary\config.json`, `...\logs`, `%ProgramFiles%\PhotoLibrary`), a screen text it quotes (wizard steps,
 "Connect a phone", "Scan QR code", "Backup now", "Server is off", "Your photo library was not found"), the 4 GB limit, the 30 s recheck. `ReadmeTests`
 (`Server.Tests/WindowsService/`) fail when the port, the paths, the service name, the installer name, the limits or the "library not found"
 heading no longer match the code.
@@ -451,7 +476,7 @@ heading no longer match the code.
 see photos; "Add your family (and yourself)" (Invites page, QR code, 60 minutes, works once); "Create your account" on the phone; changing your own
 password (web "Password", app Settings); what the admin can do (Users: Set storage limit, Turn off / Turn on, Reset password, Sign out of all
 phones, Delete account only when empty; Report); "This account is turned off"; and "Updating from 0.1.0 (start fresh)" (uninstall, delete the old
-library folder AND `C:\ProgramData\PhotoLibrary\config.json`, install 0.2.0). Its numbered parts point to each other ("part 7"); the test
+library folder AND `%ProgramData%\PhotoLibrary\config.json`, install 0.2.0). Its numbered parts point to each other ("part 7"); the test
 `Readme_PartNumbers_PointToTheRightHeadings` fails when a "part N" names a heading that is not there, so renumber with care. More tests:
 `Readme_HasTheFamilySections`, `Readme_StartFresh_NamesTheConfigFile`, `Readme_InviteFacts_AreTheRealSettings` (`Auth:InviteMinutes` 60,
 `Auth:MinPasswordLength` 8), `Readme_NameRules_AreTheRealRules` (3 to 32 characters, "Anna B" vs "anna_b"),
@@ -462,7 +487,7 @@ The settings of the family accounts (`Auth:InviteMinutes` default 60, allowed 5 
 10) are set in `appsettings.json` or on the command line like `--Auth:InviteMinutes 5`; a family PC keeps the defaults (they are not in the README on purpose). The router (DHCP reservation) part is general advice and the Jio Fiber paragraph is written from public
 information, not tested on a Jio router.
 
-**FFmpeg on an installed server (optional).** The server makes small pictures for videos only if FFmpeg is found. Without it videos still work and show a grey box in the grid. A Windows service does not see a user's personal PATH, so on an installed server put the full path of `ffmpeg.exe` in `C:\ProgramData\PhotoLibrary\config.json` as `"FfmpegPath"` (write backslashes twice), then restart the **PhotoLibrary** service. (The README for family members does not mention this on purpose; the licence question of bundling FFmpeg is on the Backlog.)
+**FFmpeg on an installed server (optional).** The server makes small pictures for videos only if FFmpeg is found. Without it videos still work and show a grey box in the grid. A Windows service does not see a user's personal PATH, so on an installed server put the full path of `ffmpeg.exe` in `%ProgramData%\PhotoLibrary\config.json` as `"FfmpegPath"` (write backslashes twice), then restart the **PhotoLibrary** service. (The README for family members does not mention this on purpose; the licence question of bundling FFmpeg is on the Backlog.)
 
 
 ### 3.4 The dev accounts (admin and member)
@@ -472,7 +497,7 @@ So there are TWO dev accounts, with clear, separate names. The checks read the v
 
 | Account | Name | Password | What it is for |
 | --- | --- | --- | --- |
-| **dev member** | `PL_DEV_USER` (on this PC the old dev user `devadmin`: it owns the photos of the dev library, and a name cannot change because the library folder is named after it) | `PL_DEV_PASSWORD` | web login, phone login, photos, trash, uploads, `server/status` |
+| **dev member** | `PL_DEV_USER` (on the first PC the old dev user `devadmin`: it owns the photos of the dev library, and a name cannot change because the library folder is named after it) | `PL_DEV_PASSWORD` | web login, phone login, photos, trash, uploads, `server/status` |
 | **dev admin** | `PL_DEV_ADMIN_USER`, default `dev-server-admin` | the same `PL_DEV_PASSWORD` | only `admin/...` calls (library report, phone addresses) on the dev library |
 
 The two names must differ (the check tool refuses to start otherwise). Forgot the password? Reset `.devdata` as above (3.3).
@@ -760,7 +785,7 @@ original was on the picture, split into wait (the double tap itself), download (
 example `IMG_1.jpg: 1090 ms = wait 11 + download 876 (3.8 MB) + decode 203`. On a real phone it passes when the **median** of the three is at
 most 1 second and **no single zoom takes more than 2 seconds**. On an emulator the times are only printed.
 
-### 7.3 Check 4.1 Part B: the real installer on this PC (task 4.1d)
+### 7.3 Check 4.1 Part B: the real installer, never on the family-server PC (task 4.1d)
 
 Part B installs a real Windows service, so it **only runs with `PL_CHECK_41_OWNER_PRESENT=1`** (the owner is at the PC). Without it,
 Part B prints "skipped: needs the owner" and the run is not a full gate run of task 4.1. When the check is not already running as
@@ -772,8 +797,8 @@ Administrator PowerShell there is no prompt and Part B runs in the same process.
 2. In PowerShell: `$env:PL_CHECK_41_OWNER_PRESENT = '1'`, then
    `dotnet run --project tools/PhotoLibrary.VisualChecks -- --server http://localhost:5091 --check 4.1`.
 
-It refuses to start next to a real installation (a `PhotoLibrary` service, `C:\Program Files\PhotoLibrary`, a firewall rule
-`PhotoLibrary`, `%ProgramData%\PhotoLibrary\config.json`, an "Installed apps" entry, or something on port 5092; since 4.5c also the folder `D:\PhotoLibraryHome` and anything on port 5090, the owner's real server). It uses port
+It refuses to start next to a real installation (a `PhotoLibrary` service, `%ProgramFiles%\PhotoLibrary`, a firewall rule
+`PhotoLibrary`, `%ProgramData%\PhotoLibrary\config.json`, an "Installed apps" entry, or something on port 5092; since 4.5c also a `PhotoLibraryHome` folder at the root of any drive and anything on port 5090, the owner's real server). It uses port
 **5092** (never the dev server's 5080) and a temp library in `.local\PhotoLibrary.VisualChecks\4.1-<id>`. Steps: silent install `/PORT=5092`; Automatic (Delayed Start), `NT SERVICE\PhotoLibrary` (also read from
 the running process), recovery 5 s / 60 s / 60 s with a reset after 1 hour, failure flag, SID type; Event Log source; ONE firewall
 rule, Private only, TCP 5092, the installed exe; the config file with the port, and Modify rights on its folder; the start-up
@@ -810,7 +835,7 @@ Option A (recommended): set them only for this PowerShell window, so nothing is 
 appears in the command line, the history or a file.
 
 ```powershell
-$env:PL_ANDROID_KEYSTORE = 'D:\Android\keys\photolibrary-release.keystore'
+$env:PL_ANDROID_KEYSTORE = '<your key folder>\photolibrary-release.keystore'
 $secure = Read-Host -AsSecureString "Key password"
 $env:PL_ANDROID_KEYSTORE_PASSWORD = [System.Net.NetworkCredential]::new('', $secure).Password
 ```
@@ -822,7 +847,7 @@ Remove-Item Env:PL_ANDROID_KEYSTORE_PASSWORD
 Remove-Item Env:PL_ANDROID_KEYSTORE
 ```
 
-Option B: keep them as Windows user variables (this PC does). Handy, but the password is then stored in your Windows profile.
+Option B: keep them as Windows user variables. Handy, but the password is then stored in your Windows profile.
 Choose one and be consistent. Without `PL_ANDROID_KEYSTORE` a Release build is signed with the **debug key** (it still builds,
 but it is not a real release). With the file set but no password the build **fails loudly** on purpose.
 
@@ -854,7 +879,7 @@ src\PhotoLibrary.Mobile\bin\Release\net10.0-android\com.suhel.photos-Signed.apk
 ### 8.4 Check the signature and the version
 
 ```powershell
-$apk = 'D:\Workspace\PhotoLibraryDev\src\PhotoLibrary.Mobile\bin\Release\net10.0-android\com.suhel.photos-Signed.apk'
+$apk = "$PWD\src\PhotoLibrary.Mobile\bin\Release\net10.0-android\com.suhel.photos-Signed.apk"
 $bt  = "$env:ANDROID_HOME\build-tools\36.0.0"
 & "$bt\apksigner.bat" verify --print-certs $apk | Select-String "Signer #1 certificate SHA-256"
 & "$bt\aapt2.exe" dump badging $apk | Select-String "^package:"
@@ -868,8 +893,9 @@ variable, so it is never typed or printed.)
 ### 8.5 Make and back up the key (once)
 
 ```powershell
-New-Item -ItemType Directory -Force D:\Android\keys
-& "$env:JAVA_HOME\bin\keytool.exe" -genkeypair -v -keystore D:\Android\keys\photolibrary-release.keystore -alias photolibrary -keyalg RSA -keysize 4096 -validity 10000
+$keys = '<your key folder>'   # outside the repo
+New-Item -ItemType Directory -Force $keys
+& "$env:JAVA_HOME\bin\keytool.exe" -genkeypair -v -keystore "$keys\photolibrary-release.keystore" -alias photolibrary -keyalg RSA -keysize 4096 -validity 10000
 ```
 
 keytool **asks** for the password and your name fields. (`-validity 10000` is about 27 years.) Then:
@@ -877,7 +903,7 @@ keytool **asks** for the password and your name fields. (`-validity 10000` is ab
 - Keep **two copies of the `.keystore` file off the laptop**: one on a USB stick, one in Google Drive (or another safe cloud).
 - Keep the **password** in a password manager or on paper at home, never next to an unprotected copy of the key.
 - Write the key's SHA-256 down with the backups (8.4 shows it).
-- The key lives in `D:\Android\keys`, **outside the repo**. `.gitignore` also blocks `*.keystore` and `*.jks` as a safety net.
+- The key lives in your key folder, **outside the repo** (`PL_ANDROID_KEYSTORE` names the file). `.gitignore` also blocks `*.keystore` and `*.jks` as a safety net.
   Never commit it (section 12).
 
 ### 8.6 Releasing a version for a USB stick (task 4.4b)
@@ -984,11 +1010,12 @@ The Phase 3 gate server and its `start-gate-server.cmd` were removed after gate 
 
 Symptoms: `APT2261`, `APT2098`, or "path too long" while building `PhotoLibrary.Mobile`. Windows long paths are on, but the
 Android resource tool (`aapt2`) still has a limit. Fix: build from a short folder. The main checkout
-`D:\Workspace\PhotoLibraryDev` is fine; a long worktree folder is not. Make a short link and build from it:
+(for example `<drive>:\Workspace\PhotoLibraryDev`) is fine; a long worktree folder is not. Make a short link and build from it:
 
 ```powershell
-cmd /c mklink /J D:\pl D:\Workspace\PhotoLibraryDev\.claude\worktrees\<name>
-cd D:\pl
+$pl = "$((Get-Location).Drive.Name):\pl"   # a short folder at the root of the same drive
+cmd /c mklink /J $pl "$PWD\.claude\worktrees\<name>"
+cd $pl
 ```
 
 (In a worktree also link `.devdata`: `cmd /c mklink /J .devdata <real .devdata>`.)
@@ -1082,7 +1109,7 @@ Before every commit: `dotnet build` (0 warnings) and `dotnet test` (all pass).
 
 **Never commit:**
 
-- **Keys and secrets**: `*.keystore`, `*.jks`, passwords, tokens, `.env`. They live outside the repo (`D:\Android\keys`).
+- **Keys and secrets**: `*.keystore`, `*.jks`, passwords, tokens, `.env`. They live outside the repo (your key folder).
   Look before you add: `git status` must not list any of them. If you ever commit one by mistake, **do not just delete it in a
   new commit**: it is still in the history. Stop, treat the key/password as leaked, and change it.
 - **`.devdata/`** (your dev library, database and logs), `bin/`, `obj/`, `.vs/`, build outputs. They are in `.gitignore`.

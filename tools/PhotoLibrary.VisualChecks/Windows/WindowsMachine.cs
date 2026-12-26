@@ -36,8 +36,15 @@ public static class InstalledNames
 
     public static string ConfigFile => Path.Combine(DataFolder, "config.json");
 
-    /// <summary>The family's real library on the owner's PC (CLAUDE.md protection rules). Only its existence is ever asked.</summary>
-    public const string HomeLibraryFolder = @"D:\PhotoLibraryHome";
+    /// <summary>
+    /// The folder name of the family's real library on the family-server PC (CLAUDE.md protection rules). It is looked for at the root of
+    /// every drive, so no drive letter is fixed. Only its existence is ever asked.
+    /// </summary>
+    public const string HomeLibraryFolderName = "PhotoLibraryHome";
+
+    /// <summary>True when one of the drive roots holds the family's library folder.</summary>
+    public static bool HomeLibraryExistsIn(IEnumerable<string> driveRoots) =>
+        driveRoots.Any(root => Directory.Exists(Path.Combine(root, HomeLibraryFolderName)));
 
     /// <summary>The port of the family's real service on the owner's PC.</summary>
     public const int HomePort = 5090;
@@ -212,7 +219,7 @@ public sealed record MachineState(
 
         if (HomeLibraryExists)
         {
-            reasons.Add($"the family's real library {InstalledNames.HomeLibraryFolder} exists: this is the family's real server");
+            reasons.Add($"a folder {InstalledNames.HomeLibraryFolderName} exists at the root of a drive: this is the family's real server");
         }
 
         if (HomePortAnswers)
@@ -248,7 +255,7 @@ public static class WindowsMachine
         ConfigFileExists: File.Exists(InstalledNames.ConfigFile),
         UninstallEntryExists: UninstallEntryExists(),
         PortAnswers: PortAnswers(port),
-        HomeLibraryExists: Directory.Exists(InstalledNames.HomeLibraryFolder),
+        HomeLibraryExists: InstalledNames.HomeLibraryExistsIn(DriveInfo.GetDrives().Select(drive => drive.Name)),
         HomePortAnswers: PortAnswers(InstalledNames.HomePort));
 
     public static bool ServiceExists()

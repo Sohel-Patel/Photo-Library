@@ -2,7 +2,7 @@
 ; Build it with deploy\windows\build-installer.ps1 (it passes the version and the folders); do not compile it by hand.
 ;
 ; What it does (and undoes on uninstall):
-;   - copies the self-contained server (artifacts\windows\server, from publish.ps1) to C:\Program Files\PhotoLibrary
+;   - copies the self-contained server (artifacts\windows\server, from publish.ps1) to %ProgramFiles%\PhotoLibrary
 ;   - the Windows service "PhotoLibrary": Automatic (Delayed Start), runs as the limited virtual account
 ;     NT SERVICE\PhotoLibrary, recovery "restart after 5 s" on the first failure and after 60 s on later ones, and
 ;     "sc failureflag 1": the server stops with exit code 3 after the setup wizard so the service manager starts it again
@@ -56,7 +56,7 @@ CloseApplications=no
 SetupLogging=yes
 
 [Messages]
-UninstalledAll=%1 was removed from your computer.%n%nYour photos and videos (the library folder) and the settings in C:\ProgramData\PhotoLibrary were NOT deleted. Installing PhotoLibrary again finds them.
+UninstalledAll=%1 was removed from your computer.%n%nYour photos and videos (the library folder) and the settings in the ProgramData\PhotoLibrary folder were NOT deleted. Installing PhotoLibrary again finds them.
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
