@@ -142,6 +142,26 @@ public sealed class WindowsServiceCheckTests
     }
 
     [Fact]
+    public void PartB_RefusesToStart_WhenOnlyTheConfigFileExists_BecauseTheServiceCanBeGoneForAWhile()
+    {
+        var reinstalling = new MachineState(false, false, 0, false, false, ConfigFileExists: true, false, false);
+
+        Assert.Single(reinstalling.ReasonsNotToStart(5092));
+    }
+
+    [Theory]
+    [InlineData("CLAUDE.md")]
+    [InlineData("docs/developer-guide.md")]
+    public void FamilyServerRules_AlsoApply_WhenOnlyTheConfigFileExists(string file)
+    {
+        var text = File.ReadAllText(Path.Combine(RepoRoot, file));
+
+        Assert.Contains("sc.exe query PhotoLibrary", text);
+        Assert.Contains("""Test-Path "$env:ProgramData\PhotoLibrary\config.json" """.TrimEnd(), text);
+        Assert.Matches(@"service `PhotoLibrary` exists(\*\*)?\s+(\*\*)?(OR|or)(\*\*)?\s+(the )?file", text);
+    }
+
+    [Fact]
     public void FamilyLibraryFolder_IsFoundOnAnyDrive_WhateverItsLetter()
     {
         var pretendDrives = Directory.CreateTempSubdirectory("pl-drives-").FullName;

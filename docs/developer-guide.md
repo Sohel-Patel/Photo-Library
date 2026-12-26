@@ -15,9 +15,16 @@ Related files: `CLAUDE.md` (project rules), `docs/plan.md` (the full plan), `doc
 
 ## 0. Working from two PCs
 
-There are two development PCs. One is also the family's real server (the Windows service `PhotoLibrary` exists there; the
-protection rules in `CLAUDE.md` apply only on that PC). The other has no family server. **GitHub is the only link between
-them.** Check which PC you are on with `sc.exe query PhotoLibrary` (error 1060 = no family server here).
+There are two development PCs. One is also the family's real server; the other has no family server. **GitHub is the only
+link between them.** The protection rules in `CLAUDE.md` apply on a PC where the Windows service `PhotoLibrary` exists
+**or** the file `%ProgramData%\PhotoLibrary\config.json` exists. Check which PC you are on:
+
+```powershell
+sc.exe query PhotoLibrary                               # no family server: error 1060
+Test-Path "$env:ProgramData\PhotoLibrary\config.json"   # no family server: False
+```
+
+Only when BOTH answers say so are you on a PC without a family server.
 
 - **Start every session** with `git pull --ff-only`. If it refuses, the two PCs have different commits: stop and sort that out first.
 - **End every session** with commit and push. `git status` must be clean and say "up to date with 'origin/main'".
