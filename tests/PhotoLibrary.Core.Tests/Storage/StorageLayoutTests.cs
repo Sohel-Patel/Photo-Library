@@ -19,6 +19,7 @@ public class StorageLayoutTests
         Assert.Equal(Path.Combine(Root, "data"), layout.Data);
         Assert.Equal(Path.Combine(Root, "data", "library.db"), layout.DatabaseFile);
         Assert.Equal(Path.Combine(Root, "data", "jwt-signing.key"), layout.SigningKeyFile);
+        Assert.Equal(Path.Combine(Root, "data", "server-identity.key"), layout.ServerKeyFile);
         Assert.Equal(Path.Combine(Root, "backups", "db"), layout.BackupsDb);
         Assert.Equal(Path.Combine(Root, "logs"), layout.Logs);
     }

@@ -13,7 +13,7 @@ namespace PhotoLibrary.Core.Storage;
 ///     ab/           &lt;assetId&gt;-small.webp, &lt;assetId&gt;-preview.webp (ab = first 2 characters of the id)
 ///     tmp/          temporary files of the image library while it works on very big photos
 ///   uploads/tmp/    resumable uploads in progress
-///   data/           library.db (SQLite), jwt-signing.key
+///   data/           library.db (SQLite), jwt-signing.key, server-identity.key
 ///   backups/db/     database backups
 ///   logs/
 /// </code>
@@ -36,6 +36,7 @@ public sealed class StorageLayout
         Data = Path.Combine(Root, "data");
         DatabaseFile = Path.Combine(Data, "library.db");
         SigningKeyFile = Path.Combine(Data, "jwt-signing.key");
+        ServerKeyFile = Path.Combine(Data, "server-identity.key");
         BackupsDb = Path.Combine(Root, "backups", "db");
         Logs = Path.Combine(Root, "logs");
     }
@@ -63,6 +64,9 @@ public sealed class StorageLayout
 
     /// <summary>The secret key that signs login tokens. Made on the first run.</summary>
     public string SigningKeyFile { get; }
+
+    /// <summary>The key pair with which the server proves to a phone that it is the same server (task 4.9). Made on the first run.</summary>
+    public string ServerKeyFile { get; }
     public string BackupsDb { get; }
     public string Logs { get; }
 

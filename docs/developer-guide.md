@@ -582,6 +582,18 @@ question: ask a lawyer before selling the app.
   (leave `programSha256` empty first; the script prints the new one) and the version in `NOTICE.txt`, build with `-Twice`, run the reading test and
   make a release. Look at ffmpeg.org before every release.
 
+### 3.3h The server's key file (task 4.9b)
+
+- `data\server-identity.key` in the library folder: the key pair with which the server proves to a phone that it is the same server. The
+  server makes it at its first start. **Never put it in git, a chat or a mail.** Whoever has it can pretend to be this server.
+- Only the account that started the server may use the file. Look at it with `icacls <library>\data\server-identity.key`: one line, one account.
+- **The installed service and you are two accounts.** A library that was started once by hand (`dotnet run`) has a key file that the service
+  cannot read, and the other way round. The server still runs. Its log says "The server key file ... cannot be used", and
+  `GET /api/v1/server/key` and `POST /api/v1/server/prove` answer 503. To repair it, take over the file as Administrator (`takeown`, then
+  `icacls <file> /grant "<account>:F"`) and restart the server as the right account: it puts the rights right by itself. Do not delete the file: a new key means
+  that every phone must connect again.
+- The limit `Auth:ProofAttemptsPerMinute` (default 20, allowed 1 to 10,000) is in `appsettings.json`.
+
 ### 3.4 The dev accounts (admin and member)
 
 Since release 0.2.0 an admin runs the server and owns no photos, and a member owns the photos (docs/tasks/4.6-phase-4c-overview.md).

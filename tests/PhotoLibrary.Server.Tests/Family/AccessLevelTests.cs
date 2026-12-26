@@ -18,6 +18,7 @@ public sealed class AccessLevelTests
     {
         // Nobody logged in
         ["GET /api/v1/server/info"] = Open,
+        ["POST /api/v1/server/prove"] = Open, // the phone sends no token before it knows who answers (task 4.9)
         ["POST /api/v1/setup"] = Open,
         ["GET /api/v1/setup/state"] = Open,
         ["GET /api/v1/setup/drives"] = Open,
@@ -48,6 +49,7 @@ public sealed class AccessLevelTests
         ["DELETE /api/v1/trash/{id:guid}"] = AccessPolicies.MemberOnly,
         ["POST /api/v1/trash/empty"] = AccessPolicies.MemberOnly,
         ["GET /api/v1/server/status"] = AccessPolicies.MemberOnly,
+        ["GET /api/v1/server/key"] = AccessPolicies.MemberOnly,
         ["POST /api/v1/devices/pairing-codes"] = AccessPolicies.MemberOnly,
         ["GET /api/v1/devices/pairing-codes/{id:guid}"] = AccessPolicies.MemberOnly,
         ["DELETE /api/v1/devices/pairing-codes/{id:guid}"] = AccessPolicies.MemberOnly,

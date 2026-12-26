@@ -109,7 +109,7 @@ public static class ServerHost
         {
             app.UseAuthentication(); // reads the access token, if there is one
             app.UseAuthorization();  // refuses requests that need a login but have no valid token
-            app.UseRateLimiter(); // only POST /devices/pair and POST /auth/login have a limit (RequireRateLimiting)
+            app.UseRateLimiter(); // only the endpoints that need no login and are named in AuthRateLimits have a limit (RequireRateLimiting)
             app.MapPhotoLibraryApi();
         }
 

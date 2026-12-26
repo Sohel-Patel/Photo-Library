@@ -73,6 +73,11 @@ public sealed class AuthOptionsValidator : IValidateOptions<AuthOptions>
             errors.Add($"Auth:InviteAttemptsPerMinute must be between 1 and 10000, but it is {options.InviteAttemptsPerMinute}.");
         }
 
+        if (options.ProofAttemptsPerMinute is < 1 or > 10000)
+        {
+            errors.Add($"Auth:ProofAttemptsPerMinute must be between 1 and 10000, but it is {options.ProofAttemptsPerMinute}.");
+        }
+
         return errors.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(errors);
     }
 }

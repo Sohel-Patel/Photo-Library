@@ -32,13 +32,13 @@ public static class ApiRoutes
 
     /// <summary>
     /// Maps every endpoint under <c>/api/v1</c>. Every endpoint has exactly ONE access level (task 4.6d, see <see cref="AccessPolicies"/>), or is open
-    /// to everybody with <c>AllowAnonymous()</c> (only server info, setup, login, refresh, pairing, the invite peek and accept, and the signed file links).
+    /// to everybody with <c>AllowAnonymous()</c> (only server info, the server's proof, setup, login, refresh, pairing, the invite peek and accept, and the signed file links).
     /// </summary>
     public static WebApplication MapPhotoLibraryApi(this WebApplication app)
     {
         var api = app.MapGroup("/api/v1"); // no rule for the whole group: every endpoint or group below names its own access level (see AccessPolicies)
 
-        ServerEndpoints.Map(api.MapGroup("/server")); // info: nobody logged in; status: a member
+        ServerEndpoints.Map(api.MapGroup("/server")); // info and prove: nobody logged in; status and key: a member
         SetupEndpoints.Map(api);
         AuthEndpoints.Map(api.MapGroup("/auth"));
         AssetEndpoints.Map(api.MapGroup("/assets").RequireAuthorization(AccessPolicies.MemberOnly));

@@ -9,6 +9,7 @@ using PhotoLibrary.Core.Configuration;
 using PhotoLibrary.Core.Uploads;
 using PhotoLibrary.Data.Entities;
 using PhotoLibrary.Server.Auth;
+using PhotoLibrary.Server.Devices;
 using PhotoLibrary.Server.Settings;
 using PhotoLibrary.Server.Uploads;
 
@@ -23,7 +24,43 @@ internal static class ServerEndpoints
 
         // A member only (the admin has no library): it tells THIS member what they may upload now.
         server.MapGet("/status", GetStatusAsync).RequireAuthorization(AccessPolicies.MemberOnly);
+
+        // Task 4.9: a phone that looks for its server at a new address. The key is only for a member (over a connection the phone already
+        // trusts); the proof needs no login, because the phone sends no token before it knows who answers.
+        server.MapGet("/key", GetKey).RequireAuthorization(AccessPolicies.MemberOnly);
+        server.MapPost("/prove", ProveAsync).AllowAnonymous().RequireRateLimiting(AuthRateLimits.ProofPolicy);
     }
+
+    private const string NoKeyTitle = "This server cannot prove who it is now. Its log says why.";
+
+    /// <summary>200 with the public half of the server's key, or 503 when the key file cannot be used.</summary>
+    private static Results<Ok<ServerKeyResponse>, ProblemHttpResult> GetKey(ServerIdentityKey identityKey) =>
+        identityKey.PublicKey is { } publicKey ? TypedResults.Ok(new ServerKeyResponse(publicKey)) : NoKey();
+
+    /// <summary>
+    /// 200 with a signature over the caller's random number, this server's id and the address and port where the request ARRIVED. They come
+    /// from the connection itself, never from the Host header or the body: a fake server that passes the question on would otherwise get
+    /// a proof for its own address.
+    /// </summary>
+    private static async Task<Results<Ok<ServerProofResponse>, ProblemHttpResult>> ProveAsync(
+        ServerProofRequest request,
+        HttpContext http,
+        ServerIdentityKey identityKey,
+        ServerSettingsService settings,
+        CancellationToken cancellationToken)
+    {
+        if (http.Connection.LocalIpAddress is not { } address
+            || await settings.GetServerIdAsync(cancellationToken) is not { } serverId
+            || identityKey.Prove(request.Random, serverId, address, http.Connection.LocalPort) is not { } proof)
+        {
+            return NoKey();
+        }
+
+        return TypedResults.Ok(proof);
+    }
+
+    private static ProblemHttpResult NoKey() =>
+        TypedResults.Problem(title: NoKeyTitle, statusCode: StatusCodes.Status503ServiceUnavailable);
 
     private const long BytesPerMb = 1024L * 1024;
 

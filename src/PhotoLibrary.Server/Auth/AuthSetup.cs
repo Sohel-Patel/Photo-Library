@@ -20,7 +20,7 @@ public static class AuthSetup
 
     /// <summary>
     /// Registers accounts (ASP.NET Core Identity), token login (JWT) and the "Auth" settings.
-    /// Call this after <c>AddPhotoLibraryStorage</c>: the signing key lives in the data folder.
+    /// Call this after <c>AddPhotoLibraryStorage</c>: the signing key and the server key live in the data folder.
     /// </summary>
     public static IServiceCollection AddPhotoLibraryAuth(this IServiceCollection services, IConfiguration configuration)
     {
@@ -57,6 +57,8 @@ public static class AuthSetup
 
         services.AddSingleton<SigningKey>();
         services.AddHostedService<SigningKeyHostedService>();
+        services.AddSingleton<ServerIdentityKey>();
+        services.AddHostedService<ServerIdentityKeyHostedService>();
 
         services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
         services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)

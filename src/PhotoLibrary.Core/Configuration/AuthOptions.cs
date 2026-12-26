@@ -58,4 +58,10 @@ public sealed class AuthOptions
     /// (<c>invites/peek</c> and <c>invites/accept</c>), right or wrong. More get 429. Neither needs a login.
     /// </summary>
     public int InviteAttemptsPerMinute { get; set; }
+
+    /// <summary>
+    /// The most questions per minute (from one network address) that <c>server/prove</c> answers. More get 429. That endpoint needs
+    /// no login, and every answer costs the server a signature.
+    /// </summary>
+    public int ProofAttemptsPerMinute { get; set; }
 }

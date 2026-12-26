@@ -20,6 +20,7 @@ public class AuthOptionsValidatorTests
         LoginAttemptsPerMinute = 20,
         InviteMinutes = 60,
         InviteAttemptsPerMinute = 10,
+        ProofAttemptsPerMinute = 20,
     };
 
     [Fact]
@@ -160,12 +161,26 @@ public class AuthOptionsValidatorTests
         Assert.Contains("Auth:LoginAttemptsPerMinute", result.FailureMessage);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(10001)]
+    public void Proof_attempts_per_minute_out_of_range_is_an_error(int attempts)
+    {
+        var options = ValidOptions();
+        options.ProofAttemptsPerMinute = attempts;
+
+        var result = Validator.Validate(null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains("Auth:ProofAttemptsPerMinute", result.FailureMessage);
+    }
+
     [Fact]
     public void All_problems_are_reported_together()
     {
         var result = Validator.Validate(null, new AuthOptions()); // everything is 0
 
-        Assert.Equal(12, result.Failures!.Count());
+        Assert.Equal(13, result.Failures!.Count());
     }
 
     [Theory]
