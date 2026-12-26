@@ -68,6 +68,7 @@ public sealed class PublishedServer : IAsyncDisposable
         "--StorageRoot", storageRoot,
         "--Port", port.ToString(System.Globalization.CultureInfo.InvariantCulture),
         "--ListenOnNetwork", "false",
+        "--AnnounceOnNetwork", "false",
     ];
 
     /// <summary>

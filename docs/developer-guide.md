@@ -387,11 +387,14 @@ What the installer does:
   failures), `sc failureflag PhotoLibrary 1` (so the wizard's exit code 3 restarts it). Started at the end.
 - Event Log source `PhotoLibrary` (Application log; a registry key).
 - Firewall rule `PhotoLibrary`: inbound TCP on the port, for the server exe only, **Private networks only**.
+- Firewall rule `PhotoLibrary discovery` (task 4.9c): inbound UDP 5353, for the server exe only, **Private networks and local subnet only** (3.3i).
 - Rights for `NT SERVICE\PhotoLibrary`: Modify on `%ProgramData%\PhotoLibrary` (config file, start-up log), Read and run
   on the program folder. The library folder is made by the service itself in the setup wizard.
 - Upgrade (a newer installer over an older one): stops the service, replaces the files, sets everything again, starts.
-- Uninstall: stops and deletes the service, takes back the folder rights, deletes the firewall rule and the Event Log
-  source. It **never** deletes the photo library or `%ProgramData%\PhotoLibrary` (the config file), and says so.
+- Uninstall: stops and deletes the service, takes back the folder rights, deletes both firewall rules, the Event Log
+  source and the service's Windows profile (`%SystemRoot%\ServiceProfiles\PhotoLibrary`; `remove-service-profile.ps1`, its lines are in the
+  uninstall log as "Service profile: ..."). When Windows still uses the profile, a one-time task `PhotoLibrary profile clean-up` removes it at the
+  next restart. Never run that script by hand while PhotoLibrary is installed. It **never** deletes the photo library or `%ProgramData%\PhotoLibrary` (the config file), and says so.
 - The setup log of a run is `%TEMP%\Setup Log <date> #<n>.txt` (every command and its exit code); `/LOG=<file>` writes it there instead.
 - Silent uninstall: `& "$env:ProgramFiles\PhotoLibrary\unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART`. It copies itself to
   `%TEMP%` and the first process ends at once: wait until the service and `unins000.exe` are gone.
@@ -593,6 +596,16 @@ question: ask a lawyer before selling the app.
   `icacls <file> /grant "<account>:F"`) and restart the server as the right account: it puts the rights right by itself. Do not delete the file: a new key means
   that every phone must connect again.
 - The limit `Auth:ProofAttemptsPerMinute` (default 20, allowed 1 to 10,000) is in `appsettings.json`.
+
+### 3.3i The announcement on the home network (task 4.9c)
+
+- An installed server says on the home network where it is (mDNS / DNS-SD, UDP 5353), so a phone can find it when its address changed. It says only
+  `_photolibrary._tcp`, the server id, the port and its IP address.
+- Setting `AnnounceOnNetwork`: true in `appsettings.json`, **false in `appsettings.Development.json`**, and false for every test and check (a
+  copy of `.devdata` has the same server id). Only check 4.9 switches it on, for its own temp server. `ListenOnNetwork` false switches it off too.
+- It works only on Windows, in normal mode, after the setup, and on networks that Windows calls **Private**. In the log: "The server is announced on
+  the home network at ...". No such line within a few seconds: look at `Get-NetConnectionProfile` (`NetworkCategory` must be `Private`).
+- "The server cannot announce itself on the home network now" is one warning, not a fault of the rest. It tries again every 5 s.
 
 ### 3.4 The dev accounts (admin and member)
 
@@ -854,6 +867,7 @@ or the task notes; "not timed" means nobody wrote it down.
 | `3.R-web` | The web app at 10 window sizes, zoom 200 %, bigger text; report. Since gate 4.6j it also logs in as the check server's ADMIN (a fresh browser window) and measures Users (top, end, the quota dialog), Invites (empty, with a QR, end), Report (top, end), Password and the `/invite` page at every size | nothing running | `... --server http://localhost:5091 --check 3.R-web` | not timed |
 | `4.1` | Windows server. A: the published exe on a temp config (setup and normal mode, web app at 2 sizes, writes nothing outside its temp folder; A6: with no FFmpeg on the server's PATH an uploaded video gets its picture from the `ffmpeg` folder next to the exe). B (only with `PL_CHECK_41_OWNER_PRESENT=1`): installs the real service on port 5092, checks it (also that the service makes video pictures with the installed FFmpeg), uninstalls, puts the PC back (section 7.3) | `build-installer.ps1 -Publish` first; `ffmpeg` + `ffprobe` on the PATH (they make A6's video); for B the owner at the PC (UAC prompt) | `... --server http://localhost:5091 --check 4.1` | A about 1 min; A + B about 4 min |
 | `4.2` | Library not found (task 4.2b). A real server on a temp folder: normal start (marker + `LibraryId` made), the library folder renamed away (503, the page says why at desktop and phone size, nothing created), renamed back (the open page leaves the message by itself, 3 s recheck), another library, a broken marker | `dotnet build` first; no login, no dev server | `... --server http://localhost:5091 --check 4.2` | about 1 min |
+| `4.9` | Finding the server (task 4.9c), Part A: a real server on a temp folder announces itself on the REAL home network and the check plays the phone. Setup mode, no account yet and "library not found": silent, also when asked; after the setup: only type, server id, port and address; a question is answered (to everybody, and straight back); Ctrl+C: goodbye; no PC name, user, server name or version in any packet. Windows may ask about the firewall: Cancel is fine | `dotnet build` first; this PC's network must be "Private" in Windows; no login, no dev server, no Administrator | `... --server http://localhost:5091 --check 4.9` | about 1.5 min |
 | `4.6` | Family accounts, Part A: the admin's web pages (task 4.6e). Own small server (`4.6-`) with the admin `check-admin` and three members made by invites (the dev user with 3 photos, a clip and 1 trashed photo; `check-anna` with 2 photos; empty `check-ben`). Headless Chrome at 1280x800 and 390x844 (touch): the admin's top bar and redirects, the user list's numbers equal the uploads and the API, quota set / lower than used / removed, turn off (the member's open page goes to Login with the "turned off" words) and on, sign out, reset password, delete blocked / allowed, the report page holds no file name, the admin's token gets 403 for every photo address, a member sees "Page not found" on admin pages, the password page for a member and the admin; phone: cards, menus and dialogs inside the screen, controls at least 44 px, nothing sticks out. Since task 4.6f also the Invites page (the server gets `--PairingAddresses:0 http://127.0.0.1:5999`): no invite before the click, the QR read back with ZXing equals the API's link (starts with the setting's address and `/invite#v=1&id=`, no localhost, password or user name), a label, the countdown, the list ("Waiting, N minutes left", "Used by <name>", "Cancelled", "No label"), several open invites at once, Cancel from the list, a phone uses the invite and the page names the new member, a used or cancelled invite is refused, leaving the page cancels nothing, a member gets 403 on `admin/invites`, the `/invite` page needs no login and sends no secret; phone size: QR big enough, inside the screen, controls at least 44 px. Expiry of an invite is not waited for (invites live 60 minutes; the server and UI tests cover it) | `dotnet build` first; `PL_DEV_USER` / `PL_DEV_PASSWORD` only to name the first member; the dev server does not need to run, `.devdata` is never opened | `... --server http://localhost:5091 --check 4.6` | about 2 min | **Part B (task 4.6g, the phone; `--device <serial>`, `PL_CHECK_46_PARTS=A,B` picks parts, a partial run is "NOT a formal run"):** its own server (prefix `4.6-`) holds ONLY the admin `check-admin`; the phone is linked with `adb reverse` (port 5999, invite links say `http://127.0.0.1:5999`) and "scans" invites through the Debug scan file. Steps B1 to B13: app 0.2 / code 4; scan an invite and the "Create your account" screen (server name, password rule, no code on the page); form mistakes send nothing; the server's own words for a refused name; create the account (role User, invite "Used by", one phone, no secrets in the app's files); a backup of 2 pictures lands only in the member's folder and the admin gets 403 on the timeline; scanning while logged in asks first, Cancel changes nothing, a used invite keeps the login; the admin on the phone gets the clear message and no device; used / expired / cancelled invites say why and what to do; turned off while open goes to Login with the "turned off" words and the right password gives the same words; "Change password" (wrong current password gets the server's words, the old password stops, other logins are signed out, the phone stays logged in, Back goes to Settings); sign out of all phones gives Login; clean-up puts the phone back.
 | `emulator-start` / `emulator-stop` | Start / stop the emulator (5.3) | HAP enabled | see 5.3 | 20 to 90 s |
 | `3.9-seed` / `3.9-unseed` / `3.9-proof` | Gate helpers: put the test library on the phone, take it away, read-only proof of counts and resumes | phone; `3.9-seed` and `3.9-proof` need `PL_GATE_PHOTOS` (no default); `3.9-proof` reads the gate server's logs from `PL_GATE_STORAGE` (default `.local\gate3\storage`) | see the task file `docs/tasks/3.9-phase-3-gate.md` | minutes |
@@ -906,17 +920,21 @@ It refuses to start next to a real installation (a `PhotoLibrary` service, `%Pro
 `PhotoLibrary`, `%ProgramData%\PhotoLibrary\config.json`, an "Installed apps" entry, or something on port 5092; since 4.5c also a `PhotoLibraryHome` folder at the root of any drive and anything on port 5090, the owner's real server). It uses port
 **5092** (never the dev server's 5080) and a temp library in `.local\PhotoLibrary.VisualChecks\4.1-<id>`. Steps: silent install `/PORT=5092`; Automatic (Delayed Start), `NT SERVICE\PhotoLibrary` (also read from
 the running process), recovery 5 s / 60 s / 60 s with a reset after 1 hour, failure flag, SID type; Event Log source; ONE firewall
-rule, Private only, TCP 5092, the installed exe; the config file with the port, and Modify rights on its folder; the start-up
+rule, Private only, TCP 5092, the installed exe, and ONE rule `PhotoLibrary discovery`, Private and local subnet only, UDP 5353 (both also after the update, and gone after the uninstall); the config file with the port, and Modify rights on its folder; the start-up
 log; the web app on 5092; a normal `sc stop` does NOT restart it; the wizard's storage step: the service stops with exit code 3
 and comes back by itself after about 5 s, the wizard goes on (the rest of the wizard is done too); **videos (4.8d)**: a member uploads an
 H.264 MP4, an HEVC MOV and a photo, all get their pictures, the thumbnail files belong to the service's account and the library log names
-`ffmpeg\ffmpeg.exe` in the program folder; `taskkill /F`: it comes back
+`ffmpeg\ffmpeg.exe` in the program folder; **finding the server (4.9c)**: `sc stop` says goodbye on the home network, `sc start` announces the service (type, id, port, address only),
+its key file cannot be read by the Administrator check; `taskkill /F`: it comes back
 by itself (the second failure within the hour, so after about 60 s); **update over an install without FFmpeg**: the service is stopped, the
 `ffmpeg` folder deleted (like 0.2.1), two new videos stay waiting; then upgrade = the installer again WITHOUT `/PORT`: the waiting videos get
 their pictures by themselves, the config
 file byte for byte the same, still 5092, the same library, the admin can log in; uninstall: service, rule, Event Log source,
 "Installed apps" entry and program folder (with FFmpeg) gone, config file and library kept (originals and thumbnails byte for byte), no
-rights left for the service account.
+rights left for the service account, and **the service's Windows profile gone or marked for the next restart** (the check says which).
+
+**Before you run Part B on a PC that already has `%SystemRoot%\ServiceProfiles\PhotoLibrary`** (from an earlier check): the uninstall at the end
+removes that profile. Claude Code asks the owner first. The steps of 4.9c are written but were not run yet (2026-12-26).
 
 At the end it always puts the PC back (also after a failure): uninstall if needed, temp library deleted,
 `%ProgramData%\PhotoLibrary` deleted only if it did not exist before, an Event Log source that was there before is put back

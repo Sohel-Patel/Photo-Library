@@ -12,6 +12,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Makaretu.Dns.New" />
     <PackageReference Include="Microsoft.Playwright" />
     <PackageReference Include="Microsoft.Data.Sqlite" />
     <PackageReference Include="Magick.NET-Q8-AnyCPU" />

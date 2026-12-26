@@ -43,6 +43,9 @@ internal static class TestServerFactory
             // (Kestrel on a real port) inside the test process. Never: the test makes its own normal-mode server.
             builder.UseSetting(nameof(PhotoLibraryOptions.RestartInProcess), "false");
 
+            // No test server may announce itself on the real network of this computer (a test of the announcement gives a pretend network).
+            builder.UseSetting(nameof(PhotoLibraryOptions.AnnounceOnNetwork), "false");
+
             foreach (var (key, value) in settings)
             {
                 if (value is not null)

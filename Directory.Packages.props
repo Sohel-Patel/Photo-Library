@@ -27,6 +27,8 @@
     <PackageVersion Include="Serilog.AspNetCore" Version="11.0.1" />
     <PackageVersion Include="Serilog.Sinks.File" Version="8.0.0" />
     <PackageVersion Include="tusdotnet" Version="2.13.0" />
+    <!-- Reads and writes DNS packets (MIT licence, no other packages): the server announces itself on the home network (task 4.9c). Only the packets; the sockets are our own code. -->
+    <PackageVersion Include="Makaretu.Dns.New" Version="3.1.2" />
 
     <!-- Web and UI -->
     <!-- [Authorize] on pages and <AuthorizeView>, fed by our own AuthenticationStateProvider. -->

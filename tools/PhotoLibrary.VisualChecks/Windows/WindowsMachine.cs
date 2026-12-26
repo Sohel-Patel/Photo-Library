@@ -21,6 +21,12 @@ public static class InstalledNames
     public const string FirewallRule = "PhotoLibrary";
     public const string ExeName = "PhotoLibrary.Server.exe";
 
+    /// <summary>The second firewall rule (task 4.9c): phones ask "where is the server?" on UDP 5353.</summary>
+    public const string DiscoveryRule = "PhotoLibrary discovery";
+
+    /// <summary>The Windows task the uninstaller leaves only when the service's profile can go no sooner than the next restart.</summary>
+    public const string ProfileTask = "PhotoLibrary profile clean-up";
+
     /// <summary>The installer's AppId with Inno Setup's "_is1": the key of the "Installed apps" entry.</summary>
     public const string UninstallKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{6DD7BCDC-E4F0-4C87-89BC-47AE647EA04F}_is1";
 
@@ -29,6 +35,10 @@ public static class InstalledNames
     public const string EventSourceKey = @"SYSTEM\CurrentControlSet\Services\EventLog\Application\" + EventSource;
 
     public static string ProgramFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "PhotoLibrary");
+
+    /// <summary>The small Windows profile of the service account. Windows makes it at the service's first start; the uninstaller removes it.</summary>
+    public static string ProfileFolder =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "ServiceProfiles", ServiceName);
 
     public static string ProgramExe => Path.Combine(ProgramFolder, ExeName);
 
@@ -116,9 +126,9 @@ public sealed record ServiceStatus(bool Exists, int State, int ExitCode, int Pro
 }
 
 /// <summary>One firewall rule as <c>Get-NetFirewallRule</c> shows it.</summary>
-public sealed record FirewallRule(string Enabled, string Direction, string Action, string Profile, string Protocol, string LocalPort, string Program)
+public sealed record FirewallRule(string Enabled, string Direction, string Action, string Profile, string Protocol, string LocalPort, string Program, string RemoteAddress = "")
 {
-    /// <summary>Reads the JSON that <see cref="WindowsMachine.FirewallRulesScript"/> prints (an array, maybe empty).</summary>
+    /// <summary>Reads the JSON that <see cref="WindowsMachine.BuildFirewallRulesScript"/> prints (an array, maybe empty).</summary>
     public static IReadOnlyList<FirewallRule> ParseList(string json)
     {
         if (string.IsNullOrWhiteSpace(json))
@@ -130,7 +140,7 @@ public sealed record FirewallRule(string Enabled, string Direction, string Actio
         var items = document.RootElement.ValueKind == JsonValueKind.Array ? document.RootElement.EnumerateArray().ToList() : [document.RootElement];
         return items.Select(item => new FirewallRule(
             Text(item, "Enabled"), Text(item, "Direction"), Text(item, "Action"), Text(item, "Profile"),
-            Text(item, "Protocol"), Text(item, "LocalPort"), Text(item, "Program"))).ToList();
+            Text(item, "Protocol"), Text(item, "LocalPort"), Text(item, "Program"), Text(item, "RemoteAddress"))).ToList();
     }
 
     private static string Text(JsonElement item, string name) =>
@@ -142,8 +152,14 @@ public sealed record FirewallRule(string Enabled, string Direction, string Actio
         && LocalPort == port.ToString(CultureInfo.InvariantCulture)
         && string.Equals(Path.GetFullPath(Program), Path.GetFullPath(program), StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>The rule for finding the server: on, inbound, allow, Private ONLY, UDP 5353, the installed program, and only from the LOCAL SUBNET.</summary>
+    public bool IsDiscoveryRuleFor(string program) =>
+        Enabled == "True" && Direction == "Inbound" && Action == "Allow" && Profile == "Private" && Protocol == "UDP" && LocalPort == "5353"
+        && RemoteAddress is "LocalSubnet" or "LocalSubnet4" // Windows' two names for it (4: IPv4 only)
+        && string.Equals(Path.GetFullPath(Program), Path.GetFullPath(program), StringComparison.OrdinalIgnoreCase);
+
     public override string ToString() =>
-        $"enabled {Enabled}, {Direction}, {Action}, profile {Profile}, {Protocol} port {LocalPort}, program {Program}";
+        $"enabled {Enabled}, {Direction}, {Action}, profile {Profile}, {Protocol} port {LocalPort}, from {(RemoteAddress.Length == 0 ? "?" : RemoteAddress)}, program {Program}";
 }
 
 /// <summary>
@@ -160,7 +176,8 @@ public sealed record MachineState(
     bool UninstallEntryExists,
     bool PortAnswers,
     bool HomeLibraryExists = false,
-    bool HomePortAnswers = false)
+    bool HomePortAnswers = false,
+    int DiscoveryRules = 0)
 {
     /// <summary>The lines that differ between two states, in plain words. Empty when they are the same.</summary>
     public static IReadOnlyList<string> Differences(MachineState before, MachineState after)
@@ -177,6 +194,7 @@ public sealed record MachineState(
         Compare("service PhotoLibrary exists", before.ServiceExists, after.ServiceExists);
         Compare("program folder exists", before.ProgramFolderExists, after.ProgramFolderExists);
         Compare("firewall rules named PhotoLibrary", before.FirewallRules, after.FirewallRules);
+        Compare("firewall rules named PhotoLibrary discovery", before.DiscoveryRules, after.DiscoveryRules);
         Compare("Event Log source PhotoLibrary exists", before.EventSourceExists, after.EventSourceExists);
         Compare(@"%ProgramData%\PhotoLibrary exists", before.DataFolderExists, after.DataFolderExists);
         Compare("config.json exists", before.ConfigFileExists, after.ConfigFileExists);
@@ -207,7 +225,7 @@ public sealed record MachineState(
             reasons.Add("PhotoLibrary is already in \"Installed apps\"");
         }
 
-        if (FirewallRules > 0)
+        if (FirewallRules > 0 || DiscoveryRules > 0)
         {
             reasons.Add("a firewall rule named PhotoLibrary already exists");
         }
@@ -256,7 +274,20 @@ public static class WindowsMachine
         UninstallEntryExists: UninstallEntryExists(),
         PortAnswers: PortAnswers(port),
         HomeLibraryExists: InstalledNames.HomeLibraryExistsIn(DriveInfo.GetDrives().Select(drive => drive.Name)),
-        HomePortAnswers: PortAnswers(InstalledNames.HomePort));
+        HomePortAnswers: PortAnswers(InstalledNames.HomePort),
+        DiscoveryRules: ReadFirewallRules(InstalledNames.DiscoveryRule).Count);
+
+    /// <summary>True when Windows still has the service account's profile: its registry entry or its folder.</summary>
+    public static bool ServiceProfileExists()
+    {
+        using var key = Registry.LocalMachine.OpenSubKey(
+            $@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\{ServiceSid(InstalledNames.ServiceName).Value}");
+        return key is not null || Directory.Exists(InstalledNames.ProfileFolder);
+    }
+
+    /// <summary>True when the uninstaller left the task that removes the profile at the next restart.</summary>
+    public static async Task<bool> ProfileTaskExistsAsync(CancellationToken cancellationToken) =>
+        (await RunAsync("schtasks.exe", ["/Query", "/TN", InstalledNames.ProfileTask], cancellationToken)).ExitCode == 0;
 
     public static bool ServiceExists()
     {
@@ -317,17 +348,18 @@ public static class WindowsMachine
         return code == 1060 ? ServiceStatus.Missing : ServiceStatus.Parse(output);
     }
 
-    /// <summary>The PowerShell lines that print the firewall rules named PhotoLibrary as a JSON array.</summary>
-    public const string FirewallRulesScript =
-        "$rules = @(Get-NetFirewallRule -DisplayName '" + InstalledNames.FirewallRule + "' -ErrorAction SilentlyContinue | ForEach-Object { "
-        + "$port = $_ | Get-NetFirewallPortFilter; $app = $_ | Get-NetFirewallApplicationFilter; "
+    /// <summary>The PowerShell lines that print the firewall rules with exactly this name as a JSON array.</summary>
+    public static string BuildFirewallRulesScript(string ruleName) =>
+        "$rules = @(Get-NetFirewallRule -DisplayName '" + ruleName + "' -ErrorAction SilentlyContinue | ForEach-Object { "
+        + "$port = $_ | Get-NetFirewallPortFilter; $app = $_ | Get-NetFirewallApplicationFilter; $from = $_ | Get-NetFirewallAddressFilter; "
         + "[pscustomobject]@{ Enabled = [string]$_.Enabled; Direction = [string]$_.Direction; Action = [string]$_.Action; Profile = [string]$_.Profile; "
-        + "Protocol = [string]$port.Protocol; LocalPort = (@($port.LocalPort) -join ','); Program = [string]$app.Program } }); "
+        + "Protocol = [string]$port.Protocol; LocalPort = (@($port.LocalPort) -join ','); Program = [string]$app.Program; "
+        + "RemoteAddress = (@($from.RemoteAddress) -join ',') } }); "
         + "ConvertTo-Json -InputObject $rules -Compress";
 
-    public static IReadOnlyList<FirewallRule> ReadFirewallRules()
+    public static IReadOnlyList<FirewallRule> ReadFirewallRules(string ruleName = InstalledNames.FirewallRule)
     {
-        var (_, output) = RunAsync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", FirewallRulesScript], CancellationToken.None)
+        var (_, output) = RunAsync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", BuildFirewallRulesScript(ruleName)], CancellationToken.None)
             .GetAwaiter().GetResult();
         return FirewallRule.ParseList(output.Trim());
     }

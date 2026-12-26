@@ -55,7 +55,7 @@ public sealed class InstallerFfmpegTests
     [Fact]
     public void Installer_PacksEverySubfolder_SoTheFfmpegFolderGoesIntoTheProgramFolder()
     {
-        var line = Assert.Single(Iss().Split('\n'), l => l.StartsWith("Source:", StringComparison.Ordinal));
+        var line = Assert.Single(Iss().Split('\n'), l => l.StartsWith("Source: \"{#SourceDir}", StringComparison.Ordinal));
 
         Assert.Contains(@"""{#SourceDir}\*""; DestDir: ""{app}""", line);
         Assert.Contains("recursesubdirs", line);

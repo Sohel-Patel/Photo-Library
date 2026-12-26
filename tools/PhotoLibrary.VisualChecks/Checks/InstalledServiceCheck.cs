@@ -21,10 +21,13 @@ namespace PhotoLibrary.VisualChecks.Checks;
 /// <item>B10 the setup wizard's storage step: the service stops with exit code 3 and the service manager starts it again by itself, the wizard goes on
 /// (the library is a temp folder in the check folder);</item>
 /// <item>B10b (task 4.8d) a member uploads an H.264 MP4, an HEVC MOV and a photo: the service makes their pictures with the installed FFmpeg;</item>
+/// <item>B10c (task 4.9c) the installed service announces itself on the home network, says goodbye at <c>sc stop</c>, and its key file is closed
+/// even for this Administrator check;</item>
 /// <item>B11 a forced kill: the service comes back by itself (the second failure in the hour: after 60 s);</item>
 /// <item>B12 the "ffmpeg" folder is removed (an install like 0.2.1) and two new videos stay waiting; then upgrade (the installer again, WITHOUT
 /// /PORT): config, port and library kept, and the waiting videos get their pictures;</item>
-/// <item>B13 uninstall: service, rule, Event Log source, "Installed apps" entry and FFmpeg gone; config, originals and thumbnails kept.</item>
+/// <item>B13 uninstall: service, rule, Event Log source, "Installed apps" entry and FFmpeg gone; config, originals and thumbnails kept; the
+/// firewall rule for finding the server is gone too, and the service's Windows profile is gone or marked for the next restart (task 4.9c).</item>
 /// </list>
 /// At the end everything is put back as it was (also after a failure): uninstall, temp library deleted, %ProgramData%\PhotoLibrary deleted only if
 /// it did not exist before, an Event Log source that existed before is put back; then the PC is compared with the state before the check.
@@ -95,6 +98,11 @@ public sealed partial class InstalledServiceCheck : IVisualCheck
             : [];
         run.Note($@"{InstalledNames.DataFolder} {(dataFolderExisted ? "exists before the check: only the files the check adds are deleted at the end" : "does not exist before the check: it is deleted at the end")}");
 
+        if (WindowsMachine.ServiceProfileExists())
+        {
+            run.Note($"{InstalledNames.ProfileFolder} ALREADY exists before the check (left from an earlier installation): the uninstall in B13 removes it");
+        }
+
         StorageCopy.DeleteLeftovers(StorageCopy.DefaultParent);
         var temp = StorageCopy.CreateEmpty(StorageCopy.DefaultParent, StorageCopy.PrefixOfCheck41);
         var serviceFolder = Path.Combine(temp.Folder, "service");
@@ -152,6 +160,12 @@ public sealed partial class InstalledServiceCheck : IVisualCheck
         {
             run.Note("clean-up: the firewall rule is still there: deleted");
             await WindowsMachine.RunAsync("netsh.exe", ["advfirewall", "firewall", "delete", "rule", $"name={InstalledNames.FirewallRule}"], cancel);
+        }
+
+        if (WindowsMachine.ReadFirewallRules(InstalledNames.DiscoveryRule).Count > 0)
+        {
+            run.Note("clean-up: the firewall rule for finding the server is still there: deleted");
+            await WindowsMachine.RunAsync("netsh.exe", ["advfirewall", "firewall", "delete", "rule", $"name={InstalledNames.DiscoveryRule}"], cancel);
         }
 
         WindowsMachine.RestoreEventSource(savedSource);
@@ -291,6 +305,9 @@ public sealed partial class InstalledServiceCheck : IVisualCheck
             // ---------- B10b videos on the new install ----------
             await NewInstallVideosAsync();
 
+            // ---------- B10c the service on the home network ----------
+            await AnnouncementAsync();
+
             // ---------- B11 a forced kill ----------
             await KillAsync();
 
@@ -328,6 +345,9 @@ public sealed partial class InstalledServiceCheck : IVisualCheck
             var rules = WindowsMachine.ReadFirewallRules();
             run.Check(rules.Count == 1 && rules[0].IsPrivateOnlyRuleFor(Port, InstalledNames.ProgramExe),
                 $"{step} ONE firewall rule PhotoLibrary: on, inbound, allow, Private ONLY, TCP {Port}, the installed exe ({string.Join(" | ", rules)})");
+            var discovery = WindowsMachine.ReadFirewallRules(InstalledNames.DiscoveryRule);
+            run.Check(discovery.Count == 1 && discovery[0].IsDiscoveryRuleFor(InstalledNames.ProgramExe),
+                $"{step} ONE firewall rule {InstalledNames.DiscoveryRule}: on, inbound, allow, Private ONLY, UDP 5353, LOCAL SUBNET only, the installed exe ({string.Join(" | ", discovery)})");
         }
 
         private async Task WizardAsync(int pidBefore)
@@ -482,6 +502,8 @@ public sealed partial class InstalledServiceCheck : IVisualCheck
             run.Check(gone, $"B13 silent uninstall finished ({clock.Elapsed.TotalSeconds:0} s)");
             run.Check(!WindowsMachine.ServiceExists(), "B13 the service is gone");
             run.Check(WindowsMachine.ReadFirewallRules().Count == 0, "B13 the firewall rule is gone");
+            run.Check(WindowsMachine.ReadFirewallRules(InstalledNames.DiscoveryRule).Count == 0, "B13 the firewall rule for finding the server is gone");
+            await CheckProfileGoneAsync();
             run.Check(!WindowsMachine.EventSourceExists(), "B13 the Event Log source is gone");
             run.Check(!WindowsMachine.UninstallEntryExists(), "B13 the \"Installed apps\" entry is gone");
             run.Check(!Directory.Exists(InstalledNames.ProgramFolder), $"B13 {InstalledNames.ProgramFolder} is gone");

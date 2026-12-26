@@ -24,10 +24,11 @@ public sealed class TempServer : IAsyncDisposable
 
     private readonly string _repoRoot;
     private readonly string _prefix;
+    private readonly bool _announce;
     private Process _process;
     private StreamWriter _log;
 
-    private TempServer(string folder, Uri address, string repoRoot, Process process, StreamWriter log, string prefix)
+    private TempServer(string folder, Uri address, string repoRoot, Process process, StreamWriter log, string prefix, bool announce)
     {
         Folder = folder;
         Address = address;
@@ -35,6 +36,7 @@ public sealed class TempServer : IAsyncDisposable
         _process = process;
         _log = log;
         _prefix = prefix;
+        _announce = announce;
     }
 
     public string Folder { get; }
@@ -84,9 +86,11 @@ public sealed class TempServer : IAsyncDisposable
     }
 
     /// <summary>Starts the server on <paramref name="address"/>'s port and waits until it answers.</summary>
+    /// <param name="announce">Only check 4.9: the server announces itself on the real home network.</param>
     /// <exception cref="VisualCheckException">The port is in use, the server is not built, or it did not start.</exception>
     public static async Task<TempServer> StartAsync(
-        Uri address, CancellationToken cancellationToken, string prefix = DefaultPrefix, Func<string, int, string>? makeConfigJson = null)
+        Uri address, CancellationToken cancellationToken, string prefix = DefaultPrefix, Func<string, int, string>? makeConfigJson = null,
+        bool announce = false)
     {
         await EnsurePortIsFreeAsync(address.Port, cancellationToken);
 
@@ -102,8 +106,8 @@ public sealed class TempServer : IAsyncDisposable
         var configFile = Path.Combine(folder, "config.json");
         await File.WriteAllTextAsync(configFile, makeConfigJson?.Invoke(folder, address.Port) ?? BuildConfigJson(address.Port), cancellationToken);
 
-        var (process, log) = StartProcess(repoRoot, configFile, Path.Combine(folder, "server.log"), append: false);
-        var server = new TempServer(folder, address, repoRoot, process, log, prefix);
+        var (process, log) = StartProcess(repoRoot, configFile, Path.Combine(folder, "server.log"), append: false, announce);
+        var server = new TempServer(folder, address, repoRoot, process, log, prefix, announce);
         try
         {
             await server.WaitUntilAnswersAsync(cancellationToken);
@@ -140,16 +144,19 @@ public sealed class TempServer : IAsyncDisposable
     }
 
     /// <summary>The program and its arguments: <c>dotnet run --no-build</c> (Debug), or the published exe on its own.</summary>
-    public static (string Program, IReadOnlyList<string> Arguments, string WorkingDirectory) BuildCommand(string repoRoot, string configFile, string? serverExe)
+    public static (string Program, IReadOnlyList<string> Arguments, string WorkingDirectory) BuildCommand(
+        string repoRoot, string configFile, string? serverExe, bool announce = false)
     {
+        // The command line wins over every settings file. Only check 4.9 lets its server announce itself.
+        var announcing = announce ? "true" : "false";
         if (serverExe is not null)
         {
             // The content root is the exe's own folder, like the installed service.
-            return (serverExe, ["--ConfigFile", configFile], Path.GetDirectoryName(serverExe)!);
+            return (serverExe, ["--ConfigFile", configFile, "--AnnounceOnNetwork", announcing], Path.GetDirectoryName(serverExe)!);
         }
 
         return ("dotnet",
-            ["run", "--project", Path.Combine("src", "PhotoLibrary.Server"), "--no-build", "--no-launch-profile", "--", "--ConfigFile", configFile],
+            ["run", "--project", Path.Combine("src", "PhotoLibrary.Server"), "--no-build", "--no-launch-profile", "--", "--ConfigFile", configFile, "--AnnounceOnNetwork", announcing],
             repoRoot);
     }
 
@@ -157,10 +164,10 @@ public sealed class TempServer : IAsyncDisposable
     public static string EnvironmentFor(string? serverExe) => serverExe is null ? "Development" : "Production";
 
     /// <summary>Starts the built server with its own config file, and writes what it prints to the log file.</summary>
-    private static (Process Process, StreamWriter Log) StartProcess(string repoRoot, string configFile, string logFile, bool append)
+    private static (Process Process, StreamWriter Log) StartProcess(string repoRoot, string configFile, string logFile, bool append, bool announce)
     {
         var serverExe = ReadServerExe();
-        var (program, arguments, workingDirectory) = BuildCommand(repoRoot, configFile, serverExe);
+        var (program, arguments, workingDirectory) = BuildCommand(repoRoot, configFile, serverExe, announce);
         var startInfo = new ProcessStartInfo(program)
         {
             WorkingDirectory = workingDirectory,
@@ -202,6 +209,23 @@ public sealed class TempServer : IAsyncDisposable
         await StartServerAsync(cancellationToken);
     }
 
+    /// <summary>The process that was started. With the Debug build it is <c>dotnet run</c>, and the server is its child in the same console.</summary>
+    public int ProcessId => _process.Id;
+
+    /// <summary>Waits until the server ended by itself (after a clean stop, see <see cref="Windows.ConsoleStop"/>). False when it did not in time.</summary>
+    public async Task<bool> WaitForExitAsync(TimeSpan limit)
+    {
+        try
+        {
+            await _process.WaitForExitAsync(new CancellationTokenSource(limit).Token);
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>Stops the server process (the config file and the folders stay). Check 4.2 uses it to "unplug the disk" while the server is off.</summary>
     public Task StopServerAsync() => StopProcessAsync();
 
@@ -211,7 +235,7 @@ public sealed class TempServer : IAsyncDisposable
     /// </summary>
     public async Task StartServerAsync(CancellationToken cancellationToken)
     {
-        (_process, _log) = StartProcess(_repoRoot, ConfigFile, LogFile, append: true);
+        (_process, _log) = StartProcess(_repoRoot, ConfigFile, LogFile, append: true, _announce);
         await WaitUntilAnswersAsync(cancellationToken);
     }
 

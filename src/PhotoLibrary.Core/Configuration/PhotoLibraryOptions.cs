@@ -30,6 +30,13 @@ public sealed class PhotoLibraryOptions
     public bool ListenOnNetwork { get; set; }
 
     /// <summary>
+    /// True (the setting in appsettings.json): the server announces itself on home networks that Windows calls Private, so a phone finds it
+    /// again after its address changed (task 4.9). It does nothing when <see cref="ListenOnNetwork"/> is false.
+    /// False for the dev server, the tests and the check servers: copies of one library have the same server id.
+    /// </summary>
+    public bool AnnounceOnNetwork { get; set; }
+
+    /// <summary>
     /// What the server does after the setup wizard chose the storage folder.
     /// True (the setting in appsettings.json): it restarts itself inside the same process, in a few seconds.
     /// False: the process ends, and whoever started it (Windows Service, systemd, Docker) must start it again.

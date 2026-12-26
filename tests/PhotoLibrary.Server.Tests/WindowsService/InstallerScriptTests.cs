@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using PhotoLibrary.Server.Networking.Announcing;
 using PhotoLibrary.Server.WindowsService;
 
 namespace PhotoLibrary.Server.Tests.WindowsService;
@@ -13,6 +14,8 @@ public sealed class InstallerScriptTests
     private static string Iss() => RepoFiles.Read("deploy", "windows", "PhotoLibrary.iss");
 
     private static string BuildScript() => RepoFiles.Read("deploy", "windows", "build-installer.ps1");
+
+    private static string ProfileScript() => RepoFiles.Read("deploy", "windows", "remove-service-profile.ps1");
 
     /// <summary>The value of <c>#define Name "value"</c> in the installer script.</summary>
     private static string Define(string name)
@@ -110,9 +113,81 @@ public sealed class InstallerScriptTests
     [Fact]
     public void FirewallRule_IsInbound_Tcp_ForThePort_AndOnlyForTheServerProgram()
     {
-        var add = Assert.Single(ToolCalls(), call => call.Contains("firewall add rule"));
+        var add = Assert.Single(ToolCalls(), call => call.Contains(@"firewall add rule name=""{#FirewallRuleName}"""));
         Assert.Contains("dir=in action=allow protocol=TCP localport=' + ChosenPort", add);
         Assert.Contains(@"program=""' + AppExe + '""", add);
+    }
+
+    [Fact]
+    public void DiscoveryRule_IsUdp5353_FromTheLocalSubnetOnly_AndOnlyForTheServerProgram()
+    {
+        Assert.Equal("PhotoLibrary discovery", Define("DiscoveryRuleName"));
+        var add = Assert.Single(ToolCalls(), call => call.Contains(@"firewall add rule name=""{#DiscoveryRuleName}"""));
+        Assert.Contains($"dir=in action=allow protocol=UDP localport={ServerAnnouncement.MdnsPort} remoteip=localsubnet", add);
+        Assert.Contains("profile=private ", add);
+        Assert.Contains(@"program=""' + AppExe + '""", add);
+    }
+
+    [Fact]
+    public void DiscoveryRule_IsReplacedByAnUpdate_AndRemovedByTheUninstaller()
+    {
+        const string delete = @"'advfirewall firewall delete rule name=""{#DiscoveryRuleName}""'";
+
+        var install = CodeBlock("procedure AddFirewallRule");
+        var deleteAt = install.IndexOf(delete, StringComparison.Ordinal);
+        Assert.True(deleteAt >= 0 && deleteAt < install.IndexOf(@"add rule name=""{#DiscoveryRuleName}""", StringComparison.Ordinal)); // so there is never a second one
+        Assert.Contains(delete, CodeBlock("procedure CurUninstallStepChanged"));
+    }
+
+    [Fact]
+    public void Uninstall_RemovesTheServiceProfile_AfterTheServiceIsDeleted()
+    {
+        var uninstall = CodeBlock("procedure CurUninstallStepChanged");
+        var profileAt = uninstall.IndexOf("RemoveServiceProfile;", StringComparison.Ordinal);
+        Assert.True(profileAt > uninstall.IndexOf("'delete {#ServiceName}'", StringComparison.Ordinal));
+
+        Assert.Contains(Section("Files"), line => line.Contains(@"""remove-service-profile.ps1""; DestDir: ""{app}"""));
+        Assert.Contains(@"{app}\remove-service-profile.ps1", CodeBlock("procedure RemoveServiceProfile"));
+        Assert.Contains("Log(", CodeBlock("procedure RemoveServiceProfile")); // what happened is in the uninstall log
+    }
+
+    [Fact]
+    public void ProfileScript_TouchesOnlyTheProfileOfOurServiceAccount()
+    {
+        var script = ProfileScript();
+
+        // The id Windows makes from the service name: SHA-1 of the name in capital letters, as five numbers.
+        var hash = System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.Unicode.GetBytes(WindowsServiceSetup.ServiceName.ToUpperInvariant()));
+        var sid = "S-1-5-80-" + string.Join("-", Enumerable.Range(0, 5).Select(i => BitConverter.ToUInt32(hash, i * 4)));
+        Assert.Contains($"$sid = '{sid}'", script);
+        Assert.Contains($"$service = '{WindowsServiceSetup.ServiceName}'", script);
+        Assert.Contains(@"$folder = Join-Path $env:SystemRoot ""ServiceProfiles\$service""", script);
+
+        // Everywhere a profile is looked up, the id AND the folder must be the right ones.
+        var lookUps = Regex.Matches(script, "Get-CimInstance Win32_UserProfile[^\n]*").Select(match => match.Value).ToArray();
+        Assert.Equal(2, lookUps.Length); // now, and at the next restart
+        Assert.All(lookUps, line => Assert.Matches(@"-Filter ""SID='\$sid'"" \| Where-Object \{ `?\$_\.LocalPath -eq '?\$folder'? \}", line));
+    }
+
+    [Fact]
+    public void ProfileScript_NeverDeletesAFolderByHand()
+    {
+        var script = ProfileScript();
+
+        foreach (var command in new[] { "Remove-Item", "rmdir", "rd ", "del ", "[IO.Directory]", "takeown", "icacls" })
+        {
+            Assert.DoesNotContain(command, script, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    [Fact]
+    public void ProfileThatWaitsForTheRestart_IsForgotten_WhenPhotoLibraryIsInstalledAgain()
+    {
+        Assert.Contains($"$taskName = '{Define("ProfileTaskName")}'", ProfileScript());
+        Assert.Contains("if (-not (Get-Service -Name '$service'", ProfileScript()); // and the task itself looks once more
+        var install = CodeBlock("procedure CurStepChanged");
+        var deleteAt = install.IndexOf(@"/Delete /F /TN ""{#ProfileTaskName}""", StringComparison.Ordinal);
+        Assert.True(deleteAt >= 0 && deleteAt < install.IndexOf("InstallService;", StringComparison.Ordinal));
     }
 
     [Fact]

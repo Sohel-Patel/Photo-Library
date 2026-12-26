@@ -56,6 +56,7 @@ public sealed class ServerStartupTests : IDisposable
         Assert.Equal(_storageRoot, options.StorageRoot);
         Assert.Equal(5080, options.Port);          // from appsettings.json
         Assert.True(options.ListenOnNetwork);      // from appsettings.json: phones can open the server
+        Assert.False(options.AnnounceOnNetwork);   // TestServerFactory: no test server announces itself on the real network
         Assert.Equal(5, options.MinFreeSpaceGb);   // from appsettings.json
         Assert.Equal(500, options.MaxHashesPerCheck); // from appsettings.json
         Assert.Equal(4096, options.MaxUploadSizeMb); // from appsettings.json

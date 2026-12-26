@@ -50,7 +50,7 @@ public sealed class TempServerExeTests
         var (program, arguments, folder) = TempServer.BuildCommand(@"C:\repo", @"C:\temp\config.json", @"C:\pub\PhotoLibrary.Server.exe");
 
         Assert.Equal(@"C:\pub\PhotoLibrary.Server.exe", program);
-        Assert.Equal(["--ConfigFile", @"C:\temp\config.json"], arguments);
+        Assert.Equal(["--ConfigFile", @"C:\temp\config.json", "--AnnounceOnNetwork", "false"], arguments);
         Assert.Equal(@"C:\pub", folder);
     }
 

@@ -10,8 +10,11 @@
 ;     "sc failureflag 1": the server stops with exit code 3 after the setup wizard so the service manager starts it again
 ;   - the Event Log source "PhotoLibrary" (Application log) for the server's fatal-stop line
 ;   - a firewall rule for the port, PRIVATE networks only (never Public or Domain)
+;   - a second firewall rule, "PhotoLibrary discovery" (task 4.9c): UDP 5353, PRIVATE networks and the LOCAL SUBNET only, so
+;     phones can find the server again when its address changed
 ;   - Modify rights for the service account on %ProgramData%\PhotoLibrary (config file + start-up log)
-;   - uninstall: stops and deletes the service, deletes the firewall rule, the Event Log source and the folder rights;
+;   - uninstall: stops and deletes the service, deletes the firewall rules, the Event Log source, the folder rights and
+;     the Windows profile of the service account (remove-service-profile.ps1);
 ;     it NEVER deletes the photo library or the config file.
 
 #ifndef AppVersion
@@ -30,6 +33,9 @@
 #define ServiceAccount "NT SERVICE\PhotoLibrary"
 #define EventSource "PhotoLibrary"
 #define FirewallRuleName "PhotoLibrary"
+#define DiscoveryRuleName "PhotoLibrary discovery"
+; The Windows task that remove-service-profile.ps1 makes when the profile can only go at the next restart; a test checks the name.
+#define ProfileTaskName "PhotoLibrary profile clean-up"
 #define ExeName "PhotoLibrary.Server.exe"
 ; The default port of appsettings.json; a test checks it.
 #define DefaultPort "5080"
@@ -62,6 +68,8 @@ UninstalledAll=%1 was removed from your computer.%n%nYour photos and videos (the
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; The uninstaller runs it before the program files are removed.
+Source: "remove-service-profile.ps1"; DestDir: "{app}"; Flags: ignoreversion
 
 [InstallDelete]
 ; An update with a newer FFmpeg must not leave the older source or licence files beside the new program.
@@ -114,6 +122,11 @@ end;
 function Netsh: String;
 begin
   Result := ExpandConstant('{sys}\netsh.exe');
+end;
+
+function Schtasks: String;
+begin
+  Result := ExpandConstant('{sys}\schtasks.exe');
 end;
 
 function Icacls: String;
@@ -361,6 +374,11 @@ begin
   RunStep(Netsh, 'advfirewall firewall add rule name="{#FirewallRuleName}" dir=in action=allow protocol=TCP localport=' + ChosenPort +
     ' profile=private program="' + AppExe + '" enable=yes description="PhotoLibrary server: phones and browsers on your home network (Private networks only)"',
     'add the firewall rule for port ' + ChosenPort);
+  { Phones ask "where is the server?" on UDP 5353 (mDNS). Only from the local subnet, only on Private networks. }
+  RunTool(Netsh, 'advfirewall firewall delete rule name="{#DiscoveryRuleName}"');
+  RunStep(Netsh, 'advfirewall firewall add rule name="{#DiscoveryRuleName}" dir=in action=allow protocol=UDP localport=5353 remoteip=localsubnet' +
+    ' profile=private program="' + AppExe + '" enable=yes description="PhotoLibrary server: phones on your home network find it when its address changed (Private networks, local subnet only)"',
+    'add the firewall rule for finding the server');
 end;
 
 procedure StartService;
@@ -378,6 +396,8 @@ begin
   ChosenPort := DecidePort;
   Log('Port: ' + ChosenPort);
   WriteConfigIfPortChanged;
+  { An uninstall may have left this for the next restart. The service account is used again now, so its profile stays. }
+  RunTool(Schtasks, '/Delete /F /TN "{#ProfileTaskName}"');
   InstallService;
   GrantFolderRights;
   AddFirewallRule;
@@ -398,8 +418,29 @@ begin
       'Set your Wi-Fi to "Private network" in Windows, so phones at home can connect.';
 end;
 
+{ Windows makes a small profile (a folder and a registry entry) for the service account and keeps it when the service is deleted.
+  The script removes exactly that one, or lets Windows do it at the next restart. Its words go to the uninstall log. }
+procedure RemoveServiceProfile;
+var
+  Output: TExecOutput;
+  Code, I: Integer;
+begin
+  if not ExecAndCaptureOutput(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+    '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + ExpandConstant('{app}\remove-service-profile.ps1') + '"',
+    '', SW_HIDE, ewWaitUntilTerminated, Code, Output) then
+  begin
+    Log('The service profile was not removed: PowerShell did not start.');
+    Exit;
+  end;
+  for I := 0 to GetArrayLength(Output.StdOut) - 1 do
+    Log('Service profile: ' + Output.StdOut[I]);
+  for I := 0 to GetArrayLength(Output.StdErr) - 1 do
+    Log('Service profile (error): ' + Output.StdErr[I]);
+  Log('Service profile: exit code ' + IntToStr(Code));
+end;
+
 { Uninstall: stop, take back the folder rights (while the account name still resolves), delete the service and the
-  firewall rule. The Event Log source goes with its registry key (uninsdeletekey). The library and the config file stay. }
+  firewall rules, remove its profile. The Event Log source goes with its registry key (uninsdeletekey). The library and the config file stay. }
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep <> usUninstall then
@@ -413,5 +454,7 @@ begin
     RunTool(Icacls, '"' + ExpandConstant('{app}') + '" /remove:g "{#ServiceAccount}"');
     RunTool(Sc, 'delete {#ServiceName}');
   end;
+  RemoveServiceProfile;
   RunTool(Netsh, 'advfirewall firewall delete rule name="{#FirewallRuleName}"');
+  RunTool(Netsh, 'advfirewall firewall delete rule name="{#DiscoveryRuleName}"');
 end;

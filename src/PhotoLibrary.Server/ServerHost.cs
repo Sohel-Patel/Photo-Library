@@ -7,6 +7,7 @@ using PhotoLibrary.Server.Database;
 using PhotoLibrary.Server.Library;
 using PhotoLibrary.Server.Logging;
 using PhotoLibrary.Server.Networking;
+using PhotoLibrary.Server.Networking.Announcing;
 using PhotoLibrary.Server.Security;
 using PhotoLibrary.Server.Settings;
 using PhotoLibrary.Server.Setup;
@@ -73,6 +74,7 @@ public static class ServerHost
             builder.Services.AddPhotoLibraryStartupCheck(); // after uploads, before thumbnails: runs before the thumbnail job
             builder.Services.AddPhotoLibraryTrash(); // after the startup check: its first purge sees the repaired library
             builder.Services.AddPhotoLibraryThumbnails();
+            builder.Services.AddPhotoLibraryAnnouncing(); // last: hosted services stop in the opposite order, so the goodbye goes out first
         }
 
         builder.Services.AddPhotoLibraryLogging();
