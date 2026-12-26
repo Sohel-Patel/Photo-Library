@@ -500,8 +500,56 @@ The settings of the family accounts (`Auth:InviteMinutes` default 60, allowed 5 
 10) are set in `appsettings.json` or on the command line like `--Auth:InviteMinutes 5`; a family PC keeps the defaults (they are not in the README on purpose). The router (DHCP reservation) part is general advice and the Jio Fiber paragraph is written from public
 information, not tested on a Jio router.
 
-**FFmpeg on an installed server (optional).** The server makes small pictures for videos only if FFmpeg is found. Without it videos still work and show a grey box in the grid. A Windows service does not see a user's personal PATH, so on an installed server put the full path of `ffmpeg.exe` in `%ProgramData%\PhotoLibrary\config.json` as `"FfmpegPath"` (write backslashes twice), then restart the **PhotoLibrary** service. (The README for family members does not mention this on purpose; the licence question of bundling FFmpeg is on the Backlog.)
+### 3.3g FFmpeg (task 4.8, work in progress)
 
+> **Work in progress.** This describes the decision and the plan for release 0.2.2. The build script does not exist yet, and today's
+> installer (0.2.1) does **not** bring FFmpeg. Full plan, measurements and steps: [docs/tasks/4.8-ffmpeg-in-the-installer.md](tasks/4.8-ffmpeg-in-the-installer.md).
+
+FFmpeg makes the small pictures (thumbnails) of videos. The server starts `ffmpeg.exe` as a separate program. Without it, videos still play,
+but they show a grey box in the grid and stay "waiting" until a server start that finds FFmpeg.
+
+**Why it will ship inside the installer.** The Windows service runs under its own account (`NT SERVICE\PhotoLibrary`), and that account does not
+see a user's PATH. On the family server FFmpeg was installed for the user only, so it worked in a terminal but the service did not find it,
+and 462 videos had no thumbnail. A family member must never have to solve this. From 0.2.2 the server also looks in the `ffmpeg` folder next to
+its own program. The order: `FfmpegPath`, then that folder, then the PATH.
+
+**The trap: `FfmpegPath` in a user's profile folder.** `winget install Gyan.FFmpeg` puts FFmpeg inside the user's profile. Do not point `FfmpegPath`
+there: the service account normally may not read a user's profile. The log then says "there is no ffmpeg there", although you can see the file. The PATH is
+not searched as a second try, because a set `FfmpegPath` always wins. Until 0.2.2, on an installed server:
+1. Copy `ffmpeg.exe` to a folder that every account can read, for example `%ProgramData%\ffmpeg`. Not into the PhotoLibrary folders.
+2. Put its full path in `%ProgramData%\PhotoLibrary\config.json` as `"FfmpegPath"` (write backslashes twice).
+3. Restart the **PhotoLibrary** service.
+
+**Why we build our own small FFmpeg.** We only read H.264 and HEVC (and old 3GP) from MP4 and MOV and save one frame. We compared:
+
+| | A: ready-made LGPL build (BtbN) | B: our own small LGPL build (**chosen**) |
+| --- | --- | --- |
+| Pictures from our test videos | all correct | all correct, exactly the same |
+| Other libraries inside | about 90 | none |
+| Licence work | licence texts of all, source of about 15 | one source file, one licence, a notice |
+| `ffmpeg.exe` | 138 MB | 8 MB |
+| Added to the installer | about 55 MB plus more source | about 15 MB with the source |
+| Build time | none | under 4 minutes, plus the first set-up |
+| AV1 videos | yes | no |
+
+**What the licence asks (LGPL 2.1 or later; our reading, not legal advice).** The installer must carry the exact FFmpeg source, our build script,
+the licence text and a notice that names FFmpeg. Never build with `--enable-gpl` or `--enable-nonfree`. Patents on H.264 and HEVC are a separate
+question: ask a lawyer before selling the app.
+
+**How the build stays the same every time:**
+- The source is the official `ffmpeg-9.1.tar.xz`. Its version and SHA-256 are pinned, and its signature was checked.
+- The build tool is MSYS2. It lives in `.local\ffmpeg` (git-ignored), needs no Administrator rights and installs nothing on the PC. Its package files are
+  pinned by SHA-256 too.
+- The program gets a fixed date instead of the build time. Then two builds are byte for byte the same, and we can pin the SHA-256 of our own
+  `ffmpeg.exe`. Proved in two folders on one PC; the other PC is still to be tried.
+- **Keep a USB copy of the build tool files** and the source (about 155 MB). Old files can disappear from the download servers.
+- Never commit the program, the source archive or MSYS2.
+
+**Good to know:**
+- The temporary frame will be **BMP** instead of PNG: FFmpeg needs an extra library to write PNG, and none for BMP. The thumbnails stay WebP.
+- **AV1 videos get no picture** with this build. AV1 is on the Backlog.
+- **Security updates are our job.** A new FFmpeg version means: change the version and the checksums, build again, run the reading test and make a
+  release. Look at ffmpeg.org before every release.
 
 ### 3.4 The dev accounts (admin and member)
 
