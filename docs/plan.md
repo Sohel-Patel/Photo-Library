@@ -576,7 +576,7 @@ Small things to look at later; no phase owns them yet.
 - **Videos over 4 GB** are "Too big" forever (`MaxUploadSizeMb` 4,096): a higher limit, or keep it (Phase 4A only says so in the README).
 - **FFmpeg licence decision:** the owner decided on 2026-12-26 that the installer brings FFmpeg. Which build and what its licence
   asks: plan `docs/tasks/4.8-ffmpeg-in-the-installer.md` (release 0.2.2; our own small LGPL build, its source and licence inside the
-  installer). **Done** (4.8d, 2026-12-26); release 0.2.2 is step 4.8e.
+  installer). **Done** (4.8d, 2026-12-26); release 0.2.2 was built from `e6f7123` (4.8e).
 - **Pictures for AV1 videos** (owner, 2026-12-26): FFmpeg's own AV1 reader needs a graphics card, so AV1 needs a build with the dav1d
   library. The small build of task 4.8 does not have it. Until then AV1 videos become "failed" and need "rebuild thumbnails" (below) afterwards.
 - **A clear warning on the admin Report page when FFmpeg is missing** (owner, 2026-12-26): today the page only shows videos as "waiting", so
