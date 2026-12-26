@@ -3,6 +3,8 @@
 ;
 ; What it does (and undoes on uninstall):
 ;   - copies the self-contained server (artifacts\windows\server, from publish.ps1) to %ProgramFiles%\PhotoLibrary
+;   - with it, in the folder "ffmpeg": our own small FFmpeg, its source, its licences and the notice (task 4.8c). The server
+;     looks there by itself. An update over an older install adds it; uninstall removes it with the program
 ;   - the Windows service "PhotoLibrary": Automatic (Delayed Start), runs as the limited virtual account
 ;     NT SERVICE\PhotoLibrary, recovery "restart after 5 s" on the first failure and after 60 s on later ones, and
 ;     "sc failureflag 1": the server stops with exit code 3 after the setup wizard so the service manager starts it again
@@ -60,6 +62,11 @@ UninstalledAll=%1 was removed from your computer.%n%nYour photos and videos (the
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[InstallDelete]
+; An update with a newer FFmpeg must not leave the older source or licence files beside the new program.
+Type: filesandordirs; Name: "{app}\ffmpeg\source"
+Type: filesandordirs; Name: "{app}\ffmpeg\licenses"
 
 [Dirs]
 ; The config file and the start-up log live here. Never removed: it holds the settings (where the library is).

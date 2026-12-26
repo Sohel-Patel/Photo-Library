@@ -33,6 +33,8 @@ There are two kinds of account:
 4. Click **Next** on each page. One page asks for a **port**. Keep **5080** unless another program already uses it. (If you already installed before, this page is skipped.)
 5. At the end, keep **Open the setup page in the browser** ticked and click **Finish**.
 
+The installer also brings **FFmpeg**, which makes the small pictures of your videos; you install nothing else. FFmpeg is free software of the FFmpeg developers ([ffmpeg.org](https://ffmpeg.org)), under the GNU LGPL, version 2.1 or later. PhotoLibrary brings its own small build of FFmpeg 9.1. Its source, licence texts and notice are in `C:\Program Files\PhotoLibrary\ffmpeg`.
+
 The installer puts the program in `C:\Program Files\PhotoLibrary` and starts a Windows service called **PhotoLibrary**. It opens the Windows Firewall for the port, **for private networks only**.
 
 **Set your Wi-Fi to "Private".** In Windows: Settings, Network & internet, Wi-Fi, click your home network, and choose **Private network**. If it stays "Public", the phones cannot reach the server.
@@ -197,7 +199,7 @@ The port is `5080`. To change it:
 
 ## 11. Updating
 
-**From version 0.2.0 or newer:** run a newer `PhotoLibrary-Setup-<version>.exe`. It replaces the program and keeps your settings and photos. For the phone, open the newer APK file: the app is updated and keeps its login.
+**From version 0.2.0 or newer:** run a newer `PhotoLibrary-Setup-<version>.exe`. It replaces the program and keeps your settings and photos. If some videos showed a grey box instead of a picture, the pictures appear by themselves some minutes after the update (reload the page). For the phone, open the newer APK file: the app is updated and keeps its login.
 
 ### Updating from 0.1.0 (start fresh)
 

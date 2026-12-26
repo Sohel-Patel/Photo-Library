@@ -25,6 +25,26 @@ public sealed class WindowsServiceCheckTests
     }
 
     [Fact]
+    public void StepA6_GivesTheServerAPathWithNoFfmpegInIt()
+    {
+        var root = Directory.CreateTempSubdirectory("pl-path-").FullName;
+        try
+        {
+            var with = Directory.CreateDirectory(Path.Combine(root, "with")).FullName;
+            var without = Directory.CreateDirectory(Path.Combine(root, "without")).FullName;
+            File.WriteAllText(Path.Combine(with, OperatingSystem.IsWindows() ? "ffmpeg.exe" : "ffmpeg"), "made up");
+
+            var path = string.Join(Path.PathSeparator, $"\"{with}\"", without, with);
+
+            Assert.Equal(without, WindowsServiceCheck.PathWithoutFfmpeg(path));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public void PartB_UsesPort5092_NeverTheDevServersPort()
     {
         var defaults = JsonDocument.Parse(File.ReadAllText(Path.Combine(RepoRoot, "src", "PhotoLibrary.Server", "appsettings.json")));

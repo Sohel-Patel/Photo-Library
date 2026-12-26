@@ -3,6 +3,8 @@
   Builds the self-contained Windows server (task 4.1b): win-x64, .NET inside, web app included.
 .DESCRIPTION
   Output: artifacts\windows\server (the folder the installer of task 4.1c packs). The family PC needs no .NET install.
+  Our own small FFmpeg goes into its ffmpeg folder (task 4.8c): build-ffmpeg.ps1 builds it, or uses the finished and checked
+  one in .local\ffmpeg. A missing or wrong FFmpeg stops the publish.
   The version comes from ONE place: <Version> in Directory.Build.props.
   Run from anywhere:  powershell -File deploy\windows\publish.ps1
 #>
@@ -16,6 +18,9 @@ if (-not $Output) { $Output = Join-Path $repo 'artifacts\windows\server' }
 
 # Start from an empty folder, so a file of an older build can never stay in the installer.
 if (Test-Path $Output) { Remove-Item $Output -Recurse -Force }
+
+# FFmpeg first, so a problem with it stops the run before the long build. It does nothing when the checked program is already there.
+& (Join-Path $PSScriptRoot 'build-ffmpeg.ps1')
 
 # The web app's Release build folders are deleted too (bug of release 0.2.0). The step that turns its .dll files into .wasm files
 # skips every file whose old .wasm is NEWER than the .dll, and the .dll files come from NuGet with old dates. So the .wasm files of
@@ -56,5 +61,18 @@ foreach ($name in 'BlazorDebugProxy', 'appsettings.Development.json') {
 }
 $exe = Join-Path $Output 'PhotoLibrary.Server.exe'
 if (-not (Test-Path $exe)) { throw "Publish finished but $exe is missing." }
+# FFmpeg in its own folder next to the server: the server looks there (FfmpegLocator), so the Windows service finds it with no
+# setting and no PATH. The notice and our build script come from deploy\ffmpeg, so they are always the current text.
+$pins = Get-Content (Join-Path $repo 'deploy\ffmpeg\ffmpeg.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$built = Join-Path $repo ".local\ffmpeg\$($pins.version)"
+$ffmpeg = Join-Path $Output 'ffmpeg'
+New-Item -ItemType Directory (Join-Path $ffmpeg 'source') -Force | Out-Null
+Copy-Item (Join-Path $built 'ffmpeg.exe') $ffmpeg
+Copy-Item (Join-Path $built 'licenses') $ffmpeg -Recurse
+Copy-Item (Join-Path $built "source\ffmpeg-$($pins.version).tar.xz") (Join-Path $ffmpeg 'source')
+Copy-Item (Join-Path $repo 'deploy\ffmpeg\build.sh') (Join-Path $ffmpeg 'source')
+Copy-Item (Join-Path $repo 'deploy\ffmpeg\NOTICE.txt') $ffmpeg
+& (Join-Path $PSScriptRoot 'assert-ffmpeg-folder.ps1') -Folder $ffmpeg
+
 $bytes = (Get-ChildItem $Output -Recurse -File | Measure-Object Length -Sum).Sum
 Write-Host ("Published to {0} ({1:N1} MB, version {2})" -f $Output, ($bytes / 1MB), (Get-Item $exe).VersionInfo.ProductVersion)

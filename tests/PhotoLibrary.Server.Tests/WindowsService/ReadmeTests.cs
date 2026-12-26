@@ -98,6 +98,17 @@ public sealed class ReadmeTests
     }
 
     [Fact]
+    public void Readme_NamesFfmpeg_ItsLicence_AndTheVersionThatIsBuilt()
+    {
+        var version = JsonDocument.Parse(RepoFiles.Read("deploy", "ffmpeg", "ffmpeg.json")).RootElement.GetProperty("version").GetString();
+        var readme = Readme();
+
+        Assert.Contains($"FFmpeg {version}.", readme);
+        Assert.Contains("GNU LGPL, version 2.1 or later", readme);
+        Assert.Contains(@"C:\Program Files\PhotoLibrary\ffmpeg", readme);
+    }
+
+    [Fact]
     public void Readme_NeedsNoDeveloperTool_AndLinksTheDeveloperGuide()
     {
         var readme = Readme();

@@ -372,14 +372,14 @@ inside, so the family PC needs no .NET install; not trimmed) with the web app in
 ### 3.3c The Windows installer (task 4.1c)
 
 `powershell -ExecutionPolicy Bypass -File deploy\windows\build-installer.ps1` builds
-`artifacts\windows\PhotoLibrary-Setup-<version>.exe` (about 66 MB, git-ignored) from `artifacts\windows\server` with
+`artifacts\windows\PhotoLibrary-Setup-<version>.exe` (about 86 MB, git-ignored) from `artifacts\windows\server` with
 `deploy\windows\PhotoLibrary.iss`. Run it after `publish.ps1`, or add `-Publish` to run both (about 2 minutes). It needs
 Inno Setup 6 (section 1.1; it finds `ISCC.exe` in the per-user or the all-users folder, or use `-Iscc <path>` /
 `PL_ISCC`) and no Administrator. It stops when the published exe has another version than `Directory.Build.props`.
 It only builds the installer: **running it needs Administrator rights and changes this PC** (check 4.1 Part B, task 4.1d).
 
 What the installer does:
-- Files to `%ProgramFiles%\PhotoLibrary`. An optional page asks for the port (default 5080), only when there is no
+- Files to `%ProgramFiles%\PhotoLibrary`, with our own FFmpeg in its `ffmpeg` folder (3.3g; the build stops without it). An optional page asks for the port (default 5080), only when there is no
   `%ProgramData%\PhotoLibrary\config.json` yet; a port other than 5080 is written into a new config file. With a config
   file (upgrade, reinstall) the port is read from it and the file is never changed. Silent install: `/VERYSILENT /PORT=5092`.
 - Windows service `PhotoLibrary`: Automatic (Delayed Start), runs as the limited virtual account `NT SERVICE\PhotoLibrary`,
@@ -502,13 +502,14 @@ information, not tested on a Jio router.
 
 ### 3.3g FFmpeg (task 4.8, work in progress)
 
-> **Work in progress**, for release 0.2.2. The build script exists (below) and the server already looks in the `ffmpeg` folder next to its
-> program (4.8b). The installer does not put FFmpeg there yet, and the released installer (0.2.1) does **not** bring FFmpeg. Full plan, measurements and steps: [docs/tasks/4.8-ffmpeg-in-the-installer.md](tasks/4.8-ffmpeg-in-the-installer.md).
+> **Work in progress**, for release 0.2.2. The build script exists (below), the server looks in the `ffmpeg` folder next to its program
+> (4.8b) and the installer puts FFmpeg there (4.8c). Still open: the proof with the installed service (4.8d). The released installer (0.2.1)
+> does **not** bring FFmpeg. Full plan, measurements and steps: [docs/tasks/4.8-ffmpeg-in-the-installer.md](tasks/4.8-ffmpeg-in-the-installer.md).
 
 FFmpeg makes the small pictures (thumbnails) of videos. The server starts `ffmpeg.exe` as a separate program. Without it, videos still play,
 but they show a grey box in the grid and stay "waiting" until a server start that finds FFmpeg.
 
-**Why it will ship inside the installer.** The Windows service runs under its own account (`NT SERVICE\PhotoLibrary`), and that account does not
+**Why it ships inside the installer.** The Windows service runs under its own account (`NT SERVICE\PhotoLibrary`), and that account does not
 see a user's PATH. On the family server FFmpeg was installed for the user only, so it worked in a terminal but the service did not find it,
 and 462 videos had no thumbnail. A family member must never have to solve this. From 0.2.2 the server also looks in the `ffmpeg` folder next to
 its own program. The order: `FfmpegPath`, then that folder (`ffmpeg\ffmpeg.exe`), then the PATH. A `FfmpegPath` that is set but wrong still means
@@ -524,6 +525,12 @@ not searched as a second try, because a set `FfmpegPath` always wins. Until 0.2.
 1. Copy `ffmpeg.exe` to a folder that every account can read, for example `%ProgramData%\ffmpeg`. Not into the PhotoLibrary folders.
 2. Put its full path in `%ProgramData%\PhotoLibrary\config.json` as `"FfmpegPath"` (write backslashes twice).
 3. Restart the **PhotoLibrary** service.
+
+**How it gets into the installer (4.8c).** `publish.ps1` runs `build-ffmpeg.ps1` first (it uses the finished, checked program if there is one)
+and copies it to `artifacts\windows\server\ffmpeg`: `ffmpeg.exe`, `NOTICE.txt`, `licenses\`, `source\` (FFmpeg's source and our `build.sh`).
+`assert-ffmpeg-folder.ps1` then stops unless every file is there and `ffmpeg.exe` and the source have the SHA-256 of `ffmpeg.json`.
+`build-installer.ps1` runs the same check before it packs. The installer puts the folder into `C:\Program Files\PhotoLibrary\ffmpeg`; an
+update over an older install adds it, uninstall removes it (photos and thumbnails stay).
 
 **Build it** (no Administrator; the first time it downloads about 158 MB):
 
@@ -834,7 +841,7 @@ or the task notes; "not timed" means nobody wrote it down.
 | `3.R` | The app on every screen size (pretend phones), rules R1 to R9, writes a report. On an emulator it first restarts the emulator **cold** (never Quick Boot; since gate 4.5a) and gives the WebView debug link 60 s instead of 20 s | phone or emulator, `dotnet build` first | `... --check 3.R --device <serial>` | about 10 min on the Oppo, much longer on the emulator (run in slices with `PL_CHECK_3R_PROFILES`; each slice adds a cold start of about 1.5 to 2 min) |
 | `3.R-restore` | A helper: puts a phone back (size, density, rotation) after a killed 3.R | phone | `... --check 3.R-restore --device <serial>` | seconds |
 | `3.R-web` | The web app at 10 window sizes, zoom 200 %, bigger text; report. Since gate 4.6j it also logs in as the check server's ADMIN (a fresh browser window) and measures Users (top, end, the quota dialog), Invites (empty, with a QR, end), Report (top, end), Password and the `/invite` page at every size | nothing running | `... --server http://localhost:5091 --check 3.R-web` | not timed |
-| `4.1` | Windows server. A: the published exe on a temp config (setup and normal mode, web app at 2 sizes, writes nothing outside its temp folder). B (only with `PL_CHECK_41_OWNER_PRESENT=1`): installs the real service on port 5092, checks it, uninstalls, puts the PC back (section 7.3) | `build-installer.ps1 -Publish` first; for B the owner at the PC (UAC prompt) | `... --server http://localhost:5091 --check 4.1` | A about 1 min; A + B about 4 min |
+| `4.1` | Windows server. A: the published exe on a temp config (setup and normal mode, web app at 2 sizes, writes nothing outside its temp folder; A6: with no FFmpeg on the server's PATH an uploaded video gets its picture from the `ffmpeg` folder next to the exe). B (only with `PL_CHECK_41_OWNER_PRESENT=1`): installs the real service on port 5092, checks it, uninstalls, puts the PC back (section 7.3) | `build-installer.ps1 -Publish` first; `ffmpeg` + `ffprobe` on the PATH (they make A6's video); for B the owner at the PC (UAC prompt) | `... --server http://localhost:5091 --check 4.1` | A about 1 min; A + B about 4 min |
 | `4.2` | Library not found (task 4.2b). A real server on a temp folder: normal start (marker + `LibraryId` made), the library folder renamed away (503, the page says why at desktop and phone size, nothing created), renamed back (the open page leaves the message by itself, 3 s recheck), another library, a broken marker | `dotnet build` first; no login, no dev server | `... --server http://localhost:5091 --check 4.2` | about 1 min |
 | `4.6` | Family accounts, Part A: the admin's web pages (task 4.6e). Own small server (`4.6-`) with the admin `check-admin` and three members made by invites (the dev user with 3 photos, a clip and 1 trashed photo; `check-anna` with 2 photos; empty `check-ben`). Headless Chrome at 1280x800 and 390x844 (touch): the admin's top bar and redirects, the user list's numbers equal the uploads and the API, quota set / lower than used / removed, turn off (the member's open page goes to Login with the "turned off" words) and on, sign out, reset password, delete blocked / allowed, the report page holds no file name, the admin's token gets 403 for every photo address, a member sees "Page not found" on admin pages, the password page for a member and the admin; phone: cards, menus and dialogs inside the screen, controls at least 44 px, nothing sticks out. Since task 4.6f also the Invites page (the server gets `--PairingAddresses:0 http://127.0.0.1:5999`): no invite before the click, the QR read back with ZXing equals the API's link (starts with the setting's address and `/invite#v=1&id=`, no localhost, password or user name), a label, the countdown, the list ("Waiting, N minutes left", "Used by <name>", "Cancelled", "No label"), several open invites at once, Cancel from the list, a phone uses the invite and the page names the new member, a used or cancelled invite is refused, leaving the page cancels nothing, a member gets 403 on `admin/invites`, the `/invite` page needs no login and sends no secret; phone size: QR big enough, inside the screen, controls at least 44 px. Expiry of an invite is not waited for (invites live 60 minutes; the server and UI tests cover it) | `dotnet build` first; `PL_DEV_USER` / `PL_DEV_PASSWORD` only to name the first member; the dev server does not need to run, `.devdata` is never opened | `... --server http://localhost:5091 --check 4.6` | about 2 min | **Part B (task 4.6g, the phone; `--device <serial>`, `PL_CHECK_46_PARTS=A,B` picks parts, a partial run is "NOT a formal run"):** its own server (prefix `4.6-`) holds ONLY the admin `check-admin`; the phone is linked with `adb reverse` (port 5999, invite links say `http://127.0.0.1:5999`) and "scans" invites through the Debug scan file. Steps B1 to B13: app 0.2 / code 4; scan an invite and the "Create your account" screen (server name, password rule, no code on the page); form mistakes send nothing; the server's own words for a refused name; create the account (role User, invite "Used by", one phone, no secrets in the app's files); a backup of 2 pictures lands only in the member's folder and the admin gets 403 on the timeline; scanning while logged in asks first, Cancel changes nothing, a used invite keeps the login; the admin on the phone gets the clear message and no device; used / expired / cancelled invites say why and what to do; turned off while open goes to Login with the "turned off" words and the right password gives the same words; "Change password" (wrong current password gets the server's words, the old password stops, other logins are signed out, the phone stays logged in, Back goes to Settings); sign out of all phones gives Login; clean-up puts the phone back.
 | `emulator-start` / `emulator-stop` | Start / stop the emulator (5.3) | HAP enabled | see 5.3 | 20 to 90 s |
@@ -1006,7 +1013,7 @@ No GitHub Releases (owner's answer Q7): the folder is copied to a USB stick.
    login `PL_DEV_USER` / `PL_DEV_PASSWORD` (3.4; the gate of step 2b needs it). Close anything that locks the Android build
    (Visual Studio, a running emulator build) and stop any running visual check (only one check runs at a time). Google
    Chrome must be installed. No Administrator rights are needed.
-3. **Run it** (about 10 to 13 minutes: the Android build and about 4 minutes for check 4.6 Part A):
+3. **Run it** (about 10 to 15 minutes: the Android build, about 4 minutes for check 4.6 Part A and about 1 for check 4.1 Part A):
 
    ```powershell
    powershell -ExecutionPolicy Bypass -File deploy\windows\build-release.ps1
@@ -1024,7 +1031,8 @@ No GitHub Releases (owner's answer Q7): the folder is copied to a USB stick.
    2. `publish.ps1` (3.3b; it stops when the web app is trimmed), then **the gate (2b): check 4.6 Part A on the published
       exe** (`PL_SERVER_EXE` = `artifacts\windows\server\PhotoLibrary.Server.exe`, `PL_CHECK_46_PARTS=A`; its own small temp
       server on this computer only, headless Chrome; both variables are put back after). Any failed step stops the release
-      ("Check 4.6 Part A failed on the published server"; screenshots in `.local\shots\4.6`). Then `build-installer.ps1`
+      ("Check 4.6 Part A failed on the published server"; screenshots in `.local\shots\4.6`). Then **check 4.1 Part A** on the published exe (never Part B: the owner variable is emptied;
+      it needs `ffmpeg` and `ffprobe` on the PATH). Then `build-installer.ps1`
       (3.3c). The installer is only built, never run.
    3. `dotnet build src/PhotoLibrary.Mobile -c Release -p:AndroidPackageFormat=apk` (an old APK file is deleted first, so an
       old one can never be copied).
@@ -1036,7 +1044,7 @@ No GitHub Releases (owner's answer Q7): the folder is copied to a USB stick.
       the same format as `sha256sum`), then prints the file list and the checksums.
    It installs nothing on a phone and does not touch `.devdata`, the gate library, an installed server or the real
    `%ProgramData%` config.
-4. **Look at the folder:** three files + `SHA256SUMS.txt`, the sizes look right (installer about 70 MB, APK about 35 MB in version 0.1.0).
+4. **Look at the folder:** three files + `SHA256SUMS.txt`, the sizes look right (installer about 86 MB, APK about 35 MB).
 5. **Tag it** (this is what the script's version-code rule reads next time):
    `git tag v<version>` (and `git push origin v<version>` when you use a remote).
 6. **Copy the folder's four files to the USB stick.**

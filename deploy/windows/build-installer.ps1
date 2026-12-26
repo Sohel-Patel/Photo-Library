@@ -37,6 +37,9 @@ if (-not $exeVersion.StartsWith($version)) {
     throw "The published server is version $exeVersion, but Directory.Build.props says $version. Run deploy\windows\publish.ps1 again (or add -Publish)."
 }
 
+# No installer without our FFmpeg, its source and its licences (task 4.8c).
+& (Join-Path $PSScriptRoot 'assert-ffmpeg-folder.ps1') -Folder (Join-Path $Source 'ffmpeg')
+
 # Inno Setup's compiler: -Iscc, PL_ISCC, then the usual install folders (per user and for all users).
 $candidates = @(
     $Iscc,

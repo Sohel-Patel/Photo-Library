@@ -7,13 +7,15 @@
     2. publish.ps1            -> the self-contained Windows server (it stops when the web app is trimmed)
     2b. Gate: check 4.6 Part A (the admin's and the members' web pages) on THAT published exe (PL_SERVER_EXE), on its own small
         temporary server. Release 0.2.0 passed every check on the Debug build and still crashed every admin page when published.
+        Then check 4.1 Part A: the published exe finds its own FFmpeg (no FFmpeg on its PATH) and makes a video's picture.
     3. build-installer.ps1    -> PhotoLibrary-Setup-<version>.exe
     4. dotnet build (Release, apk) -> the signed phone app, then checks that the APK is signed with the release key
     5. Copies the installer, the APK and README.md into artifacts\release\<version> and writes SHA256SUMS.txt.
-  It BUILDS and COPIES files, and runs check 4.6 Part A (a temporary server on this computer only, headless Chrome, everything
+  It BUILDS and COPIES files, and runs checks 4.6 Part A and 4.1 Part A (temporary servers on this computer only, headless Chrome, everything
   deleted after). It never installs anything on a phone, never runs the installer and never touches an installed server.
   Needs: PL_ANDROID_KEYSTORE and PL_ANDROID_KEYSTORE_PASSWORD (user variables; the password is only passed to the tools through
-  the variable, it is never printed or written), ANDROID_HOME, JAVA_HOME, Inno Setup 6, Google Chrome, and the dev login
+  the variable, it is never printed or written), ANDROID_HOME, JAVA_HOME, Inno Setup 6, Google Chrome, ffmpeg and ffprobe
+  on the PATH (check 4.1 makes its test video with them), and the dev login
   PL_DEV_USER / PL_DEV_PASSWORD (check 4.6 makes its own server's member with it). No Administrator.
   Run from anywhere:  powershell -ExecutionPolicy Bypass -File deploy\windows\build-release.ps1
   -CheckOnly runs only step 1 (no build): handy to see whether a release would be allowed.
@@ -167,6 +169,21 @@ if ($gateExitCode -ne 0) {
 }
 Write-Host 'Gate passed: check 4.6 Part A on the published server.'
 
+# Check 4.1 Part A only: with the owner variable empty, Part B (the real installer) is skipped.
+$savedOwnerPresent = $env:PL_CHECK_41_OWNER_PRESENT
+try {
+    $env:PL_CHECK_41_OWNER_PRESENT = ''
+    dotnet run --project (Join-Path $repo 'tools\PhotoLibrary.VisualChecks') -- --server http://localhost:5091 --check 4.1
+    $gateExitCode = $LASTEXITCODE
+}
+finally {
+    $env:PL_CHECK_41_OWNER_PRESENT = $savedOwnerPresent
+}
+if ($gateExitCode -ne 0) {
+    Stop-Release "Check 4.1 Part A failed on the published server (exit code $gateExitCode). The screenshots are in .local\shots\4.1. Do not ship this build."
+}
+Write-Host 'Gate passed: check 4.1 Part A on the published server.'
+
 Write-Host '== 3. Installer (build-installer.ps1) =='
 & (Join-Path $PSScriptRoot 'build-installer.ps1')
 $installer = Join-Path $repo "artifacts\windows\PhotoLibrary-Setup-$version.exe"
@@ -230,4 +247,4 @@ Get-ChildItem $Output -File | Sort-Object Name | ForEach-Object { '{0,12:N0}  {1
 Write-Host ''
 Get-Content (Join-Path $Output 'SHA256SUMS.txt')
 Write-Host ''
-Write-Host "Release $version is ready in $Output. Nothing was installed anywhere; check 4.6 Part A passed on the published server."
+Write-Host "Release $version is ready in $Output. Nothing was installed anywhere; checks 4.6 Part A and 4.1 Part A passed on the published server."

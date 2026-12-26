@@ -3,7 +3,9 @@ using System.Diagnostics;
 using System.Net.Http.Json;
 using System.Runtime.Versioning;
 using Microsoft.Playwright;
+using PhotoLibrary.Contracts.Assets;
 using PhotoLibrary.Contracts.Server;
+using PhotoLibrary.VisualChecks.Accounts;
 using PhotoLibrary.VisualChecks.Windows;
 
 namespace PhotoLibrary.VisualChecks.Checks;
@@ -14,7 +16,9 @@ namespace PhotoLibrary.VisualChecks.Checks;
 /// <b>Part A</b> (no Administrator, every run): the published self-contained server (<c>deploy\windows\publish.ps1</c>) is started from
 /// its own folder with a temp <c>--ConfigFile</c>, on a free port, only on this computer, and once more from ANOTHER folder: a published
 /// build reads its settings and web app from its program folder wherever it is started (task 4.1d). Setup mode and then normal mode: <c>server/info</c> answers with the right version, the web app loads at desktop and phone
-/// size, no console errors, and the exe writes nothing into its own folder or into %ProgramData%.
+/// size, no console errors, and the exe writes nothing into its own folder or into %ProgramData%. Step A6 (task 4.8c): started with a
+/// PATH that has no FFmpeg, the server uses the one in its own <c>ffmpeg</c> folder and makes the picture of an uploaded video
+/// (the test video is made with the ffmpeg and ffprobe on this computer's PATH).
 /// </para>
 /// <para>
 /// <b>Part B</b> (installs the real service): only with <c>PL_CHECK_41_OWNER_PRESENT=1</c>, because it needs the owner to click Yes on the
@@ -130,6 +134,8 @@ public sealed class WindowsServiceCheck : IVisualCheck
                 run.Note(ex.Message);
             }
 
+            await OwnFfmpegAsync(run, exe, temp, port, address, cancellationToken);
+
             run.Check(File.Exists(Path.Combine(temp.StorageRoot, "data", "library.db")), "A4 the new library (its database) is in the temp storage folder");
             var logs = string.Join("\n", Directory.GetFiles(temp.Folder, "server*.log").Select(File.ReadAllText));
             var badLines = logs.Split('\n').Where(line => line.Contains(" ERR]", StringComparison.Ordinal) || line.Contains(" FTL]", StringComparison.Ordinal)).ToList();
@@ -148,6 +154,76 @@ public sealed class WindowsServiceCheck : IVisualCheck
             run.Check(temp.Delete(), "A5 the temp folder is deleted");
         }
     }
+
+    /// <summary>
+    /// A6 (task 4.8c): the server's PATH has no FFmpeg, so only the <c>ffmpeg</c> folder next to the exe can make the picture.
+    /// Makes an admin and a member on the empty library of A3, and uploads one made-up video.
+    /// </summary>
+    private static async Task OwnFfmpegAsync(CheckRun run, string exe, StorageCopy temp, int port, Uri address, CancellationToken cancellationToken)
+    {
+        var tools = FfmpegTools.FindOnPath();
+        if (tools is null)
+        {
+            run.Check(false, "A6 ffmpeg and ffprobe are on the PATH of this computer (they make the test video)");
+            return;
+        }
+
+        var exeFolder = Path.GetDirectoryName(exe)!;
+        var ownFfmpeg = Path.Combine(exeFolder, "ffmpeg", "ffmpeg.exe");
+        var clip = Path.Combine(temp.Folder, "4.1-clip.mp4");
+        await tools.MakeClipAsync(clip, 2, 640, 360, turnedBy90: false, cancellationToken);
+
+        // The invite of the member needs an address a phone could use; this server only listens on this computer.
+        var config = System.Text.Json.Nodes.JsonNode.Parse(BuildPartAConfig(temp.StorageRoot, port))!;
+        config["PairingAddresses"] = new System.Text.Json.Nodes.JsonArray("http://127.0.0.1:5999");
+        await File.WriteAllTextAsync(temp.ConfigFile, config.ToJsonString(), cancellationToken);
+
+        var path = PathWithoutFfmpeg(Environment.GetEnvironmentVariable("PATH") ?? "");
+        var logFile = temp.NextLogFile();
+        try
+        {
+            await using var server = await ExeServer.StartAsync(exe, temp.ConfigFile, exeFolder, address, logFile, cancellationToken, path);
+            using var http = new HttpClient { BaseAddress = address };
+            var member = DevCredentials.Create("check-member", CheckAccounts.MadeUpPassword());
+            await CheckAccounts.SetUpAsync(http, member, "Check 4.1", cancellationToken);
+            var api = await DevApi.LoginAsync(http, member, cancellationToken);
+            await TusUpload.UploadAsync(http, clip, DateTime.UtcNow, cancellationToken);
+
+            AssetSummary? video = null;
+            var giveUpAt = DateTime.UtcNow.AddSeconds(90);
+            while (DateTime.UtcNow < giveUpAt && video?.Urls.Small is null)
+            {
+                await Task.Delay(500, cancellationToken);
+                var months = await api.GetMonthsAsync(cancellationToken);
+                video = months.Count == 0 ? null : (await api.GetMonthAsync(months[0], cancellationToken)).FirstOrDefault();
+            }
+
+            var picture = false;
+            if (video?.Urls.Small is { } link)
+            {
+                using var answer = await http.GetAsync(link, cancellationToken);
+                picture = answer.IsSuccessStatusCode && answer.Content.Headers.ContentType?.MediaType == "image/webp";
+            }
+
+            run.Check(picture, "A6 with no FFmpeg on the server's PATH, the uploaded video gets its picture (a WebP)");
+        }
+        catch (VisualCheckException ex)
+        {
+            run.Check(false, "A6 the published server makes the picture of a video with its own FFmpeg");
+            run.Note(ex.Message);
+        }
+
+        var found = File.Exists(logFile)
+            ? (await File.ReadAllLinesAsync(logFile, cancellationToken)).FirstOrDefault(line => line.Contains("FFmpeg found:", StringComparison.Ordinal))
+            : null;
+        run.Check(found?.Contains($"({ownFfmpeg})", StringComparison.OrdinalIgnoreCase) == true, $"A6 the log names the FFmpeg next to the exe ({ownFfmpeg})");
+        run.Note(found?.Trim() ?? "The log has no \"FFmpeg found\" line.");
+    }
+
+    /// <summary>A PATH without any folder that holds an ffmpeg program.</summary>
+    public static string PathWithoutFfmpeg(string path) =>
+        string.Join(Path.PathSeparator, path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+            .Where(entry => !File.Exists(Path.Combine(entry.Trim().Trim('"'), OperatingSystem.IsWindows() ? "ffmpeg.exe" : "ffmpeg"))));
 
     /// <summary>The temp config of Part A: storage folder, port, and only this computer (no firewall question for a program in artifacts).</summary>
     public static string BuildPartAConfig(string storageRoot, int port) =>
@@ -291,7 +367,7 @@ public sealed class WindowsServiceCheck : IVisualCheck
 
         public ServerInfoResponse Info { get; }
 
-        public static async Task<ExeServer> StartAsync(string exe, string configFile, string workingFolder, Uri address, string logFile, CancellationToken cancellationToken)
+        public static async Task<ExeServer> StartAsync(string exe, string configFile, string workingFolder, Uri address, string logFile, CancellationToken cancellationToken, string? path = null)
         {
             var startInfo = new ProcessStartInfo(exe)
             {
@@ -309,6 +385,11 @@ public sealed class WindowsServiceCheck : IVisualCheck
             foreach (var name in startInfo.Environment.Keys.Where(key => key.StartsWith("PHOTOLIBRARY_", StringComparison.OrdinalIgnoreCase)).ToList())
             {
                 startInfo.Environment.Remove(name);
+            }
+
+            if (path is not null)
+            {
+                startInfo.Environment["PATH"] = path;
             }
 
             var log = new StreamWriter(logFile, append: false) { AutoFlush = true };
