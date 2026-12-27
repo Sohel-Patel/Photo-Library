@@ -25,6 +25,16 @@ public static class ReleaseFiles
             : throw new VisualCheckException("PhotoLibrary.Mobile.csproj has no <ApplicationDisplayVersion>x.y</ApplicationDisplayVersion>.");
     }
 
+    /// <summary>The phone app's version code: &lt;ApplicationVersion&gt; in the Mobile project.</summary>
+    public static string ReadAppVersionCode(string repoRoot)
+    {
+        var project = File.ReadAllText(Path.Combine(repoRoot, "src", "PhotoLibrary.Mobile", "PhotoLibrary.Mobile.csproj"));
+        var match = Regex.Match(project, @"<ApplicationVersion>(\d+)</ApplicationVersion>");
+        return match.Success
+            ? match.Groups[1].Value
+            : throw new VisualCheckException("PhotoLibrary.Mobile.csproj has no <ApplicationVersion>n</ApplicationVersion>.");
+    }
+
     /// <summary>The self-contained server of publish.ps1.</summary>
     public static string PublishedExe(string repoRoot) => Path.Combine(repoRoot, "artifacts", "windows", "server", "PhotoLibrary.Server.exe");
 

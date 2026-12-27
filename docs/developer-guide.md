@@ -597,6 +597,9 @@ question: ask a lawyer before selling the app.
   that every phone must connect again.
 - The limit `Auth:ProofAttemptsPerMinute` (default 20, allowed 1 to 10,000) is in `appsettings.json`.
 
+- **Moving a library:** File Explorer cannot copy the key file of the installed service. The README (part 9) has the command
+  (`robocopy ... server-identity.key /B /COPY:DATSO` as Administrator; checked on 2026-12-27: the copy keeps the owner-only rights).
+
 ### 3.3i The announcement on the home network (task 4.9c)
 
 - An installed server says on the home network where it is (mDNS / DNS-SD, UDP 5353), so a phone can find it when its address changed. It says only

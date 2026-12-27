@@ -194,13 +194,15 @@ public sealed partial class FamilyAccountsCheck
             }
         }
 
-        // B1. A fresh install: version 0.2 / code 4, the Connect screen.
+        // B1. A fresh install: the project's version and code, the Connect screen.
         private async Task StepB1FreshAppAsync()
         {
             var package = await adb.RunAsync(["shell", "dumpsys", "package", PhoneApp.PackageId], token);
             var code = System.Text.RegularExpressions.Regex.Match(package, @"versionCode=(\d+)");
             var info = await app.PackageInfoAsync(token);
-            run.Check(code.Success && code.Groups[1].Value == "4" && info.VersionName == "0.2", $"[B1] The installed app is version {info.VersionName}, version code {code.Groups[1].Value} (must be 0.2 / 4)");
+            var repoRoot = TempServer.FindRepoRoot(AppContext.BaseDirectory);
+            var (wantedName, wantedCode) = (Windows.ReleaseFiles.ReadAppDisplayVersion(repoRoot), Windows.ReleaseFiles.ReadAppVersionCode(repoRoot));
+            run.Check(code.Success && code.Groups[1].Value == wantedCode && info.VersionName == wantedName, $"[B1] The installed app is version {info.VersionName}, version code {code.Groups[1].Value} (must be {wantedName} / {wantedCode})");
             await app.DeleteScanFileAsync(token);
             await _d.StopAndClearAsync();
             await _d.StartAppAsync();
@@ -243,13 +245,13 @@ public sealed partial class FamilyAccountsCheck
             await FillAsync("[data-testid=create-password]", "a good password 1");
             await FillAsync("[data-testid=create-password-again]", "another password 2");
             await TapAsync("[data-testid=create-submit]");
-            var differ = await WaitTextAsync("create-password-error", 10);
+            var differ = await WaitTextAsync("create-password-error", 10, "The two passwords are not the same.");
             run.Check(differ == "The two passwords are not the same.", $"[B3] Two different passwords: \"{differ}\"");
 
             await FillAsync("[data-testid=create-password]", "short");
             await FillAsync("[data-testid=create-password-again]", "short");
             await TapAsync("[data-testid=create-submit]");
-            var shortText = await WaitTextAsync("create-password-error", 10);
+            var shortText = await WaitTextAsync("create-password-error", 10, "The password must be at least 8 characters.");
             run.Check(shortText == "The password must be at least 8 characters.", $"[B3] A short password: \"{shortText}\"");
             await _d.ShotAsync("B3-form-mistakes");
             run.Check(AcceptRequests() == accepts, "[B3] The server got no accept request for any of these (the app said it itself)");
@@ -272,7 +274,7 @@ public sealed partial class FamilyAccountsCheck
                 await FillAsync("[data-testid=create-password]", "a good password 1");
                 await FillAsync("[data-testid=create-password-again]", "a good password 1");
                 await TapAsync("[data-testid=create-submit]");
-                var shown = await WaitTextAsync("create-name-error", 15);
+                var shown = await WaitTextAsync("create-name-error", 15, theirWords);
                 run.Check(shown.Length > 0 && shown == theirWords, $"[B4] The name \"{name}\" is refused with the server's own words: \"{shown}\"");
                 await _d.ShotAsync(shot);
             }
@@ -587,6 +589,14 @@ public sealed partial class FamilyAccountsCheck
             await _d.TypeAsync("#login-user-name", _mia.UserName);
             await _d.FillPasswordAsync(password);
             await _d.TapAsync("form.login-form button[type=submit]");
+        }
+
+        // An error box can still show the message of the tap before: wait for the wanted words first, then give what is really there.
+        private async Task<string> WaitTextAsync(string testId, int seconds, string wanted)
+        {
+            var words = System.Text.Json.JsonSerializer.Serialize(wanted);
+            await _d.WaitConditionAsync($"(document.querySelector('[data-testid={testId}]')?.innerText ?? '').trim() === {words}", TimeSpan.FromSeconds(seconds));
+            return await WaitTextAsync(testId, 1);
         }
 
         private async Task<string> WaitTextAsync(string testId, int seconds) =>

@@ -63,7 +63,7 @@ After step 1 the server restarts by itself for a few seconds. Wait: the page goe
 
 ## 3. Give the PC a fixed address on your router
 
-Your phone finds the PC by its address on the home network (for example `192.168.1.20`). Routers can give a different address after a restart, and then the phone cannot find the PC. Ask the router to **always give this PC the same address**. This is called a *DHCP reservation* (some routers say *address reservation*, *static lease* or *bind IP and MAC*).
+Your phone finds the PC by its address on the home network (for example `192.168.1.20`). Routers can give a different address after a restart. From version 0.3.0 the phone then **finds the PC again by itself** (see "If the address changes" below). A fixed address is still good to have: the phone then connects at once, also on a network where the search does not work. Ask the router to **always give this PC the same address**. This is called a *DHCP reservation* (some routers say *address reservation*, *static lease* or *bind IP and MAC*).
 
 **A. Find the PC's address and MAC address**
 
@@ -85,7 +85,22 @@ In Windows: Settings, Network & internet, Wi-Fi, click your home network, and se
 
 **Jio Fiber router.** The router page is usually at `192.168.29.1`, but use the **Default Gateway** from step A. The login is on the sticker on the router. Look for the LAN or DHCP settings and an address reservation list, and add the MAC address and the address there. Menu names can differ between Jio router models, so follow the general steps above.
 
-**If the address changed anyway:** the phone cannot find the server. Connect the phone again: see part 7, "Another phone for the same person".
+### If the address changes
+
+You do not have to type or scan anything. Open the app: it first says **Server is off**, searches the home Wi-Fi for your own server, and then says **Server is on** again. This takes up to a minute. You stay logged in, and the backup goes on where it was.
+
+For this to work:
+
+- The phone is logged in, and you **opened the app once after the update to 0.3.0** while the PC was still at its old address.
+- The PC and the phone are on the same home network, and Windows calls that network **Private** (part 1).
+
+The app only goes to a server that can prove it is yours. It never changes to another server by itself.
+
+**If the phone still says "Server is off":** in the app, tap **Settings**, then **Change server**, and type the new address of the PC (**IPv4 Address** from `ipconfig`, with the port, for example `192.168.1.30:5080`). For the same server you stay logged in.
+
+### "Your server's security key has changed."
+
+The server has its own secret key. The phone uses it to know your server again. If the app shows **Your server's security key has changed.**, it did not connect by itself. This can happen when the server was set up again, or the library was moved without its key file (part 9). If you know why, tap **Type the address** and type the address of the PC. If you do not know why, ask the person who runs the server first.
 
 ## 4. Add your family (and yourself)
 
@@ -180,11 +195,14 @@ Do this when the old disk is full, or you got a new one. Take your time and keep
 
 1. **Stop the server.** Press the Windows key, type `Services`, open it, find **PhotoLibrary**, right-click it and choose **Stop**.
 2. **Copy the whole library folder** (the folder you chose in the setup page, for example `D:\PhotoLibrary`) to the new disk with File Explorer, for example to `E:\PhotoLibrary`. Copy everything inside, including the file `photolibrary-library.json`. This can take a long time for a big library.
+   - Windows says you need permission for one file, `server-identity.key` in the `data` folder. Click **Skip**. Then copy that one file like this: press the Windows key, type `cmd`, right-click **Command Prompt** and choose **Run as administrator**. Type this line with your own two folders and press Enter:
+     `robocopy "D:\PhotoLibrary\data" "E:\PhotoLibrary\data" server-identity.key /B /COPY:DATSO`
+   - If you leave the file out, the server makes a new key, and every phone must be connected once more (part 3).
 3. **Compare.** Right-click the old and the new folder, choose **Properties**, and check that the number of files and the size are the same.
 4. **Change the setting.** Open Notepad **as administrator** (right-click Notepad, **Run as administrator**), then open `C:\ProgramData\PhotoLibrary\config.json`. Change the `StorageRoot` line to the new folder. **Write every backslash twice**, for example `"StorageRoot": "E:\\PhotoLibrary"`. Leave the other lines (`LibraryId`) as they are. Save.
 5. **Start the server.** In Services, right-click **PhotoLibrary** and choose **Start**.
 6. **Check.** Open `http://localhost:5080`: the photos must be there. Open the app on the phone and tap **Backup now**: it should find nothing new to send.
-7. Keep the old folder for some days. When all is fine, delete it yourself.
+7. Keep the old folder for some days. When all is fine, delete it yourself. Windows asks for administrator permission for `server-identity.key`: click **Continue**.
 
 If the drive letter of your disk changed, do only steps 1, 4 and 5 (with the new letter).
 
@@ -195,18 +213,20 @@ The port is `5080`. To change it:
 1. Open Notepad **as administrator** and open `C:\ProgramData\PhotoLibrary\config.json`.
 2. Add or change the line `"Port": 5090` (use your number, 1 to 65535). Keep a comma between lines. Save.
 3. Run the **installer again** (`PhotoLibrary-Setup-<version>.exe`). It reads the port from the file, opens the firewall for the new port and restarts the server. Your photos and settings stay.
-4. Open `http://localhost:5090` (your number). If a phone cannot find the server, connect it again (part 7, "Another phone for the same person").
+4. Open `http://localhost:5090` (your number). The phones find the new port by themselves (part 3, "If the address changes").
 
 ## 11. Updating
 
 **From version 0.2.0 or newer:** run a newer `PhotoLibrary-Setup-<version>.exe`. It replaces the program and keeps your settings and photos. If some videos showed a grey box instead of a picture, the pictures appear by themselves some minutes after the update (reload the page). For the phone, open the newer APK file: the app is updated and keeps its login.
+
+**After updating to 0.3.0:** update the PC **and** every phone, then **open the app once on each phone** at home, with the PC on. The phone gets the server's key then. Only after that can it find the PC at a new address by itself.
 
 ### Updating from 0.1.0 (start fresh)
 
 Version 0.2.0 works in a different way: the admin has no photos, and every person has their own account. In 0.1.0 the first account was the admin and it owned the photos. In 0.2.0 that admin cannot see them. So **do not just install 0.2.0 over 0.1.0**. Start fresh instead. Only do this if the photos are still on the phones: the library on the PC is deleted, and the phones send everything again.
 
 1. On the PC: Settings, Apps, **PhotoLibrary server**, **Uninstall** (part 12). This keeps the library and the settings.
-2. **Delete the old library folder** (for example `D:\PhotoLibrary`) yourself in File Explorer.
+2. **Delete the old library folder** (for example `D:\PhotoLibrary`) yourself in File Explorer. If Windows asks for administrator permission, click **Continue**.
 3. **Also delete the settings file `C:\ProgramData\PhotoLibrary\config.json`.** If you keep it, 0.2.0 reads the old folder from it and starts in "library not found" mode (part 8).
 4. Run the new `PhotoLibrary-Setup-<version>.exe` (0.2.0 or newer) and do the setup page (part 2). Make a new admin account and choose a new library folder.
 5. Make an invite for every person, yourself too (part 4).

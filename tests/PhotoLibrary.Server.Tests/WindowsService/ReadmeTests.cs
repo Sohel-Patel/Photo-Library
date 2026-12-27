@@ -320,6 +320,37 @@ public sealed class ReadmeTests
         Assert.Contains("only numbers and sizes", readme.Replace("**", ""));
     }
 
+    // ---- finding the server again (task 4.9) ----
+
+    [Fact]
+    public void Readme_KeyChangedMessage_UsesTheWordsOfTheApp()
+    {
+        var texts = RepoFiles.Read("src", "PhotoLibrary.UI", "Connect", "ServerKeyTexts.cs");
+        var readme = Readme();
+
+        foreach (var words in new[] { "Your server's security key has changed.", "Type the address" })
+        {
+            Assert.Contains(words, texts);
+            Assert.Contains($"**{words}**", readme);
+        }
+    }
+
+    [Fact]
+    public void Readme_MovingTheLibrary_CopiesTheServersKeyFileByItsRealName()
+    {
+        Assert.Contains("server-identity.key", RepoFiles.Read("src", "PhotoLibrary.Core", "Storage", "StorageLayout.cs"));
+        Assert.Contains("server-identity.key /B /COPY:DATSO", Readme());
+    }
+
+    [Fact]
+    public void Readme_SaysToOpenTheAppOnceAfterTheUpdate()
+    {
+        var readme = Readme().Replace("**", "");
+
+        Assert.Contains("open the app once on each phone", readme);
+        Assert.Contains("opened the app once after the update to 0.3.0", readme);
+    }
+
     [Fact]
     public void Readme_SaysTheInstallerIsNotSigned_AndWhatToClick()
     {
