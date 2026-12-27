@@ -1148,7 +1148,18 @@ Check 4.1 Part B (the real installer on a PC) can be run on the built installer 
    .\.local\tools\gh\bin\gh.exe auth login --hostname github.com --git-protocol https --web --insecure-storage
    ```
 
-   `--insecure-storage` keeps the login as a plain file in that folder, not in Windows. So log out when you are done: `gh auth logout`.
+   `--insecure-storage` keeps the login as a plain file in that folder, not in Windows. So log out when you are done, **exactly like this**:
+
+   ```powershell
+   $env:GIT_CONFIG_PARAMETERS = "'credential.helper='"
+   .\.local\tools\gh\bin\gh.exe auth logout --hostname github.com
+   Remove-Item Env:GIT_CONFIG_PARAMETERS
+   ```
+
+   **Why the extra lines:** `gh auth logout` also deletes **Git's own** GitHub login from the Windows Credential Manager (it runs `git credential
+   reject`), whatever you answered to "Authenticate Git?". It happened after release 0.3.0: the next `git push` waited for a sign-in window. The
+   variable hides the Credential Manager from Git in this window only, so gh cannot delete anything there (tested with `GIT_TRACE=1`).
+   If Git's login is gone anyway: `git credential-manager github login --device --no-ui` shows a one-time code for https://github.com/login/device.
 5. Publish as a pre-release: `gh release create v<version> <files> --verify-tag --prerelease --title "PhotoLibrary <version> (test version)" --notes-file <notes>`.
    Files: installer, APK, `README.md`, `SHA256SUMS.txt`, the FFmpeg zip.
 6. Download the files again and compare their checksums with `SHA256SUMS.txt`.
