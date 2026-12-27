@@ -99,15 +99,6 @@ public class FindServerTests
         Assert.Contains("preferences.Remove(KeyChangedKey)", store);
     }
 
-    [Fact]
-    public void NewAddressOfTheSameServer_DoesNotMakeTheBackupForgetWhoIsLoggedIn()
-    {
-        var account = MobileProjectFiles.Read("Platforms", "Android", "Backup", "BackupSmallParts.cs");
-
-        Assert.Contains("_connection.Changed += OnConnectionChanged", account);
-        Assert.Matches(new Regex(@"void OnConnectionChanged\(\)\s*\{\s*if \(.+target\.ServerId\)\s*\{\s*return;"), account);
-    }
-
     // ---------- The Debug-only pretend announcements ----------
 
     [Fact]

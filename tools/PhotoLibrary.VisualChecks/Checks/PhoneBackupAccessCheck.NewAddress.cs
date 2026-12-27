@@ -129,6 +129,7 @@ public sealed partial class PhoneBackupAccessCheck
     /// <summary>The server is off, like after a power cut: no goodbye.</summary>
     private async Task HomeServerOffAsync()
     {
+        _serverStops.Stopped(DateTime.UtcNow);
         await _server!.StopKeepingCopyAsync();
         if (!_stoppedServers.Contains(_server))
         {
@@ -136,7 +137,19 @@ public sealed partial class PhoneBackupAccessCheck
         }
     }
 
-    private async Task HomeServerOnAsync(int port, bool announce = true) => _server = await StartHomeServerAsync(port, announce);
+    private async Task HomeServerOnAsync(int port, bool announce = true)
+    {
+        _server = await StartHomeServerAsync(port, announce);
+        if (port == _phoneLooksAtPort)
+        {
+            _serverStops.BackAgain(DateTime.UtcNow);
+        }
+    }
+
+    // The check stopped the server on purpose: from then until it answers again where the phone looks for it (the old place, or the new place that
+    // the phone has found). The change of this PC's address in B4 is not such a stop.
+    private readonly ServerStops _serverStops = new();
+    private int _phoneLooksAtPort = FirstHomePort;
 
     // =====================================================================================================================
     // the steps
@@ -200,6 +213,12 @@ public sealed partial class PhoneBackupAccessCheck
         var found = await UntilAsync(async () => FindServerCheck.SavedText(await SavedSettingsAsync(), "server.address") == expected, limit - clock.Elapsed);
         var on = await UntilAsync(async () => await HomeChipAsync() == "on", TimeSpan.FromSeconds(10));
         var seconds = clock.Elapsed.TotalSeconds;
+        if (found && on)
+        {
+            _phoneLooksAtPort = new Uri(expected).Port;
+            _serverStops.BackAgain(DateTime.UtcNow);
+        }
+
         _run.Check(found && on && clock.Elapsed <= limit, $"{label} The phone found the server at {address} by itself, no tap: \"Server is on\" after {seconds:0.0} s (limit {limit.TotalSeconds:0} s)");
         var saved = await SavedSettingsAsync();
         var loginAsked = await _d.Page.EvaluateAsync<bool>("() => document.querySelector('input[type=password], [data-testid=connect-title]') !== null");

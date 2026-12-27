@@ -219,7 +219,6 @@ public sealed partial class PhoneBackupAccessCheck
             await BackupCommandAsync("stop");
         }
 
-
         var ended = await WaitEndedAsync("B3", "Stopped", 60);
         run.Check(ended?.LastMessage.Contains("goes on from here", StringComparison.Ordinal) == true, $"B3. The words say it goes on from where it stopped ({ended?.LastMessage})");
         var notification = await NotificationAsync();
@@ -359,6 +358,10 @@ public sealed partial class PhoneBackupAccessCheck
         await Task.Delay(2500, _token);
         var notification = await NotificationAsync();
         run.Check(notification is not null && notification.Contains("Backup paused", StringComparison.Ordinal), "B4. The notification says \"Backup paused\"");
+
+        // What the app sent before the pause may still wait in the buffers of the phone and the link: that must drain first, then the measurement starts.
+        var drain = await QuietLink.WaitAsync(() => _proxy.BytesToServer, time => Task.Delay(time, _token));
+        run.Check(drain.Quiet, $"B4. The data that was already on its way has drained ({drain.Drained:N0} bytes, {drain.Windows} s; limit {QuietLink.Limit.TotalSeconds:0} s)");
         var before = _proxy.BytesToServer;
         await Task.Delay(4000, _token);
         var during = _proxy.BytesToServer - before;

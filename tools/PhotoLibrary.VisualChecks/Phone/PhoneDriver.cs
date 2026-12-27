@@ -34,7 +34,21 @@ public sealed class PhoneDriver(CheckRun run, Adb adb, PhoneApp app, DevCredenti
     public List<string> MixedContentMessages { get; } = [];
 
     /// <summary>Every console message the app's page printed at the level "error" or "warning", for the report.</summary>
-    public List<string> ConsoleProblems { get; } = [];
+    public IReadOnlyList<string> ConsoleProblems => [.. TimedConsoleProblems.Select(problem => problem.Line)];
+
+    /// <summary>The same messages with their times (check 4.9 Part B: was the server stopped on purpose just then?).</summary>
+    public IReadOnlyList<ConsoleProblem> TimedConsoleProblems
+    {
+        get
+        {
+            lock (_consoleProblems)
+            {
+                return [.. _consoleProblems];
+            }
+        }
+    }
+
+    private readonly List<ConsoleProblem> _consoleProblems = [];
 
     // ---- links between the phone and this computer (adb reverse) ----
 
@@ -109,7 +123,10 @@ public sealed class PhoneDriver(CheckRun run, Adb adb, PhoneApp app, DevCredenti
 
             if (message.Type is "error" or "warning")
             {
-                ConsoleProblems.Add($"{message.Type}: {message.Text}");
+                lock (_consoleProblems)
+                {
+                    _consoleProblems.Add(new ConsoleProblem(DateTime.UtcNow, message.Type, message.Text));
+                }
             }
         };
     }

@@ -347,7 +347,13 @@ public sealed partial class PhoneBackupAccessCheck : IVisualCheck
 
     private void ReportConsole()
     {
-        var problems = _d.ConsoleProblems;
+        var expected = _d.TimedConsoleProblems.Where(_serverStops.IsExpected).ToList();
+        var problems = _d.TimedConsoleProblems.Where(problem => !_serverStops.IsExpected(problem)).Select(problem => $"{problem.TimeUtc.ToLocalTime():HH:mm:ss} {problem.Line}").ToList();
+        if (expected.Count > 0)
+        {
+            _run.Note($"console: {expected.Count} \"502 (Cannot reach the server)\" line(s) while the check had stopped the server on purpose ({string.Join(", ", expected.Select(problem => problem.TimeUtc.ToLocalTime().ToString("HH:mm:ss", CultureInfo.InvariantCulture)))})");
+        }
+
         _run.Check(problems.Count == 0, $"The app's page wrote no console error or warning ({problems.Count}){(problems.Count > 0 ? ": " + string.Join(" | ", problems.Take(5)) : "")}");
     }
 

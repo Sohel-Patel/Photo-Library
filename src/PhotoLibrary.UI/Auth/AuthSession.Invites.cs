@@ -56,7 +56,7 @@ public sealed partial class AuthSession
     /// A token the app cannot read (not a JWT) is not refused: only a readable <c>role = Admin</c> is.
     /// </summary>
     private bool RefusesAdminToken(TokenResponse tokens) =>
-        client == LoginClients.Phone && AccessTokenRole.IsAdmin(tokens.AccessToken);
+        client == LoginClients.Phone && AccessTokenFacts.IsAdmin(tokens.AccessToken);
 
     /// <summary>
     /// "Is this invite still good?" (<c>POST invites/peek</c>, no login, changes nothing). The request goes through the guarded chain,
@@ -208,15 +208,22 @@ public sealed partial class AuthSession
     }
 }
 
-/// <summary>Reads the role out of an access token (a JWT) without checking its signature: the server does that. Used only for the phone's second wall.</summary>
-internal static class AccessTokenRole
+/// <summary>Reads facts out of an access token (a JWT) without checking its signature: the server does that.</summary>
+internal static class AccessTokenFacts
 {
-    public static bool IsAdmin(string accessToken)
+    /// <summary>The phone's second wall: the admin account is not for the phone.</summary>
+    public static bool IsAdmin(string accessToken) =>
+        string.Equals(Read(accessToken, "role"), Roles.Admin, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The user name, spelled exactly like in the server's answer to <c>auth/me</c>. Null when the token cannot be read.</summary>
+    public static string? UserName(string accessToken) => Read(accessToken, "name");
+
+    private static string? Read(string accessToken, string fact)
     {
         var parts = accessToken.Split('.');
         if (parts.Length != 3)
         {
-            return false;
+            return null;
         }
 
         try
@@ -225,13 +232,14 @@ internal static class AccessTokenRole
             payload = payload.PadRight(payload.Length + ((4 - (payload.Length % 4)) % 4), '=');
             using var json = JsonDocument.Parse(Encoding.UTF8.GetString(Convert.FromBase64String(payload)));
             return json.RootElement.ValueKind == JsonValueKind.Object
-                && json.RootElement.TryGetProperty("role", out var role)
-                && role.ValueKind == JsonValueKind.String
-                && string.Equals(role.GetString(), Roles.Admin, StringComparison.OrdinalIgnoreCase);
+                && json.RootElement.TryGetProperty(fact, out var value)
+                && value.ValueKind == JsonValueKind.String
+                    ? value.GetString()
+                    : null;
         }
         catch (Exception ex) when (ex is FormatException or JsonException)
         {
-            return false;
+            return null;
         }
     }
 }

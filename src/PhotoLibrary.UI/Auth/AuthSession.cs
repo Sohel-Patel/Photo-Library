@@ -113,6 +113,13 @@ public sealed partial class AuthSession(
     public async Task<bool> IsLoggedInAsync(CancellationToken cancellationToken) =>
         await store.ReadAsync(cancellationToken) is not null;
 
+    /// <summary>
+    /// The name of the logged-in person, read from the saved login: no question to the server, so it is known at once, also while the server is
+    /// off or was just found at a new address. Null when nobody is logged in (or the saved login holds no readable name).
+    /// </summary>
+    public async Task<string?> GetUserNameAsync(CancellationToken cancellationToken) =>
+        await store.ReadAsync(cancellationToken) is { } tokens ? AccessTokenFacts.UserName(tokens.AccessToken) : null;
+
     /// <summary>Logs in. On success the tokens are saved; on failure nothing is saved and the message says why.</summary>
     public async Task<LoginResult> LoginAsync(string userName, string password, string deviceName, CancellationToken cancellationToken)
     {

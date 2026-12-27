@@ -682,15 +682,15 @@ public sealed partial class PhoneBackupAccessCheck
 public sealed partial class PhoneBackupAccessCheck
 {
     /// <summary>
-    /// B5a (owner's review of 3.8d): right after the app was started, the user name is still being looked up. The Backup tab must say
-    /// "Checking…" with "Backup now" disabled in that time, and must NEVER say "Log in to your server first" while logged in.
-    /// The server's answers are held back for 2 seconds (go-between) so that the time is long enough to see it with a real screenshot.
+    /// B5a (owner's review of 3.8d, changed after gate 4.9g): right after the app was started, the Backup tab must NEVER say "Log in to your
+    /// server first" while logged in, and must not wait for the server to know who is logged in: the name is in the saved login. The server's
+    /// answers are held back for 2 seconds (go-between), so an app that asks the server says "Checking…" for at least 2 seconds and fails here.
     /// </summary>
     private async Task StepB5aRightAfterARestartAsync()
     {
         var run = _run;
         var d = _d;
-        run.Note("---- B5a. Right after an app start: \"Checking…\", never \"Log in to your server first\" ----");
+        run.Note("---- B5a. Right after an app start: no waiting \"Checking…\", never \"Log in to your server first\" ----");
 
         await d.CloseViewAsync();
         await _app.StopAsync(_token);
@@ -718,20 +718,17 @@ public sealed partial class PhoneBackupAccessCheck
                 }
                 """);
 
-            var seen = await d.WaitConditionAsync("window.__plNotes.some(s => s.note === 'Checking…' && s.disabled === true)", TimeSpan.FromSeconds(20));
-            if (seen)
-            {
-                await d.ShotAsync("B5a-checking-right-after-restart");
-            }
-
             var ready = await d.WaitConditionAsync("(() => { const b = document.querySelector('[data-testid=backup-start]'); return b !== null && !b.disabled; })()", TimeSpan.FromSeconds(60));
             var states = await d.Page.EvaluateAsync<string>("() => JSON.stringify(window.__plNotes)");
             run.Note($"B5a. The states the tab went through: {states}");
 
-            run.Check(seen, "B5a. Right after the start the tab says \"Checking…\" with \"Backup now\" disabled (a real screenshot was taken then)");
+            // How long the tab said "Checking…": from each such state to the next one.
+            var checkingMs = await d.Page.EvaluateAsync<double>(
+                "() => window.__plNotes.reduce((sum, s, i, all) => sum + (s.note === 'Checking…' ? (all[i + 1]?.at ?? performance.now()) - s.at : 0), 0)");
+            run.Check(checkingMs < 1000, $"B5a. The tab does not wait for the server to know who is logged in: \"Checking…\" for {checkingMs:0} ms (limit 1,000; the server's answers come 2,000 ms late)");
             run.Check(!states.Contains("Log in to your server first", StringComparison.Ordinal), "B5a. \"Log in to your server first\" is never shown while the person is logged in");
             run.Check(!states.Contains("\"note\":\"Checking…\",\"extra\":null,\"disabled\":false", StringComparison.Ordinal), "B5a. \"Backup now\" is never enabled while the tab says \"Checking…\"");
-            run.Check(ready, "B5a. When the lookup is done, \"Backup now\" is enabled and the note is gone");
+            run.Check(ready, "B5a. When the server is on, \"Backup now\" is enabled and the note is gone");
             run.Check(await TextOfAsync("backup-start-note") is null, "B5a. No note is left under \"Backup now\"");
             await d.ShotAsync("B5a-after-lookup");
         }

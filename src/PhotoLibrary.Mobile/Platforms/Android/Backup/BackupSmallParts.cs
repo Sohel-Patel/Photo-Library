@@ -3,7 +3,6 @@ using Android.Provider;
 using AndroidX.Core.Content;
 using PhotoLibrary.Backup;
 using PhotoLibrary.Backup.App;
-using PhotoLibrary.UI.Auth;
 using PhotoLibrary.UI.Connect;
 using AndroidUri = Android.Net.Uri;
 
@@ -51,114 +50,6 @@ public sealed class WaitingBackupFromController(Func<BackupController> controlle
 {
     public bool IsWaitingForServer =>
         controller().Status is { Phase: BackupPhase.Running, Progress.Stage: PhotoLibrary.Backup.Engine.BackupStage.WaitingForServer };
-}
-
-/// <summary>
-/// Who backs up to which server: the chosen server and the logged-in person (<see cref="BackupTarget"/>). The user name needs one
-/// question to the server, so it is looked up in the background when the login or the server changes, and again when the server
-/// comes back; <see cref="Current"/> is null until it is known (and always when nobody is logged in).
-/// </summary>
-public sealed class AppBackupAccount : IBackupAccount, IDisposable
-{
-    private readonly ServerConnection _connection;
-    private readonly AuthSession _session;
-    private readonly ApiClient _api;
-    private readonly ServerStatusWatch _watch;
-    private readonly SemaphoreSlim _one = new(1, 1);
-    private BackupTarget? _target;
-    private long _lastTry;
-    private volatile bool _knownLoggedOut;
-
-    public AppBackupAccount(ServerConnection connection, AuthSession session, ApiClient api, ServerStatusWatch watch)
-    {
-        _connection = connection;
-        _session = session;
-        _api = api;
-        _watch = watch;
-        _connection.Changed += OnConnectionChanged;
-        _session.LoginStateChanged += OnChanged;
-        _watch.CameBackOnline += OnChanged;
-        _ = RefreshAsync();
-    }
-
-    /// <summary>Rings when the answer of <see cref="Current"/> may have changed (the user name was looked up, or the login ended). The Backup tab draws again.</summary>
-    public event Action? Changed;
-
-    /// <summary>True while a server is saved but it is not yet known who is logged in (the lookup runs, or the server did not answer yet).</summary>
-    public bool IsChecking => _connection.Current is not null && Volatile.Read(ref _target) is null && !_knownLoggedOut;
-
-    public BackupTarget? Current
-    {
-        get
-        {
-            var target = Volatile.Read(ref _target);
-            if (target is null && _connection.Current is not null && Environment.TickCount64 - Volatile.Read(ref _lastTry) > 5000)
-            {
-                _ = RefreshAsync(); // not known yet (the app just started, or the server was off): ask again, at most every 5 seconds
-            }
-
-            return target is not null && _connection.Current?.ServerId.ToString("N") == target.ServerId ? target : null;
-        }
-    }
-
-    public void Dispose()
-    {
-        _connection.Changed -= OnConnectionChanged;
-        _session.LoginStateChanged -= OnChanged;
-        _watch.CameBackOnline -= OnChanged;
-    }
-
-    // The same server at a new address (task 4.9d, or a typed address): the same person on the same server, so the answer stays right.
-    private void OnConnectionChanged()
-    {
-        if (Volatile.Read(ref _target) is { } target && _connection.Current?.ServerId.ToString("N") == target.ServerId)
-        {
-            return;
-        }
-
-        OnChanged();
-    }
-
-    private void OnChanged()
-    {
-        Volatile.Write(ref _target, null); // login, logout or another server: the old answer may be wrong
-        _knownLoggedOut = false;
-        Changed?.Invoke();
-        _ = RefreshAsync();
-    }
-
-    private async Task RefreshAsync()
-    {
-        if (!await _one.WaitAsync(0))
-        {
-            return;
-        }
-
-        try
-        {
-            Volatile.Write(ref _lastTry, Environment.TickCount64);
-            var server = _connection.Current;
-            if (server is null || !await _session.IsLoggedInAsync(CancellationToken.None))
-            {
-                Volatile.Write(ref _target, null);
-                _knownLoggedOut = server is not null; // the answer is known: nobody is logged in
-                Changed?.Invoke();
-                return;
-            }
-
-            var user = await _api.GetCurrentUserAsync(CancellationToken.None);
-            Volatile.Write(ref _target, user is null ? null : new BackupTarget(server.ServerId.ToString("N"), user.UserName));
-            Changed?.Invoke();
-        }
-        catch (Exception exception) when (exception is not OutOfMemoryException)
-        {
-            // The server cannot be reached now: Current stays null and is asked again later.
-        }
-        finally
-        {
-            _one.Release();
-        }
-    }
 }
 
 /// <summary>The links of the battery help card (task 3.8c, owner answer 3). It only OPENS Android's pages; the app never asks to be taken off the battery list by itself.</summary>

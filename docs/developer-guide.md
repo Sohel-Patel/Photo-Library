@@ -965,6 +965,9 @@ this PC gets its address from the router (DHCP), and Windows calls the network P
   removes the rule in every case, also when the check is killed. The last lines of the check say whether the PC is as before.
 - Steps: B1 login; B2 the server moves to another port in the middle of a backup; B3 it moves while the app is closed; B4 the PC's IP address
   changes, and changes back in the middle of a backup; B5 battery (searches and the `MulticastLock`); B6 five fakes on the real network.
+- Console: exactly the line `Failed to load resource: the server responded with a status of 502 (Cannot reach the server)` is allowed, and only from
+  the moment the check stops the server until it answers again where the phone looks for it. Its times are printed. Any other line fails, and this
+  line fails at any other time (also in B4, where the address changes but no server is stopped).
 - By hand, only if the check could not put the address back: Windows Settings, Network & internet, the adapter, IP assignment: "Automatic (DHCP)";
   as Administrator: `Remove-NetFirewallRule -DisplayName "PhotoLibrary check 4.9 discovery"`.
 
