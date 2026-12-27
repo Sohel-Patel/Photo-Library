@@ -45,24 +45,31 @@ public sealed record PretendRequest(string Line, IReadOnlyList<string> Headers, 
 }
 
 /// <summary>
-/// A fake PhotoLibrary server for check 4.9 Part C: it listens on this computer only and writes down everything a phone sends. Without a key it answers
-/// 404. With <paramref name="signWith"/> it signs the proof honestly for its own address, but with ITS key (a reinstalled server, or a stranger).
+/// A fake PhotoLibrary server for check 4.9 (parts B and C): it writes down everything a phone sends. Without a key it answers
+/// 404. With a key it signs the proof honestly for its own address, but with ITS key (a reinstalled server, or a stranger). With an answer
+/// function it says whatever that gives (an old proof, or one it fetched from the real server).
+/// It listens on this computer only, or in Part B on one port of the home network.
 /// Plain TCP, because Windows' own web listener refuses requests that name another host than "localhost".
 /// </summary>
 public sealed class PretendFoundServer : IAsyncDisposable
 {
-    private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
+    private readonly TcpListener _listener;
     private readonly CancellationTokenSource _stop = new();
     private readonly List<PretendRequest> _requests = [];
     private readonly IPAddress _calledAs;
     private readonly Guid _serverId;
     private readonly ECDsa? _signWith;
+    private readonly Func<string, Task<byte[]?>>? _answer;
     private readonly byte[] _startNumber = RandomNumberGenerator.GetBytes(ServerProof.StartNumberBytes);
     private readonly Task _loop;
 
     /// <param name="calledAs">The address the phone calls it by (the emulator reaches this computer as 10.0.2.2).</param>
-    public PretendFoundServer(IPAddress calledAs, Guid serverId, ECDsa? signWith = null)
+    /// <param name="answer">Gets the body of a proof question and gives the body of the answer.</param>
+    /// <param name="homePort">Listen on this port for the whole home network (the firewall must allow it).</param>
+    public PretendFoundServer(IPAddress calledAs, Guid serverId, ECDsa? signWith = null, Func<string, Task<byte[]?>>? answer = null, int? homePort = null)
     {
+        _listener = homePort is { } port ? new TcpListener(IPAddress.Any, port) : new TcpListener(IPAddress.Loopback, 0);
+        _answer = answer;
         _calledAs = calledAs;
         _serverId = serverId;
         _signWith = signWith;
@@ -127,14 +134,17 @@ public sealed class PretendFoundServer : IAsyncDisposable
                     _requests.Add(request);
                 }
 
-                var body = _signWith is not null && request.Problem() is null ? Sign(request.Body) : null;
+                var body = request.Problem() is not null ? null
+                    : _answer is not null ? await _answer(request.Body)
+                    : _signWith is not null ? Sign(request.Body)
+                    : null;
                 var head = $"HTTP/1.1 {(body is null ? "404 Not Found" : "200 OK")}\r\nContent-Type: application/json\r\nContent-Length: {body?.Length ?? 0}\r\nConnection: close\r\n\r\n";
                 await stream.WriteAsync(Encoding.ASCII.GetBytes(head), limit.Token);
                 await stream.WriteAsync(body ?? [], limit.Token);
             }
-            catch (Exception exception) when (exception is IOException or OperationCanceledException or SocketException or ObjectDisposedException)
+            catch (Exception exception) when (exception is IOException or OperationCanceledException or SocketException or ObjectDisposedException or HttpRequestException)
             {
-                // The phone went away.
+                // The phone went away (or the real server did not answer the fake that passes the question on).
             }
         }
     }

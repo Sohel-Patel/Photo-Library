@@ -73,19 +73,20 @@ public sealed partial class PhoneBackupAccessCheck : IVisualCheck
         // A, B, C, D, R on a real phone (D needs the real Wi-Fi of a phone, R the phone the owner uses).
         var onEmulator = Emulator.IsEmulator(run.Device ?? "");
         var formalParts = onEmulator ? new[] { "A", "B", "C" } : ["A", "B", "C", "D", "R"];
-        var parts = (Environment.GetEnvironmentVariable("PL_CHECK_38_PARTS") ?? string.Join(",", formalParts)).ToUpperInvariant().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (parts.Except(["A", "B", "C", "D", "R"]).Any())
+        // Check 4.9 Part B (task 4.9f) uses this class for the phone, the test files and the clean-up, with its own steps only.
+        var parts = _newAddress ? ["N"] : (Environment.GetEnvironmentVariable("PL_CHECK_38_PARTS") ?? string.Join(",", formalParts)).ToUpperInvariant().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (!_newAddress && parts.Except(["A", "B", "C", "D", "R"]).Any())
         {
             run.Note($"parts {string.Join(", ", parts.Except(["A", "B", "C", "D", "R"]))} do not exist (the parts are A, B, C, D, R)");
         }
 
-        if (!parts.Intersect(["A", "B", "C", "D", "R"]).Any())
+        if (!_newAddress && !parts.Intersect(["A", "B", "C", "D", "R"]).Any())
         {
             run.Skip("No part of A, B, C, D, R was asked for (PL_CHECK_38_PARTS)");
             return;
         }
 
-        if (formalParts.Except(parts).Any())
+        if (!_newAddress && formalParts.Except(parts).Any())
         {
             run.Note($"NOT a formal run: only the parts {string.Join(", ", parts)} were asked for (PL_CHECK_38_PARTS)");
         }
@@ -109,7 +110,7 @@ public sealed partial class PhoneBackupAccessCheck : IVisualCheck
         string? oldDnd = null;
         try
         {
-            await PrepareServerAsync();
+            await (_newAddress ? PrepareHomeServerAsync() : PrepareServerAsync());
 
             oldStayAwake = await _app.StayAwakeSettingAsync(cancellationToken);
             await _app.KeepScreenOnWhilePluggedInAsync(cancellationToken);
@@ -127,6 +128,11 @@ public sealed partial class PhoneBackupAccessCheck : IVisualCheck
 
             try
             {
+                if (_newAddress)
+                {
+                    await GuardTestFilesAsync(NewAddressStepsAsync, dropAlways: true);
+                }
+
                 if (parts.Contains("A"))
                 {
                     await PartAAsync();
@@ -249,7 +255,7 @@ public sealed partial class PhoneBackupAccessCheck : IVisualCheck
         await d.StopAndClearAsync();
         await d.StartAppAsync();
         run.Check(await d.WaitAsync("connect-title"), "A first start shows Connect");
-        await d.TypeAsync("[data-testid=server-address]", address ?? $"127.0.0.1:{_proxy!.Port}");
+        await d.TypeAsync("[data-testid=server-address]", address ?? _homeAddress ?? $"127.0.0.1:{_proxy!.Port}");
         await d.TapAsync("[data-testid=connect-button]");
         run.Check(await d.WaitAsync("server-name"), "Connect leads to Login");
         await d.LogInAsync();

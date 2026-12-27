@@ -73,6 +73,12 @@ public sealed partial class ScreenFitCheck : IVisualCheck
         _repoRoot = TempServer.FindRepoRoot(AppContext.BaseDirectory);
         _reportOnly = Environment.GetEnvironmentVariable("PL_CHECK_3R_REPORT_ONLY") == "1";
         _report = new ScreenFitReport("Check 3.R: the app on every screen");
+        _onlyKeyBox = Environment.GetEnvironmentVariable("PL_CHECK_3R_ONLY_KEY_BOX") == "1";
+        if (_onlyKeyBox)
+        {
+            run.Note("NOT a full run: only the message \"Your server's security key has changed\" is measured (PL_CHECK_3R_ONLY_KEY_BOX)");
+        }
+
 
         var leftovers = StorageCopy.DeleteLeftovers(StorageCopy.DefaultParent);
         if (leftovers > 0)
@@ -232,7 +238,7 @@ public sealed partial class ScreenFitCheck : IVisualCheck
         {
             await _app.StopAsync(cleanup);
             await _app.ClearSavedSettingsAsync(cleanup);
-            await _adb.RunAsync(["shell", $"run-as {PhoneApp.PackageId} rm -rf {KeepFolder}"], cleanup);
+            await _adb.RunAsync(["shell", $"run-as {PhoneApp.PackageId} rm -rf {KeepFolder} {KeyChangedFolder}"], cleanup);
             run.Check(true, "The phone is clean again: the app's saved server address and login are deleted");
         });
         await TryAsync(async () =>
@@ -363,7 +369,7 @@ public sealed partial class ScreenFitCheck : IVisualCheck
             _token.ThrowIfCancellationRequested();
             // The server-off and the turn-while-open steps run once per device, on the common upright phone (P3, or P0 for a phone that cannot pretend).
             var extras = !serverOffDone && (profile.Name == "P3" || (!_isEmulator && profile.Name == "P0"));
-            var done = await RunProfileAsync(profile, full: true, extras);
+            var done = await RunProfileAsync(profile, full: !_onlyKeyBox, extras && !_onlyKeyBox);
             if (done && extras)
             {
                 serverOffDone = true;
@@ -395,17 +401,19 @@ public sealed partial class ScreenFitCheck : IVisualCheck
         var inApp = await _d.WaitAsync("tab-photos", 30);
         await _d.CloseOtherWindowAsync("login");
         run.Check(inApp, "Login opens Photos");
+        await WaitForSavedKeyAsync();
         await _d.CloseViewAsync();
         await _app.StopAsync(_token);
         await _adb.RunAsync(["shell", $"run-as {PhoneApp.PackageId} sh -c 'rm -rf {KeepFolder}; cp -r shared_prefs {KeepFolder}'"], _token);
         var kept = await _adb.RunAsync(["shell", $"run-as {PhoneApp.PackageId} ls {KeepFolder}"], _token);
         run.Check(!string.IsNullOrWhiteSpace(kept), "The saved login is kept in the app's folder (put back for every pretend phone; nothing leaves the phone)");
+        await KeepLoginWithAnotherKeyAsync();
     }
 
-    private async Task PutLoginBackAsync()
+    private async Task PutLoginBackAsync(string folder = KeepFolder)
     {
         await _app.StopAsync(_token);
-        await _adb.RunAsync(["shell", $"run-as {PhoneApp.PackageId} sh -c 'rm -rf shared_prefs; cp -r {KeepFolder} shared_prefs'"], _token);
+        await _adb.RunAsync(["shell", $"run-as {PhoneApp.PackageId} sh -c 'rm -rf shared_prefs; cp -r {folder} shared_prefs'"], _token);
     }
 
     private static string F(FormattableString text) => text.ToString(CultureInfo.InvariantCulture);

@@ -184,6 +184,7 @@ button:disabled {
 
 /* Room under the content for the bottom bar so the last row is not hidden. */
 .tabs-page {
+    display: flow-root; /* a box at the top (the changed-key message) keeps its margin inside: else it pushes the whole page down */
     padding-bottom: var(--bottom-bar-height);
 }
 

@@ -176,15 +176,17 @@ public sealed partial class FindServerCheck
             (_other, _, _) = await StartServerAsync(OtherName);
             await WriteAnnouncementsAsync();
             await adb.RunAsync(["logcat", "-c"], token);
-            var linesBefore = _other.ReadLog().Count; // what the check itself asked while it set the server up
+            var logBefore = _other.ReadLog(); // what the check itself asked while it set the server up
             LinkTo(_other);
             await _d.TapAsync("[data-testid=server-chip]");
-            await Task.Delay(3000, token);
-            run.Check(!await _d.ExistsAsync("connect-title"), "C7 another server at the saved address: the app looks for its own one first, no Connect screen yet");
+
+            // Not a fixed time: what counts is that a search ended BEFORE the Connect screen came (gate 4.9f found an app that did not search).
             var connect = await _d.WaitAsync("connect-notice", 30);
+            var searches = SearchLines(await LogAsync());
+            run.Check(connect && searches.Count > 0, $"C7 another server at the saved address: the app looked for its own one first; when the Connect screen came, a search had ended (\"{string.Join(" | ", searches)}\")");
             var notice = connect ? await _d.TextAsync("connect-notice") : "";
             run.Check(connect && notice.Contains("not the one you logged in to", StringComparison.Ordinal), $"C7 nothing found: then the Connect screen says it (\"{notice}\")");
-            var got = _other.ReadLog().Skip(linesBefore).Where(entry => entry.Contains("HTTP ", StringComparison.Ordinal) && entry.Contains(" responded ", StringComparison.Ordinal)).ToList();
+            var got = CopyServer.LinesAfter(logBefore, _other.ReadLog()).Where(entry => entry.Contains("HTTP ", StringComparison.Ordinal) && entry.Contains(" responded ", StringComparison.Ordinal)).ToList();
             run.Check(got.Count > 0 && got.All(entry => entry.Contains("HTTP GET /api/v1/server/info ", StringComparison.Ordinal)),
                 $"C7 the other server got {got.Count} requests, every one only \"who are you?\" (server/info): nothing that needs a login");
             await _d.ShotAsync("C7-connect-screen");

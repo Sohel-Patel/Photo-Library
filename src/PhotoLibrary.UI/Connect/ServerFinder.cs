@@ -155,6 +155,8 @@ public sealed class ServerFinder : IDisposable
         return TryStart(tellDifferentServer: true);
     }
 
+    /// <param name="tellDifferentServer">Another server is at the saved address: the person is told when the search found nothing.</param>
+    /// <returns>True when a search started, or (for another server) when the next one is less than <see cref="Pause"/> away.</returns>
     private bool TryStart(bool tellDifferentServer = false)
     {
         // The cheap questions first, outside the lock: they go to other classes.
@@ -168,14 +170,21 @@ public sealed class ServerFinder : IDisposable
 
         lock (_lock)
         {
-            if (_disposed || _running || !_missed || (!_atOnce && _lastStart is { } last && _time.GetElapsedTime(last) < Pause))
+            if (_disposed || _running || !_missed)
             {
                 return false;
             }
 
+            if (!_atOnce && _lastStart is { } last && _time.GetElapsedTime(last) < Pause)
+            {
+                // Too early. The timer starts the next search; the message about another server waits for it ("search first").
+                _tellDifferentServer |= tellDifferentServer;
+                return tellDifferentServer;
+            }
+
             _running = true;
             _atOnce = false;
-            _tellDifferentServer = tellDifferentServer;
+            _tellDifferentServer |= tellDifferentServer;
             _lastStart = _time.GetTimestamp();
             _next?.Dispose();
             _next = _time.CreateTimer(_ => TryStart(), null, Pause, Timeout.InfiniteTimeSpan);

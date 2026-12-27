@@ -268,6 +268,12 @@ public sealed partial class ScreenFitCheck
         }
 
         await WaitPicturesAsync();
+        if (_onlyKeyBox)
+        {
+            await KeyChangedScreensAsync();
+            return;
+        }
+
         await MeasureAsync("photos-top");
 
         if (!full)
@@ -276,6 +282,7 @@ public sealed partial class ScreenFitCheck
             await BackupScreensAsync(full: false);
             await ReachAsync("settings", () => _d.OpenTabAsync("settings"));
             await MeasureWithEndAsync("settings");
+            await KeyChangedScreensAsync();
             return;
         }
 
@@ -294,6 +301,8 @@ public sealed partial class ScreenFitCheck
             await TurnWhileViewerOpenAsync();
             await ServerOffScreensAsync();
         }
+
+        await KeyChangedScreensAsync(); // last: it starts the app again with another saved key
     }
 
     // ---- the viewer on the photo with the very long file name (the last cell: the oldest month) ----

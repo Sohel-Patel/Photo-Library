@@ -45,6 +45,16 @@ public static class BackupServiceProbe
     public static bool WakeLockHeld(string dumpsysPower) =>
         dumpsysPower.Split('\n').Any(line => line.Contains($"'{LockTag}'", StringComparison.Ordinal) && line.Contains("WAKE_LOCK", StringComparison.Ordinal));
 
+    /// <summary>The name of the lock that the app holds only while it listens for announcements (task 4.9).</summary>
+    public const string FindServerLockTag = "PhotoLibrary:find-server";
+
+    /// <summary>
+    /// True when <c>dumpsys wifi</c> lists the search's MulticastLock NOW: Android writes a held one as <c>Multicaster{tag uid=...}</c>. A line of a history
+    /// (with the tag, but without that word) does not count.
+    /// </summary>
+    public static bool MulticastLockHeld(string dumpsysWifi) =>
+        dumpsysWifi.Split('\n').Any(line => line.Trim().StartsWith("Multicaster{" + FindServerLockTag + " ", StringComparison.Ordinal));
+
     /// <summary>
     /// True when <c>dumpsys wifi</c> lists our Wi-Fi lock among the locks held right now. Only the "Locks held:" part counts: Android also
     /// keeps a history of locks that were taken and let go, which must not make a released lock look held.

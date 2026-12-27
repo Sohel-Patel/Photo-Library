@@ -72,6 +72,13 @@ public class FindServerTests
     }
 
     [Fact]
+    public void ChangedKeyBox_DoesNotPushTheWholePageDown()
+    {
+        // Found by check 3.R in gate 4.9f: the box's margin of 16 px leaked out above the page.
+        Assert.Matches(new Regex(@"\.tabs-page \{[^}]*display: flow-root;"), MobileProjectFiles.Read("wwwroot", "app.css"));
+    }
+
+    [Fact]
     public void Wifi_WithAVpn_CountsAsNoWifi()
     {
         var wifi = MobileProjectFiles.Read("Platforms", "Android", "Connect", "AndroidCurrentWifi.cs");

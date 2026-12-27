@@ -9,9 +9,10 @@ using PhotoLibrary.VisualChecks.Windows;
 namespace PhotoLibrary.VisualChecks.Checks;
 
 /// <summary>
-/// Task 4.9: phones find the server again by themselves. Part A runs on this PC, Part C (<c>FindServerCheck.Emulator.cs</c>) on the Android emulator;
-/// Part B (the Oppo on the real Wi-Fi) comes with task 4.9f. Which part runs: <c>PL_CHECK_49_PARTS</c>, else C when <c>--device</c> names an emulator and A
-/// when it does not. Part A (no phone, no Administrator): a real server process
+/// Task 4.9: phones find the server again by themselves. Part A runs on this PC, Part C (<c>FindServerCheck.Emulator.cs</c>) on the Android emulator,
+/// Part B (<c>PhoneBackupAccessCheck.NewAddress.cs</c>) on a real phone on the home Wi-Fi, with the owner there. Which part runs:
+/// <c>PL_CHECK_49_PARTS</c>, else C when <c>--device</c> names an emulator, B when it names a phone, and A without a device.
+/// Part A (no phone, no Administrator): a real server process
 /// on an empty temp folder (<see cref="TempServer"/>, prefix <c>4.9-</c>, port of <c>--server</c>) announces itself on the REAL home network, and
 /// <see cref="MdnsListener"/> plays the phone.
 /// <list type="number">
@@ -34,7 +35,7 @@ public sealed partial class FindServerCheck : IVisualCheck
 
     public string Name => "4.9";
 
-    public string Description => "Finding the server: Part A, the server announces itself on the home network (type, id and port only), answers questions, says goodbye; never in setup or \"library not found\" mode. Part C (--device emulator-5554): the app refuses every wrong server";
+    public string Description => "Finding the server: Part A, the server announces itself on the home network (type, id and port only), answers questions, says goodbye; never in setup or \"library not found\" mode. Part B (--device <phone>, the owner is there): a real phone finds the server at a new port and a new address by itself, and refuses fakes. Part C (--device emulator-5554): the app refuses every wrong server";
 
     public bool NeedsLogin => false;
 
@@ -43,13 +44,13 @@ public sealed partial class FindServerCheck : IVisualCheck
     {
         if (string.IsNullOrWhiteSpace(fromVariable))
         {
-            return [device is not null && Phone.Emulator.IsEmulator(device) ? "C" : "A"];
+            return [device is null ? "A" : Phone.Emulator.IsEmulator(device) ? "C" : "B"];
         }
 
         var parts = fromVariable.ToUpperInvariant().Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-        return parts.Length > 0 && parts.All(part => part is "A" or "C")
+        return parts.Length > 0 && parts.All(part => part is "A" or "B" or "C")
             ? parts
-            : throw new VisualCheckException("PL_CHECK_49_PARTS can hold A and C (Part B comes with task 4.9f).");
+            : throw new VisualCheckException("PL_CHECK_49_PARTS can hold A, B and C.");
     }
 
     public async Task RunAsync(CheckRun run, DevApi? api, CancellationToken cancellationToken)
@@ -59,6 +60,11 @@ public sealed partial class FindServerCheck : IVisualCheck
         if (parts.Contains("A"))
         {
             await PartAAsync(run, cancellationToken);
+        }
+
+        if (parts.Contains("B"))
+        {
+            await PhoneBackupAccessCheck.RunNewAddressAsync(run, cancellationToken);
         }
 
         if (parts.Contains("C"))

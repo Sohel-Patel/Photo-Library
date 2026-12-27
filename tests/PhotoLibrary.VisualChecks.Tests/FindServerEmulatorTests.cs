@@ -11,14 +11,14 @@ public sealed class FindServerEmulatorTests
 {
     [Theory]
     [InlineData(null, null, "A")]
-    [InlineData(null, "DM9PU8JRDEEIBQOF", "A")]
+    [InlineData(null, "DM9PU8JRDEEIBQOF", "B")]
     [InlineData(null, "emulator-5554", "C")]
-    [InlineData("a, c", null, "A,C")]
+    [InlineData("a, b, c", null, "A,B,C")]
     public void Parts_FitTheDevice(string? variable, string? device, string expected) =>
         Assert.Equal(expected, string.Join(",", FindServerCheck.ChooseParts(variable, device)));
 
     [Fact]
-    public void Parts_ThatDoNotExist_AreAnError() => Assert.Throws<VisualCheckException>(() => FindServerCheck.ChooseParts("B", null));
+    public void Parts_ThatDoNotExist_AreAnError() => Assert.Throws<VisualCheckException>(() => FindServerCheck.ChooseParts("D", null));
 
     [Fact]
     public void SearchLines_AreFoundInTheAppsLog()

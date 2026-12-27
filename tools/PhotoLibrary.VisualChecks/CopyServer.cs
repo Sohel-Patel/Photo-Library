@@ -94,9 +94,10 @@ public sealed class CopyServer : IAsyncDisposable
     /// <param name="acceptLibraryNotFound">
     /// Task 4.2c: the server counts as started when <c>server/info</c> answers 503 (the "library not found" mode), not only 200.
     /// </param>
+    /// <param name="port">Task 4.9f: exactly this port (one that the firewall lets a phone reach); nothing may answer there. Without it a free one.</param>
     public static async Task<CopyServer> StartAsync(
         string repoRoot, StorageCopy copy, IEnumerable<string> extraArguments, CancellationToken cancellationToken,
-        string? libraryId = null, bool acceptLibraryNotFound = false)
+        string? libraryId = null, bool acceptLibraryNotFound = false, int? port = null)
     {
         EnsureInsideTempFolder(copy.StorageRoot, StorageCopy.DefaultParent);
 
@@ -109,10 +110,15 @@ public sealed class CopyServer : IAsyncDisposable
 
         await File.WriteAllTextAsync(copy.ConfigFile, ConfigText(libraryId), cancellationToken);
 
-        var port = PublishedServer.FindFreePort();
-        var address = new Uri($"http://localhost:{port}/");
+        if (port is { } wanted && !await NothingAnswersAsync(wanted))
+        {
+            throw new VisualCheckException($"Something already answers on port {wanted}. Stop it, then run this check again.");
+        }
+
+        var ownPort = port ?? PublishedServer.FindFreePort();
+        var address = new Uri($"http://localhost:{ownPort}/");
         var logFile = copy.NextLogFile();
-        var (process, log) = StartProcess(repoRoot, logFile, BuildArguments(copy.ConfigFile, copy.StorageRoot, port, extraArguments), serverExe);
+        var (process, log) = StartProcess(repoRoot, logFile, BuildArguments(copy.ConfigFile, copy.StorageRoot, ownPort, extraArguments), serverExe);
         var server = new CopyServer(copy, address, process, log, logFile);
         try
         {
@@ -249,6 +255,12 @@ public sealed class CopyServer : IAsyncDisposable
             return [];
         }
     }
+
+    /// <summary>
+    /// The lines that were written after an earlier <see cref="ReadLog"/>. The last piece of that earlier reading was the empty (or half) line after the last
+    /// line break, so the first new line stands in its place: "skip as many as before" would lose it (found in gate 4.9f).
+    /// </summary>
+    public static IEnumerable<string> LinesAfter(IReadOnlyList<string> earlier, IReadOnlyList<string> now) => now.Skip(Math.Max(0, earlier.Count - 1));
 
     private string LastLogLines() =>
         "Last log lines: " + string.Join(" | ", ReadLog().TakeLast(5).Select(line => line.Trim()));

@@ -354,6 +354,27 @@ public sealed class ServerFinderTests
     }
 
     [Fact]
+    public async Task DifferentServer_ShortlyAfterASearch_WaitsForTheNextSearch_ThenConnectScreen()
+    {
+        // Found by check 4.9 Part C in gate 4.9f: the regular check met the other server less than a minute after the last search.
+        using var phone = await FinderTestApp.StartAsync();
+        phone.HomeServerIsOff();
+        await phone.SearchAsync();
+        phone.Server.UnreachableHosts.Clear();
+        phone.Server.ServerIdByHost[FinderTestApp.HomeHost] = ConnectTestApp.OtherServerId;
+
+        await phone.PassAsync(TimeSpan.FromSeconds(31)); // a regular check, too early for a new search
+        Assert.Equal(1, phone.Discovery.Searches);
+        Assert.Empty(phone.DifferentServerMessages);
+        Assert.Equal(ServerStatus.Off, phone.Watch.Status);
+
+        await phone.PassAsync(TimeSpan.FromSeconds(32)); // the minute is over: the search, and only then the message
+        Assert.Equal(2, phone.Discovery.Searches);
+        Assert.Single(phone.DifferentServerMessages);
+        await phone.AssertNothingChangedAsync();
+    }
+
+    [Fact]
     public async Task DifferentServerAtTheOldAddress_AndOursAtANewOne_IsFoundWithoutAMessage()
     {
         using var phone = await FinderTestApp.StartAsync();
