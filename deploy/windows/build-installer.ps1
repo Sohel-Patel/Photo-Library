@@ -38,6 +38,7 @@ if (-not $exeVersion.StartsWith($version)) {
 }
 
 # No installer without our FFmpeg, its source and its licences (task 4.8c).
+& (Join-Path $PSScriptRoot 'assert-no-dev-files.ps1') -Folder $Source
 & (Join-Path $PSScriptRoot 'assert-ffmpeg-folder.ps1') -Folder (Join-Path $Source 'ffmpeg')
 
 # Inno Setup's compiler: -Iscc, PL_ISCC, then the usual install folders (per user and for all users).

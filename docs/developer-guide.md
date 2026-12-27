@@ -1098,7 +1098,7 @@ The folder is copied to a USB stick, and since 0.3.0 it is also published on Git
       `ApplicationDisplayVersion` is `x.y`; `ApplicationVersion` is a whole number; and, when git tags `v<version>` of
       earlier releases exist, the code is **higher** than theirs (or equal to the tag of the same version: a rebuild);
       `PL_DEV_USER` and `PL_DEV_PASSWORD` are set.
-   2. `publish.ps1` (3.3b; it stops when the web app is trimmed), then **the gate (2b): check 4.6 Part A on the published
+   2. `publish.ps1` (3.3b; it stops when the web app is trimmed or a developer-only file is left, for example `config.development.json`: `assert-no-dev-files.ps1`, which `build-installer.ps1` runs too), then **the gate (2b): check 4.6 Part A on the published
       exe** (`PL_SERVER_EXE` = `artifacts\windows\server\PhotoLibrary.Server.exe`, `PL_CHECK_46_PARTS=A`; its own small temp
       server on this computer only, headless Chrome; both variables are put back after). Any failed step stops the release
       ("Check 4.6 Part A failed on the published server"; screenshots in `.local\shots\4.6`). Then **check 4.1 Part A** on the published exe (never Part B: the owner variable is emptied;

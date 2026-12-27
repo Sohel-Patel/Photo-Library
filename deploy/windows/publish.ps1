@@ -54,11 +54,13 @@ if ($checkedFiles -lt 50) { throw "Only $checkedFiles web app framework files we
 Write-Host "Web app: $checkedFiles framework files checked, none is trimmed."
 
 
-# Files that are for developers only (the Blazor debug helper, the dev settings that point at .devdata) stay out of the installer.
-foreach ($name in 'BlazorDebugProxy', 'appsettings.Development.json') {
+# Files that are for developers only (the Blazor debug helper, the dev settings that point at .devdata, the ID of the test library) stay
+# out of the installer.
+foreach ($name in 'BlazorDebugProxy', 'appsettings.Development.json', 'config.development.json') {
     $path = Join-Path $Output $name
     if (Test-Path $path) { Remove-Item $path -Recurse -Force }
 }
+& (Join-Path $PSScriptRoot 'assert-no-dev-files.ps1') -Folder $Output
 $exe = Join-Path $Output 'PhotoLibrary.Server.exe'
 if (-not (Test-Path $exe)) { throw "Publish finished but $exe is missing." }
 # FFmpeg in its own folder next to the server: the server looks there (FfmpegLocator), so the Windows service finds it with no
