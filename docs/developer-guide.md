@@ -1072,7 +1072,7 @@ keytool **asks** for the password and your name fields. (`-validity 10000` is ab
 ### 8.6 Releasing a version for a USB stick (task 4.4b)
 
 One script makes everything a family PC and phone need: the Windows installer, the signed APK, the README and the checksums.
-No GitHub Releases (owner's answer Q7): the folder is copied to a USB stick.
+The folder is copied to a USB stick, and since 0.3.0 it is also published on GitHub (8.7; this replaces the owner's old answer Q7).
 
 1. **Raise the numbers** (all three, in one commit with your changes):
    - `<Version>` in `Directory.Build.props` (`0.1.0` → for example `0.1.1`): the installer file name, `server/info`.
@@ -1131,6 +1131,29 @@ No GitHub Releases (owner's answer Q7): the folder is copied to a USB stick.
    `-t:Install` on a family phone.
 
 Check 4.1 Part B (the real installer on a PC) can be run on the built installer with the owner present (section 7.3).
+
+### 8.7 Publishing on GitHub Releases
+
+**Rule: publish as a pre-release, then mark it final after testing.** The repository is public: everybody can download the files.
+
+1. The release is built, checked and tagged (8.6), and the tag is pushed.
+2. **Look for secrets and personal data** in the installer's files (`artifacts\windows\server`) and in the unpacked APK: no signing key, password,
+   token, e-mail address or user-profile path. The programs inside the APK are compressed: unpack them before you search. Look at the certificate
+   too (`apksigner verify --print-certs`): everybody can read the name and the place in it.
+3. Zip `NOTICE.txt`, `licenses\` and `source\` of `artifacts\windows\server\ffmpeg` as `FFmpeg-<version>-source-and-licences.zip`.
+4. The GitHub CLI lives in `.local\tools\gh` (git-ignored; check its SHA-256 after the download). Keep its login there too, in this window only:
+
+   ```powershell
+   $env:GH_CONFIG_DIR = "$PWD\.local\tools\gh\config"
+   .\.local\tools\gh\bin\gh.exe auth login --hostname github.com --git-protocol https --web --insecure-storage
+   ```
+
+   `--insecure-storage` keeps the login as a plain file in that folder, not in Windows. So log out when you are done: `gh auth logout`.
+5. Publish as a pre-release: `gh release create v<version> <files> --verify-tag --prerelease --title "PhotoLibrary <version> (test version)" --notes-file <notes>`.
+   Files: installer, APK, `README.md`, `SHA256SUMS.txt`, the FFmpeg zip.
+6. Download the files again and compare their checksums with `SHA256SUMS.txt`.
+7. **Test it** on the family PC and the phones. Only then mark it final: `gh release edit v<version> --prerelease=false --latest`. If the test finds a
+   problem, leave it as a pre-release and publish a new version. Never replace the files of a published version.
 
 ---
 
