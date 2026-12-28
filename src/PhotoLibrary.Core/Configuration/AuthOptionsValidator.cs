@@ -78,6 +78,16 @@ public sealed class AuthOptionsValidator : IValidateOptions<AuthOptions>
             errors.Add($"Auth:ProofAttemptsPerMinute must be between 1 and 10000, but it is {options.ProofAttemptsPerMinute}.");
         }
 
+        if (options.RecoveryAttemptsPerMinute is < 1 or > 100)
+        {
+            errors.Add($"Auth:RecoveryAttemptsPerMinute must be between 1 and 100, but it is {options.RecoveryAttemptsPerMinute}.");
+        }
+
+        if (options.AccountGateRefreshSeconds is < 1 or > 3600)
+        {
+            errors.Add($"Auth:AccountGateRefreshSeconds must be between 1 and 3600, but it is {options.AccountGateRefreshSeconds}.");
+        }
+
         return errors.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(errors);
     }
 }

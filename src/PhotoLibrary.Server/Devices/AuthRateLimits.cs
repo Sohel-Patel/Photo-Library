@@ -10,7 +10,7 @@ namespace PhotoLibrary.Server.Devices;
 /// <summary>
 /// Limits on the endpoints that let someone in without a login: <c>POST /api/v1/devices/pair</c> (a phone logs in with a
 /// QR code), <c>POST /api/v1/auth/login</c> (a password) and the two invite endpoints (<c>invites/peek</c>, <c>invites/accept</c>:
-/// a new family member), and on <c>POST /api/v1/server/prove</c> (the server proves who it is, task 4.9). From one network address, at most <c>Auth:PairAttemptsPerMinute</c> / <c>Auth:LoginAttemptsPerMinute</c> /
+/// a new family member), and on <c>POST /api/v1/server/prove</c> (the server proves who it is, task 4.9) and <c>POST /api/v1/auth/recover</c> (the admin's recovery code, task 4.10, <c>Auth:RecoveryAttemptsPerMinute</c>). From one network address, at most <c>Auth:PairAttemptsPerMinute</c> / <c>Auth:LoginAttemptsPerMinute</c> /
 /// <c>Auth:InviteAttemptsPerMinute</c> / <c>Auth:ProofAttemptsPerMinute</c> tries per minute are answered; more get 429 with a
 /// <c>Retry-After</c> header. Every try counts, right or wrong. Pairing, login, the invites and the proof each have their own counter.
 /// <para>
@@ -33,6 +33,9 @@ public static class AuthRateLimits
     /// <summary>The name of the policy that <c>ServerEndpoints</c> puts on <c>POST server/prove</c>.</summary>
     public const string ProofPolicy = "proof";
 
+    /// <summary>The name of the policy that <c>AuthEndpoints</c> puts on <c>POST auth/recover</c> (the admin's recovery code, task 4.10).</summary>
+    public const string RecoverPolicy = "recover";
+
     public const string TooManyTriesMessage = "Too many tries. Wait a minute and try again.";
 
     public static IServiceCollection AddAuthRateLimits(this IServiceCollection services)
@@ -48,6 +51,8 @@ public static class AuthRateLimits
                 PerClient(httpContext, options => options.InviteAttemptsPerMinute));
             limiter.AddPolicy(ProofPolicy, httpContext =>
                 PerClient(httpContext, options => options.ProofAttemptsPerMinute));
+            limiter.AddPolicy(RecoverPolicy, httpContext =>
+                PerClient(httpContext, options => options.RecoveryAttemptsPerMinute));
 
             limiter.OnRejected = async (context, cancellationToken) =>
             {
@@ -63,6 +68,7 @@ public static class AuthRateLimits
                     LoginPolicy => "Login",
                     InvitePolicy => "Invite",
                     ProofPolicy => "Server proof",
+                    RecoverPolicy => "Recovery",
                     _ => "Pairing",
                 };
                 http.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(AuthRateLimits))

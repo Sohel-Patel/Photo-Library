@@ -26,6 +26,7 @@ public sealed class AccessLevelTests
         ["POST /api/v1/setup/storage"] = Open,
         ["POST /api/v1/auth/login"] = Open,
         ["POST /api/v1/auth/refresh"] = Open,
+        ["POST /api/v1/auth/recover"] = Open, // the admin's recovery code is the proof (task 4.10)
         ["POST /api/v1/devices/pair"] = Open,
         ["POST /api/v1/invites/peek"] = Open,
         ["POST /api/v1/invites/accept"] = Open,
@@ -73,6 +74,8 @@ public sealed class AccessLevelTests
         ["POST /api/v1/admin/users/{id:guid}/password"] = AccessPolicies.AdminOnly,
         ["POST /api/v1/admin/users/{id:guid}/sign-out"] = AccessPolicies.AdminOnly,
         ["DELETE /api/v1/admin/users/{id:guid}"] = AccessPolicies.AdminOnly,
+        ["GET /api/v1/admin/recovery-code"] = AccessPolicies.AdminOnly,
+        ["POST /api/v1/admin/recovery-code"] = AccessPolicies.AdminOnly,
     };
 
     [Fact]

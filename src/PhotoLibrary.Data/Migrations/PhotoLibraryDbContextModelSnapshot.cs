@@ -195,6 +195,19 @@ namespace PhotoLibrary.Data.Migrations
                     b.Property<long?>("QuotaBytes")
                         .HasColumnType("INTEGER");
 
+                    b.Property<DateTime?>("RecoveryCodeCreatedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RecoveryCodeHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("RecoveryFailedCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("RecoveryLockoutEndUtc")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("SecurityStamp")
                         .HasColumnType("TEXT");
 

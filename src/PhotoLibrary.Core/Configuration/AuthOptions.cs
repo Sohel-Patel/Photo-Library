@@ -64,4 +64,16 @@ public sealed class AuthOptions
     /// no login, and every answer costs the server a signature.
     /// </summary>
     public int ProofAttemptsPerMinute { get; set; }
+
+    /// <summary>
+    /// The most tries per minute (from one network address) that <c>auth/recover</c> (the admin's recovery code, task 4.10) accepts,
+    /// right or wrong. More get 429. A second wall next to the recovery's own lockout of the account.
+    /// </summary>
+    public int RecoveryAttemptsPerMinute { get; set; }
+
+    /// <summary>
+    /// How old an account's entry in the in-memory account gate may get before it is read from the database again (task 4.10, Q4).
+    /// So a change made by another program (the reset of the admin password on the server PC) works within this time.
+    /// </summary>
+    public int AccountGateRefreshSeconds { get; set; }
 }

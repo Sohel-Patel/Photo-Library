@@ -36,24 +36,7 @@ public static class AuthSetup
         services.AddIdentityCore<AppUser>()
             .AddRoles<IdentityRole<Guid>>()
             .AddEntityFrameworkStores<PhotoLibraryDbContext>();
-        services.AddOptions<IdentityOptions>().Configure<IOptions<AuthOptions>>((identity, auth) =>
-        {
-            // The only password rule is the length (decided in the plan).
-            identity.Password.RequiredLength = auth.Value.MinPasswordLength;
-            identity.Password.RequireDigit = false;
-            identity.Password.RequireLowercase = false;
-            identity.Password.RequireUppercase = false;
-            identity.Password.RequireNonAlphanumeric = false;
-            identity.Password.RequiredUniqueChars = 1;
-
-            // Identity's own list has no space. Family names such as "Anna B" need one (task 4.6b, Q8). Nothing else is added;
-            // the stricter rules for family names are in MemberNameRules.
-            identity.User.AllowedUserNameCharacters += " ";
-
-            identity.Lockout.AllowedForNewUsers = true;
-            identity.Lockout.MaxFailedAccessAttempts = auth.Value.MaxFailedLogins;
-            identity.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(auth.Value.LockoutMinutes);
-        });
+        services.AddOptions<IdentityOptions>().Configure<IOptions<AuthOptions>>((identity, auth) => IdentityRules.Configure(identity, auth.Value));
 
         services.AddSingleton<SigningKey>();
         services.AddHostedService<SigningKeyHostedService>();
@@ -116,6 +99,7 @@ public static class AuthSetup
         services.AddSingleton<AccountGate>();
         services.AddScoped<AccountStateService>();
         services.AddScoped<PasswordService>();
+        services.AddScoped<RecoveryCodeService>();
         services.AddSingleton<SetupLock>();
         services.AddScoped<SetupService>();
         services.AddScoped<TokenIssuer>();

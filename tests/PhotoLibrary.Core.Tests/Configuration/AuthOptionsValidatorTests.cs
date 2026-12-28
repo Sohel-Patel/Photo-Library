@@ -21,6 +21,8 @@ public class AuthOptionsValidatorTests
         InviteMinutes = 60,
         InviteAttemptsPerMinute = 10,
         ProofAttemptsPerMinute = 20,
+        RecoveryAttemptsPerMinute = 5,
+        AccountGateRefreshSeconds = 30,
     };
 
     [Fact]
@@ -180,7 +182,7 @@ public class AuthOptionsValidatorTests
     {
         var result = Validator.Validate(null, new AuthOptions()); // everything is 0
 
-        Assert.Equal(13, result.Failures!.Count());
+        Assert.Equal(15, result.Failures!.Count());
     }
 
     [Theory]
@@ -221,5 +223,33 @@ public class AuthOptionsValidatorTests
 
         Assert.True(result.Failed);
         Assert.Contains("Auth:InviteAttemptsPerMinute", result.FailureMessage);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(101)]
+    public void RecoveryAttemptsPerMinute_OutOfRange_IsAnError(int attempts)
+    {
+        var options = ValidOptions();
+        options.RecoveryAttemptsPerMinute = attempts;
+
+        var result = Validator.Validate(null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains("Auth:RecoveryAttemptsPerMinute", result.FailureMessage);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(3601)]
+    public void AccountGateRefreshSeconds_OutOfRange_IsAnError(int seconds)
+    {
+        var options = ValidOptions();
+        options.AccountGateRefreshSeconds = seconds;
+
+        var result = Validator.Validate(null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains("Auth:AccountGateRefreshSeconds", result.FailureMessage);
     }
 }

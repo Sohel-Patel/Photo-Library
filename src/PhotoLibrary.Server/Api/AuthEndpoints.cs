@@ -16,6 +16,9 @@ internal static class AuthEndpoints
         auth.MapPost("/login", LoginAsync).AllowAnonymous().RequireRateLimiting(AuthRateLimits.LoginPolicy);
         auth.MapPost("/refresh", RefreshAsync).AllowAnonymous();
 
+        // "Forgot password?" with the admin's recovery code (task 4.10). No login: the code is the proof. Its own limit per address.
+        auth.MapPost("/recover", RecoverAsync).AllowAnonymous().RequireRateLimiting(AuthRateLimits.RecoverPolicy);
+
         // Any logged-in account, the admin too.
         auth.MapGet("/me", MeAsync).RequireAuthorization(AccessPolicies.AnyAccount);
         auth.MapPost("/logout", LogoutAsync).RequireAuthorization(AccessPolicies.AnyAccount); // it says which device logs out
@@ -76,6 +79,26 @@ internal static class AuthEndpoints
             request,
             cancellationToken);
         return result.FieldErrors is { } errors ? TypedResults.ValidationProblem(errors) : TypedResults.NoContent();
+    }
+
+    /// <summary>
+    /// 200 with the NEW recovery code: the admin password is set and every admin login is signed out. 400 with the field <c>newPassword</c>:
+    /// the new password is not accepted (the code is NOT used up). 400 with <see cref="RecoveryTexts.NotRight"/>: one answer for every other refusal.
+    /// </summary>
+    private static async Task<Results<Ok<RecoverResponse>, ValidationProblem, ProblemHttpResult>> RecoverAsync(
+        RecoverRequest request, HttpContext http, RecoveryCodeService recovery, CancellationToken cancellationToken)
+    {
+        var address = http.Connection.RemoteIpAddress;
+        var client = address is null ? "unknown" : (address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address).ToString();
+        var result = await recovery.RecoverAsync(request, client, cancellationToken);
+        if (result.FieldErrors is { } errors)
+        {
+            return TypedResults.ValidationProblem(errors);
+        }
+
+        return result.NewCode is { } code
+            ? TypedResults.Ok(new RecoverResponse(code))
+            : TypedResults.Problem(statusCode: StatusCodes.Status400BadRequest, title: RecoveryTexts.NotRight);
     }
 
     private static async Task<Ok<CurrentUserResponse>> MeAsync(ClaimsPrincipal user, PhotoLibraryDbContext db, CancellationToken cancellationToken)

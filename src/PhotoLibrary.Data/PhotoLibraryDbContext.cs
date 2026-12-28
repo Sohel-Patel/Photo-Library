@@ -24,6 +24,9 @@ public class PhotoLibraryDbContext(DbContextOptions<PhotoLibraryDbContext> optio
     {
         base.OnModelCreating(builder); // creates the Identity tables
 
+        // Task 4.10: only the hash of the admin's recovery code (64 hex characters).
+        builder.Entity<AppUser>().Property(u => u.RecoveryCodeHash).HasMaxLength(64);
+
         builder.Entity<Asset>(asset =>
         {
             asset.Property(a => a.Sha256).HasMaxLength(64);

@@ -75,6 +75,19 @@ public sealed class OldDatabaseTests : IDisposable
     }
 
     [Fact]
+    public async Task OldDatabase_GetsTheRecoveryColumns_AsEmpty()
+    {
+        // Task 4.10: every old account has no recovery code and no wrong tries after the update.
+        var file = CopyOfOldFile();
+
+        await MigrateToNewestAsync(file);
+
+        Assert.Equal("0", (await ReadColumn(file,
+            "SELECT COUNT(*) FROM AspNetUsers WHERE RecoveryCodeHash IS NOT NULL OR RecoveryCodeCreatedAtUtc IS NOT NULL OR RecoveryLockoutEndUtc IS NOT NULL OR RecoveryFailedCount <> 0")).Single());
+        Assert.NotEqual("0", (await ReadColumn(file, "SELECT COUNT(*) FROM AspNetUsers")).Single());
+    }
+
+    [Fact]
     public async Task OldDatabase_CanBeMigratedTwice_WithoutChange()
     {
         var file = CopyOfOldFile();

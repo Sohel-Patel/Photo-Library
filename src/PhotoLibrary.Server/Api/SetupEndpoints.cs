@@ -31,11 +31,11 @@ internal static class SetupEndpoints
     }
 
     /// <summary>
-    /// 201: the first account was created and is an Admin.
+    /// 201: the first account was created and is an Admin. The body holds its first recovery code (task 4.10), shown once.
     /// 400: bad user name or password (e.g. too short).
     /// 409: setup was already done.
     /// </summary>
-    private static async Task<Results<Created, ValidationProblem, ProblemHttpResult>> SetupAsync(
+    private static async Task<Results<Created<SetupResponse>, ValidationProblem, ProblemHttpResult>> SetupAsync(
         SetupRequest request, SetupService setup, CancellationToken cancellationToken)
     {
         var result = await setup.CreateFirstAdminAsync(request, cancellationToken);
@@ -45,7 +45,7 @@ internal static class SetupEndpoints
             return TypedResults.Problem(statusCode: StatusCodes.Status409Conflict, title: "Setup is already done.");
         }
 
-        return result.Created ? TypedResults.Created() : TypedResults.ValidationProblem(result.Errors);
+        return result.Created ? TypedResults.Created((string?)null, new SetupResponse(result.RecoveryCode!)) : TypedResults.ValidationProblem(result.Errors);
     }
 
     /// <summary>200 with what the wizard needs (the storage folder and its free space), or 409 when setup is done.</summary>

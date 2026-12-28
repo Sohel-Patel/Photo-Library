@@ -25,4 +25,19 @@ public class AppUser : IdentityUser<Guid>
 
     /// <summary>When the account was made. Null for accounts made before version 0.2.0.</summary>
     public DateTime? CreatedAtUtc { get; set; }
+
+    /// <summary>
+    /// SHA-256 of the admin's recovery code (task 4.10; 64 lowercase hex characters), never the code itself.
+    /// Null for members and for an admin that has no code yet.
+    /// </summary>
+    public string? RecoveryCodeHash { get; set; }
+
+    /// <summary>When the current recovery code was made. Null when there is none.</summary>
+    public DateTime? RecoveryCodeCreatedAtUtc { get; set; }
+
+    /// <summary>Wrong recovery codes in a row. Its own counter: a wrong code never locks the normal login.</summary>
+    public int RecoveryFailedCount { get; set; }
+
+    /// <summary>Until when the recovery is locked after too many wrong codes. Null when it is not locked.</summary>
+    public DateTime? RecoveryLockoutEndUtc { get; set; }
 }

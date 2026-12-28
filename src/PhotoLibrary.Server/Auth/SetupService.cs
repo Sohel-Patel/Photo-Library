@@ -10,9 +10,10 @@ using PhotoLibrary.Server.Settings;
 namespace PhotoLibrary.Server.Auth;
 
 /// <summary>The result of a setup request.</summary>
-public sealed record SetupResult(bool Created, bool AlreadyDone, IDictionary<string, string[]> Errors)
+/// <param name="RecoveryCode">The admin's first recovery code (task 4.10), shown once by the wizard. Only when <paramref name="Created"/>.</param>
+public sealed record SetupResult(bool Created, bool AlreadyDone, IDictionary<string, string[]> Errors, string? RecoveryCode = null)
 {
-    public static readonly SetupResult Success = new(true, false, new Dictionary<string, string[]>());
+    public static SetupResult Success(string recoveryCode) => new(true, false, new Dictionary<string, string[]>(), recoveryCode);
     public static readonly SetupResult SetupAlreadyDone = new(false, true, new Dictionary<string, string[]>());
     public static SetupResult Invalid(IDictionary<string, string[]> errors) => new(false, false, errors);
 }
@@ -65,7 +66,9 @@ public sealed class SetupService(
             await EnsureRoleExistsAsync(Roles.Admin);
             await EnsureRoleExistsAsync(Roles.User);
 
-            var user = new AppUser { UserName = request.UserName.Trim(), CreatedAtUtc = time.GetUtcNow().UtcDateTime };
+            var now = time.GetUtcNow().UtcDateTime;
+            var user = new AppUser { UserName = request.UserName.Trim(), CreatedAtUtc = now };
+            var recoveryCode = RecoveryCodeService.AssignFirstCode(user, now); // only its hash is saved (task 4.10)
             var created = await userManager.CreateAsync(user, request.Password);
             if (!created.Succeeded)
             {
@@ -81,7 +84,7 @@ public sealed class SetupService(
             logger.LogInformation(
                 "Setup done. Admin account '{UserName}' created. Server name: '{ServerName}', storage limit: {StorageLimit}",
                 user.UserName, serverName, request.MaxStorageGb is { } gb ? $"{gb} GB" : "none");
-            return SetupResult.Success;
+            return SetupResult.Success(recoveryCode);
         }
         finally
         {

@@ -20,6 +20,9 @@ internal static class AdminEndpoints
 
         // Only admins: the users page (task 4.6e).
         AdminUserEndpoints.Map(admin);
+
+        // Only admins: the admin's own recovery code (task 4.10).
+        AdminRecoveryEndpoints.Map(admin);
     }
 
     /// <summary>200 with counts and problems of the whole library. 401 without a login, 403 for a user who is not an admin.</summary>

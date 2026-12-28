@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using PhotoLibrary.Core.Configuration;
 using PhotoLibrary.Contracts.Auth;
 using PhotoLibrary.Data;
 
@@ -39,18 +41,19 @@ public enum TokenRefusal
 /// access token, and by every signed file link. That is what makes "turn off" and "sign out of all phones" work at once:
 /// an access token cannot be revoked, so the server looks at the account each time. A user is read from the database the
 /// first time it is asked for; <see cref="AccountStateService"/> (the only code that changes these facts) calls
-/// <see cref="RefreshAsync"/> in the same process right after the change.
+/// <see cref="RefreshAsync"/> in the same process right after the change. A change made by ANOTHER program (the reset of the admin
+/// password on the server PC, task 4.10) is seen because an entry older than <c>Auth:AccountGateRefreshSeconds</c> is read again (Q4).
 /// </summary>
-public sealed class AccountGate(IServiceScopeFactory scopes)
+public sealed class AccountGate(IServiceScopeFactory scopes, TimeProvider time, IOptionsMonitor<AuthOptions> auth)
 {
     /// <summary>The claim in an access token that holds the sign-out epoch it was made in (<see cref="TokenIssuer"/>).</summary>
     public const string EpochClaim = "ep";
 
-    private readonly ConcurrentDictionary<Guid, AccountState> _table = new();
+    private readonly ConcurrentDictionary<Guid, Entry> _table = new();
 
     /// <summary>The state of an account, or null when there is no such account.</summary>
     public async Task<AccountState?> GetAsync(Guid userId, CancellationToken cancellationToken) =>
-        _table.TryGetValue(userId, out var state) ? state : await RefreshAsync(userId, cancellationToken);
+        _table.TryGetValue(userId, out var entry) && !IsOld(entry) ? entry.State : await RefreshAsync(userId, cancellationToken);
 
     /// <summary>Reads the account from the database again (after a change). Null, and forgotten, when it is gone.</summary>
     public async Task<AccountState?> RefreshAsync(Guid userId, CancellationToken cancellationToken)
@@ -73,7 +76,7 @@ public sealed class AccountGate(IServiceScopeFactory scopes)
                              where ur.UserId == userId && r.Name == Roles.Admin
                              select ur.UserId).AnyAsync(cancellationToken);
         var state = new AccountState(isAdmin ? Roles.Admin : Roles.User, user.DisabledAtUtc, EpochOf(user.SignedOutAtUtc));
-        _table[userId] = state;
+        _table[userId] = new Entry(state, time.GetUtcNow());
         return state;
     }
 
@@ -84,7 +87,7 @@ public sealed class AccountGate(IServiceScopeFactory scopes)
     /// The epoch for a signed link, from memory only (no database): the owner of a link is the person whose request makes it,
     /// and that request's token was just checked by <see cref="CheckTokenAsync"/>, which loaded the account.
     /// </summary>
-    public long EpochOfCached(Guid userId) => _table.TryGetValue(userId, out var state) ? state.Epoch : 0;
+    public long EpochOfCached(Guid userId) => _table.TryGetValue(userId, out var entry) ? entry.State.Epoch : 0;
 
     /// <summary>Is the owner of a signed file link allowed to open files now? The caller still checks the signature (with <see cref="AccountState.Epoch"/>).</summary>
     public async Task<AccountState?> GetForLinkAsync(Guid ownerId, CancellationToken cancellationToken)
@@ -121,4 +124,10 @@ public sealed class AccountGate(IServiceScopeFactory scopes)
 
         return principal.FindFirstValue(AuthClaims.Role) == state.Role ? TokenRefusal.None : TokenRefusal.RoleChanged;
     }
+
+    private bool IsOld(Entry entry) =>
+        time.GetUtcNow() - entry.ReadAt >= TimeSpan.FromSeconds(auth.CurrentValue.AccountGateRefreshSeconds);
+
+    /// <summary>An account as it was read, and when.</summary>
+    private sealed record Entry(AccountState State, DateTimeOffset ReadAt);
 }
