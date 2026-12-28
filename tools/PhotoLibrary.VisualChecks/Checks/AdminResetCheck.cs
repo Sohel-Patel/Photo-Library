@@ -14,7 +14,7 @@ namespace PhotoLibrary.VisualChecks.Checks;
 /// It never uses the machine's config file, <c>.devdata</c> or Administrator rights: the Debug build gets the Debug-only switch
 /// <c>--pretend-administrator</c> (refused outside <c>.local</c>), and the passwords are typed into its input. On the published exe
 /// (<c>PL_SERVER_EXE</c>) the switch does not exist: then only the refusals are checked (the real Administrator run is check 4.1
-/// Part B, step B14, on the PC without the family's server).
+/// Part B, steps B12r and B13r, and the owner's hand test, on the PC without the family's server).
 /// </summary>
 public sealed class AdminResetCheck : IVisualCheck
 {
@@ -161,7 +161,7 @@ public sealed class AdminResetCheck : IVisualCheck
             $"published exe: {"--pretend-administrator"} is refused (exit {reset.ExitCode})");
         reset = await RunResetAsync(server, ["never used 123", "never used 123"], cancellationToken, pretend: false);
         run.Check(reset.ExitCode is 5 or 1, $"published exe: without Administrator (from a pipe) it refuses and asks no UAC question (exit {reset.ExitCode})");
-        run.Note("the real Administrator run of the installed program is check 4.1 Part B step B14 (on the PC without the family's server)");
+        run.Note("the real Administrator run of the installed program is check 4.1 Part B steps B12r and B13r and the owner's hand test (on the PC without the family's server)");
     }
 
     private sealed record ResetRun(int ExitCode, string Output);

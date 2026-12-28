@@ -46,3 +46,31 @@ public class AdminResetCheckTests
         Assert.Contains("start.UseShellExecute = false;", code); // the reset reads a pipe: it never starts a UAC prompt from there
     }
 }
+
+/// <summary>Task 4.10e: steps B12r and B13r of check 4.1 Part B (they need the other PC; these tests read the source).</summary>
+public class InstalledResetEntryTests
+{
+    private static string Read(params string[] parts) =>
+        File.ReadAllText(Path.Combine([TempServer.FindRepoRoot(AppContext.BaseDirectory), .. parts]));
+
+    [Fact]
+    public void TheStartMenuEntry_HasTheInstallersName()
+    {
+        var iss = Read("deploy", "windows", "PhotoLibrary.iss");
+
+        Assert.Contains("#define ResetShortcutName \"Reset the admin password\"", iss);
+        Assert.EndsWith(Path.Combine("PhotoLibrary", "Reset the admin password.lnk"), InstalledServiceCheck.ResetShortcut);
+    }
+
+    [Fact]
+    public void PartB_ChecksTheEntryAfterTheUpgrade_AndItsRemovalAfterTheUninstall()
+    {
+        var code = Read("tools", "PhotoLibrary.VisualChecks", "Checks", "InstalledServiceCheck.cs");
+
+        var upgrade = code.IndexOf("await UpgradeAsync();", StringComparison.Ordinal);
+        var entry = code.IndexOf("await ResetEntryAsync();", StringComparison.Ordinal);
+        var uninstall = code.IndexOf("await UninstallStepAsync();", StringComparison.Ordinal);
+        var gone = code.IndexOf("ResetEntryGone();", StringComparison.Ordinal);
+        Assert.True(upgrade < entry && entry < uninstall && uninstall < gone);
+    }
+}

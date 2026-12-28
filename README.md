@@ -54,10 +54,10 @@ Some Windows 11 PCs have **Smart App Control**. It is stricter than the warning 
 Your browser opens `http://localhost:5080`. The page has five steps:
 
 1. **Where should your photos be kept?** Click a drive, or type a folder, for example `D:\PhotoLibrary`. Click **Check this folder**, then **Use this folder**. Pick a folder on a data drive with plenty of free space, not in your user folder.
-2. **Create the admin account.** Choose a user name and a password (at least 8 characters). **This account is only for running the server.** It has no photos, and it can never look at anyone's photos. Choose a name like `admin`, not your own name: you will make your own family account later. **Write the admin password down and keep it safe.** There is only one admin account, and there is no way yet to get a lost admin password back.
+2. **Create the admin account.** Choose a user name and a password (at least 8 characters). **This account is only for running the server.** It has no photos, and it can never look at anyone's photos. Choose a name like `admin`, not your own name: you will make your own family account later. **Write the admin password down and keep it safe.** There is only one admin account. If you forget the password, see "Forgot the admin password" in part 7.
 3. **How much space may it use?** You can set a limit in GB, or leave it empty.
 4. **Name your server.** Any name you like.
-5. **Ready.** The page shows the address of the server for your phone and a link **Invite a family member**. Click **Open the admin pages** to go on.
+5. **Ready.** The page shows your **recovery code**. Write it on paper and keep it safe, away from the PC. With it you can set a new admin password if you forget the old one. It is shown only once. Tick **I have written the code down**. Then the page shows the address of the server for your phone and a link **Invite a family member**. Click **Open the admin pages** to go on.
 
 After step 1 the server restarts by itself for a few seconds. Wait: the page goes on by itself.
 
@@ -175,6 +175,15 @@ The **Report** page shows the numbers of the whole library, and for each person 
 
 **The admin can never see anybody's photos.** The admin account has no photos of its own, and it cannot open, list or download the photos, videos, small pictures or Trash of any family member, on the web or in the app. The admin pages show only names, numbers and sizes, never a file name.
 
+**Forgot the admin password.** You have two ways back in. Your photos, the family accounts and the settings are never changed by them.
+
+1. **You have your recovery code.** Open the web page and click **Forgot password?** under **Log in**. Type the admin user name, the code and a new password twice, then click **Set new password**. The page shows a **new** recovery code: write it down, because the old one does not work any more. Tick **I have written the new code down** and click **Go to login**. Every browser where the admin was logged in is signed out. Log in with the new password.
+2. **You do not have the code, or you forgot the user name too.** Go to the PC where PhotoLibrary runs. Open the Start menu, find **PhotoLibrary**, click **Reset the admin password**, and click **Yes** when Windows asks for permission. The window shows the admin user name. Type a new password twice (you only see `*`), and press Enter. It works while the server is running. When it says **Done**, press Enter to close the window. Then log in, click **Password**, then **Make a new recovery code**, and write the code down.
+
+Only somebody who can sign in to that PC as an Administrator can use the second way. If the window says that the library was not found or that the database looks damaged, nothing was changed: see part 8.
+
+**A family member forgot their password.** The admin uses **Reset password** on the **Users** page (above). On the phone, **Forgot password?** says the same: ask the person who runs the server.
+
 **"This account is turned off."** The app or the web page shows **This account is turned off. Ask the person who runs the server.** It means the admin turned your account off. Nothing is lost. Ask the admin to click **Turn on** on the **Users** page, then log in again with your password.
 
 ## 8. "Your photo library was not found"
@@ -222,6 +231,8 @@ The port is `5080`. To change it:
 **From version 0.2.0 or newer:** run a newer `PhotoLibrary-Setup-<version>.exe`. It replaces the program and keeps your settings and photos. If some videos showed a grey box instead of a picture, the pictures appear by themselves some minutes after the update (reload the page). For the phone, open the newer APK file: the app is updated and keeps its login.
 
 **After updating to 0.3.0 or newer (from an older version):** update the PC **and** every phone, then **open the app once on each phone** at home, with the PC on. The phone gets the server's key then. Only after that can it find the PC at a new address by itself.
+
+**After updating to 0.4.1 or newer (from an older version):** make a recovery code. Log in as the admin, click **Password**, then **Make a new recovery code**, and write it down. Until you do, the **Users** page reminds you.
 
 ### Updating from 0.1.0 (start fresh)
 

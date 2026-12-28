@@ -13,6 +13,8 @@
 ;   - a second firewall rule, "PhotoLibrary discovery" (task 4.9c): UDP 5353, PRIVATE networks and the LOCAL SUBNET only, so
 ;     phones can find the server again when its address changed
 ;   - Modify rights for the service account on %ProgramData%\PhotoLibrary (config file + start-up log)
+;   - a Start menu entry "PhotoLibrary \ Reset the admin password" (task 4.10e): it runs "PhotoLibrary.Server.exe
+;     reset-admin-password", which asks for Administrator itself; the uninstall removes it
 ;   - uninstall: stops and deletes the service, deletes the firewall rules, the Event Log source, the folder rights and
 ;     the Windows profile of the service account (remove-service-profile.ps1);
 ;     it NEVER deletes the photo library or the config file.
@@ -37,6 +39,9 @@
 ; The Windows task that remove-service-profile.ps1 makes when the profile can only go at the next restart; a test checks the name.
 #define ProfileTaskName "PhotoLibrary profile clean-up"
 #define ExeName "PhotoLibrary.Server.exe"
+; The Start menu entry of the admin password reset (task 4.10e) and the word that starts it (AdminPasswordReset.Command); a test checks both.
+#define ResetShortcutName "Reset the admin password"
+#define ResetCommand "reset-admin-password"
 ; The default port of appsettings.json; a test checks it.
 #define DefaultPort "5080"
 
@@ -50,6 +55,8 @@ UninstallDisplayName={#AppName} server
 UninstallDisplayIcon={app}\{#ExeName}
 DefaultDirName={autopf}\{#AppName}
 DisableProgramGroupPage=yes
+; The Start menu folder of the reset entry in [Icons] (no page asks for it).
+DefaultGroupName={#AppName}
 PrivilegesRequired=admin
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -83,6 +90,10 @@ Name: "{commonappdata}\PhotoLibrary"; Flags: uninsneveruninstall
 [Registry]
 ; The Event Log source (what EventLog.CreateEventSource would write; a limited service account cannot create it itself).
 Root: HKLM; Subkey: "SYSTEM\CurrentControlSet\Services\EventLog\Application\{#EventSource}"; ValueType: expandsz; ValueName: "EventMessageFile"; ValueData: "%SystemRoot%\Microsoft.NET\Framework64\v4.0.30319\EventLogMessages.dll"; Flags: uninsdeletekey
+
+[Icons]
+; Task 4.10e: the way back in when the admin password is forgotten. The program asks for Administrator itself (one UAC prompt).
+Name: "{group}\{#ResetShortcutName}"; Filename: "{app}\{#ExeName}"; Parameters: "{#ResetCommand}"; WorkingDir: "{app}"; Comment: "Set a new password for the PhotoLibrary admin account (needs Administrator)"
 
 [Run]
 Filename: "http://localhost:{code:GetPort}/"; Description: "Open the setup page in the browser"; Flags: postinstall shellexec nowait skipifsilent runasoriginaluser

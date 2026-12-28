@@ -26,6 +26,8 @@ namespace PhotoLibrary.VisualChecks.Checks;
 /// <item>B11 a forced kill: the service comes back by itself (the second failure in the hour: after 60 s);</item>
 /// <item>B12 the "ffmpeg" folder is removed (an install like 0.2.1) and two new videos stay waiting; then upgrade (the installer again, WITHOUT
 /// /PORT): config, port and library kept, and the waiting videos get their pictures;</item>
+/// <item>B12r (task 4.10e) the Start menu entry "PhotoLibrary  Reset the admin password" points at the installed program with <c>reset-admin-password</c>; the
+/// installed reset refuses a password from a pipe even as Administrator (the typed reset is the owner's hand step); B13r the uninstall removes the entry;</item>
 /// <item>B13 uninstall: service, rule, Event Log source, "Installed apps" entry and FFmpeg gone; config, originals and thumbnails kept; the
 /// firewall rule for finding the server is gone too, and the service's Windows profile is gone or marked for the next restart (task 4.9c).</item>
 /// </list>
@@ -314,8 +316,12 @@ public sealed partial class InstalledServiceCheck : IVisualCheck
             // ---------- B12 upgrade, over an installation without FFmpeg ----------
             await UpgradeAsync();
 
+            // ---------- B12r the Start menu entry of the admin password reset (task 4.10e) ----------
+            await ResetEntryAsync();
+
             // ---------- B13 uninstall ----------
             await UninstallStepAsync();
+            ResetEntryGone();
         }
 
         private void CheckServiceSettings(string step)
