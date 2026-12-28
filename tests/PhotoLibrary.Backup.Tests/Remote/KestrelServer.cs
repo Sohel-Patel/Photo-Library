@@ -80,10 +80,7 @@ internal sealed class KestrelServer : IAsyncDisposable
     /// <summary>How many times the server answered "start an upload" (its own log, written by the server).</summary>
     public async Task<int> CountUploadStartsInServerLogAsync()
     {
-        var logFile = Assert.Single(Directory.GetFiles(Path.Combine(_storageRoot, "logs"), "photolibrary-*.log"));
-        await using var stream = new FileStream(logFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-        using var reader = new StreamReader(stream);
-        var text = await reader.ReadToEndAsync();
+        var text = await PhotoLibrary.Server.Tests.Logging.ServerLogFiles.ReadAllAsync(Path.Combine(_storageRoot, "logs"));
         return text.Split('\n').Count(line => line.Contains("HTTP POST /api/v1/uploads responded", StringComparison.Ordinal));
     }
 

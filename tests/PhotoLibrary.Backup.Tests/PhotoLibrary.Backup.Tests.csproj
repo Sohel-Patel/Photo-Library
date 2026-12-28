@@ -31,6 +31,7 @@
     <Compile Include="..\PhotoLibrary.Server.Tests\TestServerFactory.cs" Link="Shared\TestServerFactory.cs" />
     <Compile Include="..\PhotoLibrary.Server.Tests\RealConfigFileGuard.cs" Link="Shared\RealConfigFileGuard.cs" />
     <Compile Include="..\PhotoLibrary.Server.Tests\Auth\ApiTestServer.cs" Link="Shared\ApiTestServer.cs" />
+    <Compile Include="..\PhotoLibrary.Server.Tests\Logging\ServerLogFiles.cs" Link="Shared\ServerLogFiles.cs" />
     <Compile Include="..\PhotoLibrary.Core.Tests\TestFiles.cs" Link="Shared\TestFiles.cs" />
     <Compile Include="..\PhotoLibrary.Core.Tests\TempFolder.cs" Link="Shared\CoreTempFolder.cs" />
     <Compile Include="..\PhotoLibrary.Core.Tests\Video\FakeVideoFrameReader.cs" Link="Shared\FakeVideoFrameReader.cs" />

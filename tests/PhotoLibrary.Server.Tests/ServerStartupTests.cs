@@ -102,12 +102,7 @@ public sealed class ServerStartupTests : IDisposable
         }
         await factory.DisposeAsync(); // stops the server and closes the log file
 
-        var logFile = Assert.Single(Directory.GetFiles(Path.Combine(_storageRoot, "logs"), "photolibrary-*.log"));
-        // FileShare.ReadWrite: read the log even if the logger has not fully closed it yet
-        // (this happened once on a slow test run), instead of failing with "file in use".
-        await using var stream = new FileStream(logFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-        using var reader = new StreamReader(stream);
-        var text = await reader.ReadToEndAsync();
+        var text = await Logging.ServerLogFiles.ReadAllAsync(Path.Combine(_storageRoot, "logs"));
         Assert.Contains($"started. StorageRoot: {_storageRoot}, Port: 5080, Environment: Testing", text);
         Assert.Contains("HTTP GET /api/v1/does-not-exist responded 404", text); // request logging
     }

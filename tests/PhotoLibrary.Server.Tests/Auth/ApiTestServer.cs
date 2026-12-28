@@ -12,6 +12,7 @@ using PhotoLibrary.Contracts.Auth;
 using PhotoLibrary.Core.Assets;
 using PhotoLibrary.Data;
 using PhotoLibrary.Data.Entities;
+using PhotoLibrary.Server.Tests.Logging;
 using PhotoLibrary.Server.Thumbnails;
 
 namespace PhotoLibrary.Server.Tests.Auth;
@@ -261,16 +262,9 @@ internal sealed class ApiTestServer : IAsyncDisposable
     }
 
     /// <summary>
-    /// Reads the server's log file as it is now. Serilog writes each line at once, and FileShare.ReadWrite
-    /// lets us read while the server still has the file open.
+    /// Reads the server's log as it is now (Serilog writes each line at once), also when it goes over midnight.
     /// </summary>
-    public async Task<string> ReadLogAsync()
-    {
-        var logFile = Assert.Single(Directory.GetFiles(Path.Combine(StorageRoot, "logs"), "photolibrary-*.log"));
-        await using var stream = new FileStream(logFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-        using var reader = new StreamReader(stream);
-        return await reader.ReadToEndAsync();
-    }
+    public Task<string> ReadLogAsync() => ServerLogFiles.ReadAllAsync(Path.Combine(StorageRoot, "logs"));
 
     public async ValueTask DisposeAsync()
     {
