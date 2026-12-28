@@ -43,6 +43,9 @@ public sealed class TimelineState(TimelineClient client, int maxLoadedItems = Ti
     /// <summary>Why the list of months could not be loaded, or null.</summary>
     public string? LoadError { get; private set; }
 
+    /// <summary>How many items one request may move to the trash (task 5.1). Null: the server is older and cannot change many at once.</summary>
+    public int? MaxAssetsPerChange { get; private set; }
+
     /// <summary>The library has no photos at all (as far as the server said).</summary>
     public bool IsEmpty => MonthsLoaded && _months.Count == 0;
 
@@ -75,6 +78,7 @@ public sealed class TimelineState(TimelineClient client, int maxLoadedItems = Ti
             _monthsByKey[month.Key] = month;
         }
 
+        MaxAssetsPerChange = outcome.Value.MaxAssetsPerChange;
         MonthsLoaded = true;
         Changed?.Invoke();
     }
@@ -213,15 +217,127 @@ public sealed class TimelineState(TimelineClient client, int maxLoadedItems = Ti
         }
 
         month.RemoveAt(index);
+        ForgetIfEmpty(month);
+        Changed?.Invoke();
+        return true;
+    }
+
+    /// <summary>
+    /// Many items went to the trash in one request (task 5.1): takes them all out at once, and the page draws only once. The ids are given per month, because a
+    /// selected photo may be in a month that is not loaded any more: that month still gets the right count.
+    /// </summary>
+    public void RemoveMany(IReadOnlyDictionary<string, IReadOnlyCollection<Guid>> idsByMonth)
+    {
+        foreach (var (key, ids) in idsByMonth)
+        {
+            _removedIds.UnionWith(ids); // a page on its way may still carry them, see Remove
+            if (_monthsByKey.TryGetValue(key, out var month))
+            {
+                month.RemoveMany(ids as IReadOnlySet<Guid> ?? ids.ToHashSet());
+                ForgetIfEmpty(month);
+            }
+        }
+
+        Changed?.Invoke();
+    }
+
+    /// <summary>
+    /// Items came back from the trash (Undo; the server has done it): asks for the list of months again and loads the months they belong to again, so counts and
+    /// order come from the server. What is on the screen is replaced in one step when the new pages are here, so nothing turns grey meanwhile. A month that
+    /// had disappeared is there again. When the server cannot be asked, the counts are worked out here and the photos load later, like always.
+    /// </summary>
+    public async Task BringBackAsync(IReadOnlyDictionary<string, IReadOnlyCollection<Guid>> idsByMonth, CancellationToken cancellationToken)
+    {
+        await _pageLock.WaitAsync(cancellationToken);
+        try
+        {
+            // First: or the pages that carry them would leave them out.
+            foreach (var ids in idsByMonth.Values)
+            {
+                _removedIds.ExceptWith(ids);
+            }
+
+            var outcome = await client.GetBucketsAsync(cancellationToken);
+            var buckets = outcome is { Ok: true, Value: { } value }
+                ? value.Buckets
+                : [.. _months.Select(month => (month.Key, month.Count))
+                    .Concat(idsByMonth.Select(pair => (pair.Key, pair.Value.Count)))
+                    .GroupBy(part => part.Key, part => part.Count, StringComparer.Ordinal)
+                    .OrderByDescending(group => group.Key, StringComparer.Ordinal)
+                    .Select(group => new Contracts.Timeline.TimelineBucket(group.Key, group.Sum()))];
+
+            // The new pages of the months on the screen, before anything on the page changes.
+            var fresh = new Dictionary<string, (List<AssetSummary> Items, string? Cursor)>(StringComparer.Ordinal);
+            foreach (var (key, ids) in idsByMonth)
+            {
+                if (_monthsByKey.TryGetValue(key, out var month) && month.Items.Count > 0 && (month.IsNear || month.IsRestNear)
+                    && await LoadAgainAsync(key, month.Items.Count + ids.Count, cancellationToken) is { } pages)
+                {
+                    fresh[key] = pages;
+                }
+            }
+
+            var before = new Dictionary<string, MonthState>(_monthsByKey, StringComparer.Ordinal);
+            _months.Clear();
+            _monthsByKey.Clear();
+            foreach (var bucket in buckets)
+            {
+                if (!before.TryGetValue(bucket.Month, out var month))
+                {
+                    month = new MonthState(bucket.Month, bucket.Count);
+                }
+                else if (idsByMonth.ContainsKey(bucket.Month))
+                {
+                    month.Drop();
+                    month.Count = bucket.Count;
+                    if (fresh.TryGetValue(bucket.Month, out var pages))
+                    {
+                        month.AddPage(pages.Items, pages.Cursor);
+                    }
+                }
+
+                _months.Add(month);
+                _monthsByKey[month.Key] = month;
+            }
+        }
+        finally
+        {
+            _pageLock.Release();
+        }
+
+        Changed?.Invoke();
+        await LoadPendingAsync(cancellationToken);
+    }
+
+    // At least this many items of a month from its start (fewer when it has no more). Null when a page did not come.
+    private async Task<(List<AssetSummary> Items, string? Cursor)?> LoadAgainAsync(string month, int atLeast, CancellationToken cancellationToken)
+    {
+        var items = new List<AssetSummary>();
+        string? cursor = null;
+        do
+        {
+            var outcome = await client.GetPageAsync(month, cursor, cancellationToken);
+            if (outcome is not { Ok: true, Value: { } page })
+            {
+                return null;
+            }
+
+            items.AddRange(page.Items.Where(item => !_removedIds.Contains(item.Id)));
+            cursor = page.Items.Count == 0 ? null : page.NextCursor;
+        }
+        while (cursor is not null && items.Count < atLeast);
+
+        return (items, cursor);
+    }
+
+    private void ForgetIfEmpty(MonthState month)
+    {
         if (month.Count == 0 && month.Items.Count == 0)
         {
             _months.Remove(month);
             _monthsByKey.Remove(month.Key);
             _pinnedMonths.Remove(month.Key);
         }
-
-        Changed?.Invoke();
-        return true;
     }
 
     /// <summary>"Try again" for a month that could not be loaded.</summary>

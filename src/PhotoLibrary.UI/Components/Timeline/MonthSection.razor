@@ -6,10 +6,7 @@
    The cells are plain markup (no component per photo): a month can have hundreds of them. A cell has no click
    handler of its own: timeline.js listens once for the whole grid and finds the cell by its data-asset (the id). *@
 <section class="month" data-month="@Month.Key" data-testid="month">
-    <h2 class="month-header">
-        <span class="month-label" data-testid="month-label">@Month.Label</span>
-        <span class="month-count" data-testid="month-count">@Month.CountText</span>
-    </h2>
+    <MonthHeader Month="Month" Version="Month.Version" Selection="Selection" OnToggle="OnToggleMonth" />
 
     @if (Month.Items.Count == 0)
     {
@@ -80,6 +77,14 @@
     /// <summary>Called with the month when the person presses "Try again".</summary>
     [Parameter]
     public EventCallback<string> OnRetry { get; set; }
+
+    /// <summary>The selection (task 5.1), only for the header: the photos themselves are marked by selection.js. Null: nothing can be selected here.</summary>
+    [Parameter]
+    public SelectionState? Selection { get; set; }
+
+    /// <summary>Called with the month when its header is pressed in selection mode.</summary>
+    [Parameter]
+    public EventCallback<string> OnToggleMonth { get; set; }
 
     /// <summary>
     /// True in the phone app (it has a status watch): a month that cannot load is shown calm and grey, not red, because the

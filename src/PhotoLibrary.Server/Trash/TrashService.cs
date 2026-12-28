@@ -144,7 +144,10 @@ public sealed class TrashService(
         logger.LogInformation("Moved {Count} items to the trash in one request ({Asked} asked)", changed, ids.Count);
         return new TrashManyResponse(
             InTrash: ids.Where(mine.Contains).ToList(),
-            NotFound: ids.Where(id => !mine.Contains(id)).ToList());
+            NotFound: ids.Where(id => !mine.Contains(id)).ToList())
+        {
+            TrashDays = options.Value.TrashDays,
+        };
     }
 
     /// <summary>

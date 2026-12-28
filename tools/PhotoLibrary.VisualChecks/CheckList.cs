@@ -36,5 +36,6 @@ public static class CheckList
         new LibraryNotFoundCheck(),
         new FindServerCheck(),
         new FamilyAccountsCheck(),
+        new SelectPhotosCheck(),
     ];
 }

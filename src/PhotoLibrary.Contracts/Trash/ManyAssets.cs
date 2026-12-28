@@ -15,7 +15,11 @@ public sealed class AssetIdsRequest
 /// <summary>Answer of <c>POST /api/v1/assets/trash</c>. Both lists are in the order the ids were sent, each id once.</summary>
 /// <param name="InTrash">These are in the trash now (also the ones that were there already).</param>
 /// <param name="NotFound">The user has no such items. The server does not say if they belong to somebody else.</param>
-public sealed record TrashManyResponse(IReadOnlyList<Guid> InTrash, IReadOnlyList<Guid> NotFound);
+public sealed record TrashManyResponse(IReadOnlyList<Guid> InTrash, IReadOnlyList<Guid> NotFound)
+{
+    /// <summary>Items are deleted forever this many days after they were moved to the trash (the app says it when Undo does not work).</summary>
+    public int TrashDays { get; init; }
+}
 
 /// <summary>Answer of <c>POST /api/v1/assets/restore</c>. Both lists are in the order the ids were sent, each id once.</summary>
 /// <param name="Restored">These are in the timeline now (also the ones that were not in the trash).</param>

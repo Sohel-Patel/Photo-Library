@@ -125,6 +125,16 @@ public sealed class MonthState
         Version++;
     }
 
+    /// <summary>
+    /// Takes these items out (they went to the trash together). The ones that are not loaded here still count: the month has as many items less.
+    /// </summary>
+    internal void RemoveMany(IReadOnlySet<Guid> ids)
+    {
+        _items.RemoveAll(item => ids.Contains(item.Id));
+        Count = IsComplete ? _items.Count : Math.Max(_items.Count, Count - ids.Count);
+        Version++;
+    }
+
     /// <summary>Throws the loaded photos away (the month keeps its count and its place). It loads again when it comes near.</summary>
     internal void Drop()
     {

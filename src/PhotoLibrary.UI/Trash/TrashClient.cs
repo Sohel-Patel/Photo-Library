@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using PhotoLibrary.Contracts.Trash;
 using PhotoLibrary.UI.Setup;
 using PhotoLibrary.UI.Timeline;
@@ -22,6 +23,16 @@ public sealed class TrashClient(HttpClient http, FileLinks? fileLinks = null)
     public Task<ApiOutcome<Unit>> RestoreAsync(Guid assetId, CancellationToken cancellationToken) =>
         ApiOutcome.SendAsync<Unit>(
             () => http.PostAsync($"api/v1/assets/{assetId:D}/restore", content: null, cancellationToken), cancellationToken);
+
+    /// <summary>Moves many items to the trash in one request (task 5.1). The answer says which are there now and which the server does not know.</summary>
+    public Task<ApiOutcome<TrashManyResponse>> MoveManyToTrashAsync(IReadOnlyCollection<Guid> assetIds, CancellationToken cancellationToken) =>
+        ApiOutcome.SendAsync<TrashManyResponse>(
+            () => http.PostAsJsonAsync("api/v1/assets/trash", new AssetIdsRequest { Ids = [.. assetIds] }, cancellationToken), cancellationToken);
+
+    /// <summary>Brings many items back from the trash in one request. The answer says which could not come back, and why.</summary>
+    public Task<ApiOutcome<RestoreManyResponse>> RestoreManyAsync(IReadOnlyCollection<Guid> assetIds, CancellationToken cancellationToken) =>
+        ApiOutcome.SendAsync<RestoreManyResponse>(
+            () => http.PostAsJsonAsync("api/v1/assets/restore", new AssetIdsRequest { Ids = [.. assetIds] }, cancellationToken), cancellationToken);
 
     /// <summary>One page of the trash, the item moved there last first. No cursor: the first page.</summary>
     public async Task<ApiOutcome<TrashPageResponse>> GetPageAsync(string? cursor, CancellationToken cancellationToken)

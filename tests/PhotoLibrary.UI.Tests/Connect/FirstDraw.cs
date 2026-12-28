@@ -25,7 +25,7 @@ internal static class FirstDraw
     /// <summary>A very small service list: each object answers for its own type and the types it comes from.</summary>
     private sealed class TestServices(object[] services) : IServiceProvider
     {
-        private readonly object[] _all = [.. services, new TestNavigation(), new NoJs()];
+        private readonly object[] _all = [.. services, new TestNavigation(), new NoJs(), TimeProvider.System];
 
         public object? GetService(Type serviceType) =>
             serviceType == typeof(IServiceProvider) ? this : _all.FirstOrDefault(serviceType.IsInstanceOfType);

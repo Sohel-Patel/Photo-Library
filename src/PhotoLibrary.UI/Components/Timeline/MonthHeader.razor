@@ -1,0 +1,81 @@
+@using PhotoLibrary.UI.Timeline
+@implements IDisposable
+
+@* The header of a month. Outside selection mode it is only text (a tap while scrolling does nothing). In selection mode it is a button with a checkbox that
+   selects the whole month (task 5.1). It listens to the selection itself, so a change draws only headers and never the photos of a month.
+   The button is as high as the text was: nothing in the grid moves. *@
+<h2 class="month-header">
+    @if (Selection is { IsOn: true })
+    {
+        <button type="button" class="month-select" role="checkbox" aria-checked="@Checked" aria-label="@($"Select all of {Month.Label}")"
+                data-testid="month-select" @onclick="ToggleAsync">
+            <span class="month-label" data-testid="month-label">@Month.Label</span>
+            <span class="month-count" data-testid="month-count">@Month.CountText</span>
+            <span class="month-check" aria-hidden="true"></span>
+        </button>
+    }
+    else
+    {
+        <span class="month-label" data-testid="month-label">@Month.Label</span>
+        <span class="month-count" data-testid="month-count">@Month.CountText</span>
+    }
+</h2>
+
+@code {
+    [Parameter, EditorRequired]
+    public MonthState Month { get; set; } = null!;
+
+    /// <summary>The month's version: a new one draws the header again (the count).</summary>
+    [Parameter]
+    public int Version { get; set; }
+
+    [Parameter]
+    public SelectionState? Selection { get; set; }
+
+    [Parameter]
+    public EventCallback<string> OnToggle { get; set; }
+
+    private (bool On, MonthSelection Selected) _drawn;
+
+    private (bool On, MonthSelection Selected) Now =>
+        Selection is { IsOn: true } ? (true, Selection.SelectionOf(Month)) : (false, MonthSelection.None);
+
+    private string Checked => Now.Selected switch
+    {
+        MonthSelection.All => "true",
+        MonthSelection.Some => "mixed",
+        _ => "false",
+    };
+
+    protected override void OnInitialized()
+    {
+        if (Selection is not null)
+        {
+            Selection.Changed += OnSelectionChanged;
+        }
+    }
+
+    protected override void OnParametersSet() => _drawn = Now;
+
+    private void OnSelectionChanged()
+    {
+        if (_drawn != Now)
+        {
+            _ = InvokeAsync(() =>
+            {
+                _drawn = Now;
+                StateHasChanged();
+            });
+        }
+    }
+
+    private Task ToggleAsync() => OnToggle.InvokeAsync(Month.Key);
+
+    public void Dispose()
+    {
+        if (Selection is not null)
+        {
+            Selection.Changed -= OnSelectionChanged;
+        }
+    }
+}

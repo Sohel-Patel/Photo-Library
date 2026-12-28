@@ -12,9 +12,21 @@
 @inject IJSRuntime Js
 @inject NavigationManager Nav
 @inject IServiceProvider Services
+@inject TimeProvider Clock
 
 @* The photo grid: every month of the library, newest first. Only the months near the screen have photos in them
    (see TimelineState); the other months are empty blocks of the right height. *@
+@if (Heading is not null)
+{
+    <div class="timeline-head">
+        @Heading
+        @if (_selection is { IsOffered: true })
+        {
+            @* Selecting without the mouse on a checkbox (or, on the phone, without a long press). It stays where it is in selection mode, so nothing moves. *@
+            <button type="button" class="button-secondary" data-testid="select-button" data-select-button @onclick="_selection.Toggle">Select</button>
+        }
+    </div>
+}
 @if (_state.LoadError is not null)
 {
     @if (ServerMayBeOff)
@@ -45,16 +57,21 @@ else if (_state.IsEmpty)
 }
 
 @* Always there: its width is what the columns are worked out from. *@
-<div class="timeline-grid" @ref="_root" data-testid="timeline">
+<div class="timeline-grid @(_selection is { IsOffered: true } ? "can-select" : null)" @ref="_root" data-testid="timeline">
     @if (_layout.CellSize > 0) // not before the width is known: all months would be on the screen at once
     {
         @foreach (var month in _state.Months)
         {
-            <MonthSection @key="month.Key" Month="month" Layout="_layout" OnRetry="RetryMonthAsync"
+            <MonthSection @key="month.Key" Month="month" Layout="_layout" OnRetry="RetryMonthAsync" Selection="_selection" OnToggleMonth="ToggleMonthAsync"
                           Calm="@(_watch is not null)" ServerOff="@(_watch?.Status == ServerStatus.Off)" />
         }
     }
 </div>
+
+@if (_selection is not null && _deletion is not null)
+{
+    <SelectionLayer Selection="_selection" Deletion="_deletion" Covered="_viewer.IsOpen" PageClosed="_stop.Token" />
+}
 
 @* The viewer lies on top of the grid. The grid stays where it is underneath, so closing the viewer brings you back
    to the same place. *@
@@ -72,7 +89,22 @@ else if (_state.IsEmpty)
     [Parameter]
     public bool HideVideoFullscreen { get; set; }
 
+    /// <summary>
+    /// Many photos can be selected and moved to the trash together (task 5.1). The phone app leaves it off until it has the long press and the
+    /// rule for the Back button (5.1g).
+    /// </summary>
+    [Parameter]
+    public bool AllowSelect { get; set; }
+
+    /// <summary>The heading of the page. The Select button stands beside it.</summary>
+    [Parameter]
+    public RenderFragment? Heading { get; set; }
+
     private readonly CancellationTokenSource _stop = new();
+    private SelectionState? _selection;
+    private DeleteSelectedState? _deletion;
+    private bool _backToPlace; // the grid changed: after this render the photo at the top goes back to where it was
+    private bool _offered;     // what the script was told last: photos can be selected
     private TimelineState _state = null!;
     private ViewerState _viewer = null!;
     private Guid? _revealAfterRender; // the photo the viewer closed on: its cell gets the focus (and is scrolled to if needed)
@@ -111,6 +143,21 @@ else if (_state.IsEmpty)
         _state.Changed += OnStateChanged;
         _viewer = new ViewerState(_state, TrashApi);
         _viewer.Changed += OnStateChanged;
+        if (AllowSelect)
+        {
+            _selection = new SelectionState(_state);
+            _selection.Painted += OnPainted;
+            _deletion = new DeleteSelectedState(_state, _selection, TrashApi, Clock)
+            {
+                BeforeGridChanges = HoldPlaceAsync,
+                AfterGridChanged = () =>
+                {
+                    _backToPlace = true;
+                    OnStateChanged();
+                },
+            };
+        }
+
         Nav.LocationChanged += OnLocationChanged;
         _historyGuard = new ViewerHistoryGuard(Nav, () => _historyEntry, GoBackAsync, TimeSpan.FromSeconds(1));
 
@@ -204,6 +251,19 @@ else if (_state.IsEmpty)
             }
         }
 
+        if (_selection is not null && _watcher is not null && _offered != _selection.IsOffered)
+        {
+            _offered = _selection.IsOffered;
+            await _watcher.InvokeVoidAsync("offerSelection", _offered);
+        }
+
+        // Many photos left the grid or came back: the photo at the top of the screen goes back to its place.
+        if (_backToPlace && _watcher is not null)
+        {
+            _backToPlace = false;
+            await _watcher.InvokeVoidAsync("backToPlace");
+        }
+
         // The viewer just closed (this is the render without it): back to the photo it closed on.
         if (_revealAfterRender is { } id && _watcher is not null && !_viewer.IsOpen)
         {
@@ -216,7 +276,8 @@ else if (_state.IsEmpty)
     [JSInvokable]
     public void OnOpen(string assetId)
     {
-        if (!_disposed && Guid.TryParse(assetId, out var id))
+        // Not while Undo loads the months again (a moment): the viewer would lose its place in them.
+        if (!_disposed && _selection is not { IsOn: true } && _deletion is not { IsUndoing: true } && Guid.TryParse(assetId, out var id))
         {
             _viewer.Open(id);
             if (_viewer.IsOpen && !_historyEntry)
@@ -224,6 +285,87 @@ else if (_state.IsEmpty)
                 SetHistoryEntry(true);
                 Nav.NavigateTo(AddressWithoutFragment() + ViewerFragment);
             }
+        }
+    }
+
+    /// <summary>JS: a photo was clicked in selection mode, or its checkbox, or Space was pressed on it. <paramref name="range"/>: with Shift.</summary>
+    [JSInvokable]
+    public async Task OnSelect(string assetId, bool range)
+    {
+        if (_disposed || _selection is null || !Guid.TryParse(assetId, out var id))
+        {
+            return;
+        }
+
+        if (range)
+        {
+            await StopQuietlyAsync(_selection.SelectRangeAsync(id, _stop.Token));
+        }
+        else
+        {
+            _selection.Click(id);
+        }
+    }
+
+    /// <summary>JS: Esc or Delete was pressed in selection mode.</summary>
+    [JSInvokable]
+    public async Task OnSelectionKey(string key)
+    {
+        if (_disposed || _selection is null || _deletion is null)
+        {
+            return;
+        }
+
+        if (key == "Escape")
+        {
+            _selection.Escape();
+        }
+        else if (key == "Delete")
+        {
+            await _deletion.DeleteAsync(_stop.Token);
+        }
+    }
+
+    private Task ToggleMonthAsync(string month) => StopQuietlyAsync(_selection!.ToggleMonthAsync(month, _stop.Token));
+
+    private async Task StopQuietlyAsync(Task work)
+    {
+        try
+        {
+            await work;
+        }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested)
+        {
+            // The page was left while photos were loading.
+        }
+    }
+
+    // Only the changes go to the script, which marks these cells. Blazor draws no photo again for it.
+    private void OnPainted(SelectionChange change)
+    {
+        if (!_disposed && _watcher is not null)
+        {
+            _ = PaintAsync(_watcher, change);
+        }
+    }
+
+    private static async Task PaintAsync(IJSObjectReference watcher, SelectionChange change)
+    {
+        try
+        {
+            await watcher.InvokeVoidAsync("applySelection", change);
+        }
+        catch (Exception ex) when (ex is JSDisconnectedException or ObjectDisposedException)
+        {
+            // The browser page is already gone.
+        }
+    }
+
+    private async Task HoldPlaceAsync(IReadOnlyCollection<Guid> leaving)
+    {
+        if (_watcher is not null)
+        {
+            await _watcher.InvokeVoidAsync("holdPlace", leaving);
         }
     }
 
@@ -445,6 +587,12 @@ else if (_state.IsEmpty)
         _backViewer?.Dispose();
         _state.Changed -= OnStateChanged;
         _viewer.Changed -= OnStateChanged;
+        if (_selection is not null)
+        {
+            _selection.Painted -= OnPainted;
+        }
+
+        _deletion?.Dispose();
         await _stop.CancelAsync();
         await StopWatchingAsync();
         _self?.Dispose();

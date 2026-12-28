@@ -182,7 +182,7 @@ public class Asset
 | GET | `/api/v1/files/{id}/{small\|preview\|original}?u=&v=&exp=&sig=` | Signed link, no token (for img and video tags) |
 | DELETE | `/api/v1/assets/{id}` | Move to trash (204; already in the trash: 204, the date is kept; not yours: 404) |
 | POST | `/api/v1/assets/{id}/restore` | Restore from trash (204; 409 if deleting forever has begun or the file is gone) |
-| POST | `/api/v1/assets/trash` | Many to the trash in one step (task 5.1b). Body `{ "ids": [...] }`, 1 to `MaxAssetsPerChange` (default 1,000) different ids, else 400 and nothing changes. 200 `{ inTrash, notFound }`; already in the trash: in `inTrash`, the date is kept; not yours looks the same as unknown |
+| POST | `/api/v1/assets/trash` | Many to the trash in one step (task 5.1b). Body `{ "ids": [...] }`, 1 to `MaxAssetsPerChange` (default 1,000) different ids, else 400 and nothing changes. 200 `{ inTrash, notFound, trashDays }`; already in the trash: in `inTrash`, the date is kept; not yours looks the same as unknown |
 | POST | `/api/v1/assets/restore` | Many back in one step (task 5.1b). Same body and rules. 200 `{ restored, notRestored: [{ id, reason }] }`, reason `NotFound`, `DeletingForever` or `FileMissing`; one bad item does not stop the others |
 | GET | `/api/v1/trash?cursor=` | The trash, newest deleted first: `Items` (asset + `DeletedAtUtc` + `DaysLeft`), `NextCursor`, `TotalCount`, `TrashDays` |
 | DELETE | `/api/v1/trash/{id}` | Delete forever (only an item that is in the trash, else 404): note first, then original, thumbnails, row (204) |

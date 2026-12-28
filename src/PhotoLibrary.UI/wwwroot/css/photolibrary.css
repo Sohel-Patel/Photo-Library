@@ -238,6 +238,253 @@
     font-weight: 400;
 }
 
+/* ---- Selecting many photos (task 5.1) ----
+   selection.js puts "data-selecting" on the grid and "selected" on the cells; Blazor draws no photo again for it. The checkbox is no element: it is
+   drawn on the cell, and a click in the 44 x 44 px corner counts as a click on it (CHECKBOX in selection.js). */
+
+/* The page heading with the Select button. */
+.timeline-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 12px;
+    min-height: 44px; /* the same with and without the button, so nothing moves when it appears */
+    margin-bottom: 8px;
+}
+
+.timeline-head h1 {
+    margin: 0;
+}
+
+.timeline-grid[data-selecting] .cell {
+    scroll-margin: 80px 0 80px; /* Tab: the focused photo must not stop under the bar or the message */
+}
+
+/* The empty checkbox: a white ring with a dark see-through middle, so it is visible on every picture. Without "content" nothing is drawn: it
+   appears under the mouse, on the focused photo, and on all photos in selection mode. */
+.can-select .cell::before {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    z-index: 1;
+    width: 24px;
+    height: 24px;
+    background: rgba(0, 0, 0, 0.35);
+    border: 2px solid #fff;
+    border-radius: 50%;
+    box-shadow: 0 0 2px rgba(0, 0, 0, 0.6);
+}
+
+.timeline-grid[data-selecting] .cell::before,
+.can-select .cell:focus-visible::before {
+    content: "";
+}
+
+@media (hover: hover) {
+    .can-select .cell:hover::before {
+        content: "";
+    }
+}
+
+/* Selected: a check mark, a frame, and the picture gets a little smaller (not only another colour). */
+.can-select .cell.selected::before {
+    background: var(--primary);
+}
+
+.cell.selected::after {
+    content: "";
+    position: absolute;
+    top: 13px;
+    left: 17px;
+    z-index: 1;
+    width: 6px;
+    height: 11px;
+    border: solid #fff;
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+}
+
+.cell.selected {
+    background: #cfe2f6;
+    box-shadow: inset 0 0 0 3px var(--primary);
+}
+
+/* A person who asked for less motion gets no animation. */
+@media (prefers-reduced-motion: no-preference) {
+    .timeline-grid[data-selecting] .cell img {
+        transition: transform 0.1s ease-out;
+    }
+}
+
+.cell.selected img {
+    transform: scale(0.86);
+}
+
+.cell-video.selected {
+    background: #45536b;
+}
+
+/* The month header as a button. It has the height of the text it replaces (the margins take back what 44 px is more), and the room for its checkbox is
+   always kept, so nothing in the grid moves when selection mode starts. */
+.can-select .month-header {
+    position: relative;
+    padding-right: 44px;
+}
+
+.month-select {
+    display: flex;
+    flex: 1;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 0.5rem;
+    min-width: 0;
+    min-height: 44px;
+    margin: -6px -44px -6px 0;
+    padding: 6px 44px 6px 0;
+    background: none;
+    border: 0;
+    border-radius: 6px;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+}
+
+.month-select:hover:not(:disabled) {
+    background: #e3e8ef;
+}
+
+.month-check {
+    position: absolute;
+    top: 3px;
+    right: 8px;
+    width: 24px;
+    height: 24px;
+    background: #fff;
+    border: 2px solid var(--muted);
+    border-radius: 50%;
+}
+
+.month-select[aria-checked="true"] .month-check,
+.month-select[aria-checked="mixed"] .month-check {
+    background: var(--primary);
+    border-color: var(--primary);
+}
+
+.month-select[aria-checked="true"] .month-check::after {
+    content: "";
+    position: absolute;
+    top: 3px;
+    left: 7px;
+    width: 6px;
+    height: 11px;
+    border: solid #fff;
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+}
+
+.month-select[aria-checked="mixed"] .month-check::after {
+    content: "";
+    position: absolute;
+    top: 9px;
+    left: 4px;
+    width: 12px;
+    height: 2px;
+    background: #fff;
+}
+
+/* The bar lies over the top of the page, so the grid does not move when it appears. Under the viewer (1000) and the question. */
+.selection-bar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 900;
+    padding: calc(6px + var(--safe-top)) calc(12px + var(--safe-right)) 6px calc(12px + var(--safe-left));
+    background: var(--card);
+    border-bottom: 1px solid var(--border);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+}
+
+.selection-row {
+    display: flex;
+    flex-wrap: wrap; /* big text on a narrow screen: two lines, nothing cut off */
+    align-items: center;
+    gap: 4px 12px;
+}
+
+.selection-count {
+    flex: 1;
+    font-weight: 600;
+}
+
+.selection-cancel {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    background: none;
+    border: 0;
+    border-radius: 50%;
+    color: var(--text);
+}
+
+.selection-cancel:hover:not(:disabled) {
+    background: #e3e8ef;
+}
+
+.selection-cancel svg {
+    width: 24px;
+    height: 24px;
+    fill: currentColor;
+}
+
+.selection-note {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.875rem;
+}
+
+/* "12 items moved to Trash" with Undo. */
+.undo-message {
+    position: fixed;
+    left: 50%;
+    bottom: calc(16px + var(--safe-bottom));
+    z-index: 900;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 16px;
+    width: max-content;
+    max-width: calc(100% - 32px);
+    min-height: 56px;
+    padding: 6px 8px 6px 16px;
+    background: #2b2f3a;
+    border-radius: 8px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+    color: #fff;
+    transform: translateX(-50%);
+}
+
+.undo-message span {
+    flex: 0 1 auto;
+    padding-right: 8px;
+}
+
+.undo-message button {
+    background: none;
+    border: 0;
+    color: #9ccbff;
+}
+
+.undo-message button:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.14);
+}
+
 /* ---- Photo viewer ----
    A black layer over the whole screen, on top of the grid (the grid stays underneath, so it keeps its place).
    "touch-action: none": a finger on the viewer swipes between photos; the browser must not scroll or zoom the page. */

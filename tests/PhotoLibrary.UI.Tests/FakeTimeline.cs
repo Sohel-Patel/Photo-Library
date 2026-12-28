@@ -41,15 +41,21 @@ internal sealed class FakeTimeline
     /// <summary>The most page requests that were open at the same moment (the grid must ask for one page at a time).</summary>
     public int MostRequestsAtOnce { get; private set; }
 
+    /// <summary>The list of months answers 500.</summary>
+    public bool BucketsFail { get; set; }
+
     public HttpResponseMessage Buckets() =>
-        new(HttpStatusCode.OK)
+        BucketsFail ? new(HttpStatusCode.InternalServerError) : new(HttpStatusCode.OK)
         {
             // A month that has only items in the trash is not listed (like the real server).
             Content = JsonContent.Create(new TimelineBucketsResponse(
                 [.. Months
                     .Where(m => LiveCount(m) > 0)
-                    .Select(m => new TimelineBucket(m.Month, m.ReportedCount ?? LiveCount(m)))])),
+                    .Select(m => new TimelineBucket(m.Month, m.ReportedCount ?? LiveCount(m)))]) { MaxAssetsPerChange = MaxAssetsPerChange }),
         };
+
+    /// <summary>How many items one request may change. Null: an older server that has no such requests.</summary>
+    public int? MaxAssetsPerChange { get; set; } = 1000;
 
     public async Task<HttpResponseMessage> PageAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
@@ -216,6 +222,16 @@ internal sealed class FakeTimeline
         var segments = request.RequestUri!.AbsolutePath.Trim('/').Split('/'); // api, v1, assets|trash, [id|empty], [restore]
         var method = request.Method;
 
+        if (method == HttpMethod.Post && segments is ["api", "v1", "assets", "trash"])
+        {
+            return await MoveManyAsync(request, cancellationToken);
+        }
+
+        if (method == HttpMethod.Post && segments is ["api", "v1", "assets", "restore"])
+        {
+            return await RestoreManyAsync(request, cancellationToken);
+        }
+
         if (segments[2] == "assets" && segments.Length >= 4 && Guid.TryParse(segments[3], out var assetId))
         {
             if (method == HttpMethod.Delete && segments.Length == 4)
@@ -299,6 +315,56 @@ internal sealed class FakeTimeline
         }
 
         return new HttpResponseMessage(HttpStatusCode.NotFound);
+    }
+
+    /// <summary>The ids of every "many to the trash" request, in order.</summary>
+    public List<IReadOnlyList<Guid>> MoveManyRequests { get; } = [];
+
+    /// <summary>The ids of every "many back" request, in order.</summary>
+    public List<IReadOnlyList<Guid>> RestoreManyRequests { get; } = [];
+
+    // Answers like the real server: all known ids are in the trash after it, unknown ones are "not found".
+    private async Task<HttpResponseMessage> MoveManyAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        var ids = (await request.Content!.ReadFromJsonAsync<AssetIdsRequest>(cancellationToken))!.Ids;
+        MoveManyRequests.Add(ids);
+        var known = ids.Where(id => Find(id) is not null && !_gone.Contains(id)).ToList();
+        var when = new DateTime(2026, 12, 1, 12, 0, 0, DateTimeKind.Utc).AddMinutes(_trashClock++);
+        foreach (var id in known)
+        {
+            _trashed.TryAdd(id, when);
+        }
+
+        if (MoveGate is { } gate)
+        {
+            await gate.Task.WaitAsync(cancellationToken);
+        }
+
+        return new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = JsonContent.Create(new TrashManyResponse(known, [.. ids.Except(known)]) { TrashDays = 30 }),
+        };
+    }
+
+    private async Task<HttpResponseMessage> RestoreManyAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        var ids = (await request.Content!.ReadFromJsonAsync<AssetIdsRequest>(cancellationToken))!.Ids;
+        RestoreManyRequests.Add(ids);
+        var bad = ids.Where(id => _gone.Contains(id) || RestoreConflicts.ContainsKey(id)).ToList();
+        foreach (var id in ids.Except(bad))
+        {
+            _trashed.Remove(id);
+        }
+
+        if (ActionGate is { } gate)
+        {
+            await gate.Task.WaitAsync(cancellationToken);
+        }
+
+        return new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = JsonContent.Create(new RestoreManyResponse([.. ids.Except(bad)], [.. bad.Select(id => new NotRestoredAsset(id, "FileMissing"))])),
+        };
     }
 
     private async Task<HttpResponseMessage> TrashPageAsync(HttpRequestMessage request, CancellationToken cancellationToken)

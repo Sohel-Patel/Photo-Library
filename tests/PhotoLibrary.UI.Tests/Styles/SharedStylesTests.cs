@@ -47,6 +47,10 @@ public sealed partial class SharedStylesTests
     [InlineData(".button-danger-outline")]
     [InlineData(".trash-grid")]
     [InlineData(".trash-actions")]
+    [InlineData(".timeline-head")]
+    [InlineData(".month-select")]
+    [InlineData(".selection-bar")]
+    [InlineData(".undo-message")]
     public void GridViewerTrashStyles_AreOnlyInTheSharedFile(string selector)
     {
         Assert.True(DefinesRule(Shared, selector), $"{selector} is not in the shared file");

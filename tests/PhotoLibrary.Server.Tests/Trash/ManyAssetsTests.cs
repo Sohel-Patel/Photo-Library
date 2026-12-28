@@ -38,6 +38,7 @@ public sealed class ManyAssetsTests
         var answer = await TrashOkAsync(server, token, ids);
 
         Assert.Equal(ids, answer.InTrash); // in the order they were sent
+        Assert.Equal(30, answer.TrashDays); // the app says it when Undo does not work
         Assert.Empty(answer.NotFound);
         Assert.Equal([new TimelineBucket("2026-12", 1)], (await BucketsAsync(server, token)).Buckets);
         Assert.Null((await GetAssetAsync(server, kept)).DeletedAtUtc);
