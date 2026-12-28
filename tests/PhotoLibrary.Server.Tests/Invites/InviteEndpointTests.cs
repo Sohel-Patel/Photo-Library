@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using PhotoLibrary.Contracts.Auth;
 using PhotoLibrary.Contracts.Invites;
 using PhotoLibrary.Core.Auth;
+using PhotoLibrary.Server.Tests.Database;
 using static PhotoLibrary.Server.Tests.Invites.InviteTestKit;
 
 namespace PhotoLibrary.Server.Tests.Invites;
@@ -592,15 +593,10 @@ public sealed class InviteEndpointTests
         Assert.Equal(PairingCodeGenerator.Hash(code), row.CodeHash);
         Assert.Equal(64, row.CodeHash.Length);
         Assert.All(new[] { row.CodeHash, row.Label, row.Id.ToString() }, text => Assert.DoesNotContain(code, text));
-        var file = Path.Combine(server.StorageRoot, "data");
-        foreach (var path in Directory.EnumerateFiles(file, "library.db*"))
-        {
-            // The database file itself holds no copy of the code either (SQLite keeps text as it is).
-            await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-            using var memory = new MemoryStream();
-            await stream.CopyToAsync(memory);
-            Assert.DoesNotContain(code, System.Text.Encoding.UTF8.GetString(memory.ToArray()));
-        }
+        // The database files themselves hold no copy of the code either (SQLite keeps text as it is).
+        var files = await DatabaseFiles.ReadAllAsync(Path.Combine(server.StorageRoot, "data"));
+        Assert.Contains("library.db", files.Keys);
+        Assert.All(files, file => Assert.False(file.Value.Contains(code, StringComparison.Ordinal), $"The invite code is in {file.Key}."));
     }
 
     [Fact]

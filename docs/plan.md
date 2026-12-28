@@ -609,8 +609,12 @@ Open question for its plan: browsers show a warning for a home server's own cert
 - **Code-sign the installer and the server exe so Smart App Control and SmartScreen don't block them** (found in the 4.5b gate, 2026-12-20: Smart App Control blocked the installer with no "Run anyway" and had to be turned off; the README now explains it).
 - **Done (4.8d, 2026-12-26, on the second PC):** **Run check 4.1 Part B on a separate PC or a virtual machine, because the dev PC now has a real installation** (it refuses to start next to one).
 - **Check the README's Jio Fiber address reservation steps on a real Jio router** (not done in the 4.5b gate, 2026-12-20).
-- **Investigate the one-time failure of `InviteCode_IsNeverStored`** (Server.Tests, seen once on 2026-12-26 in a full `dotnet test` run during 4.8d;
-  it then passed 6 times alone and in a full server test run). **Keep the error message the next time it fails** (the output was filtered, so the cause is not known).
+- ~~**Investigate the one-time failure of `InviteCode_IsNeverStored`**~~ (Server.Tests, seen once on 2026-12-26 in a full `dotnet test` run during 4.8d):
+  **cause found and fixed 2026-12-27.** Only the test was wrong, not the server. The test listed the database files (`library.db`, `-wal`, `-shm`) and then read
+  them. Other tests that end at the same moment call `SqliteConnection.ClearAllPools()`, which closes the idle connections of ALL test servers in the process; SQLite
+  then deletes `-wal` and `-shm`, and the read failed. In an experiment the same reads failed 17 times in 1,000 with that call running next to them, and 0 times in 1,000
+  without it. The message of the first failure was lost, so this is the cause that fits, not a proof about that one run. Fix:
+  `Server.Tests/Database/DatabaseFiles.cs` reads everything again when a file disappears; `DatabaseFilesTests` makes it happen every time.
 
 - Investigate the file-proxy download variance (876 ms through the app vs ~10 ms from the server in gate 3.9c). (Gate 3.9c, check 3.3
   step A6l: a 3.8 MB original took 876 ms through the app's file proxy in one run and 262 to 577 ms in the next, while the server alone sends
