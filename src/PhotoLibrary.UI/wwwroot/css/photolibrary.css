@@ -250,7 +250,13 @@
     justify-content: space-between;
     gap: 4px 12px;
     min-height: 44px; /* the same with and without the button, so nothing moves when it appears */
-    margin-bottom: 8px;
+    margin-bottom: var(--timeline-head-gap, 8px);
+    padding-top: var(--timeline-head-top, 0);
+    padding-right: var(--month-header-inset, 0px);
+}
+
+.timeline-head > button {
+    margin-left: auto; /* also on the right when it goes to a line of its own */
 }
 
 .timeline-head h1 {
@@ -418,6 +424,16 @@
     font-weight: 600;
 }
 
+/* Only for screen readers. */
+.only-read {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
 .selection-cancel {
     display: inline-flex;
     align-items: center;
@@ -452,7 +468,7 @@
 .undo-message {
     position: fixed;
     left: 50%;
-    bottom: calc(16px + var(--safe-bottom));
+    bottom: calc(16px + var(--safe-bottom) + var(--bottom-bar-height, 0px)); /* above the phone's bottom bar */
     z-index: 900;
     display: flex;
     flex-wrap: wrap;

@@ -548,6 +548,7 @@ Open question for its plan: browsers show a warning for a home server's own cert
 
 **From task 5.1, select many photos (owner's answers Q1 and Q7, 2026-12-28):**
 - **Day headers in the photo grid**, like Google Photos; a tap on one selects that day. What it needs: `docs/tasks/5.1-select-many-photos.md`, section 3.
+- **Long press in the web app on a phone's browser** (owner, 2026-12-28): today only the phone app has the long press and the drag; the browser has the Select button. The code is shared (`LongPressSelects` of `TimelineGrid`); what is missing is a check in real phone browsers (their own picture menu at a long press).
 - **Select many in the Trash page** (restore many, delete many forever). The server's "restore many" comes with task 5.1.
 
 **Clean-up (owner, 2026-12-20):**

@@ -190,7 +190,9 @@ button:disabled {
 
 :root {
     --bottom-bar-height: 56px;
-    --month-header-inset: 12px; /* the photo grid has no side padding, so its month headers get a little inset */
+    --month-header-inset: 12px; /* the photo grid has no side padding, so its month headers and the Select button get a little inset */
+    --timeline-head-top: 8px; /* with these two the title of the first month is just below the selection bar */
+    --timeline-head-gap: 2px;
 }
 
 /* The grid has no side padding (its width decides the columns); the heading and the Trash page have. */
@@ -238,12 +240,14 @@ button:disabled {
     margin-right: 12px;
 }
 
+/* The Photos page: the Select button stands beside this row (on a narrow screen or with big text it goes under it). */
 .tab-title-row {
-    padding-right: 12px;
+    flex: 1 1 240px;
+    min-width: 0;
 }
 
 .tab-title-row .tab-title {
-    margin-bottom: 8px;
+    margin: 6px 12px;
 }
 
 .tab-content {

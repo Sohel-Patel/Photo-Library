@@ -33,6 +33,10 @@ public sealed class SelectionState(TimelineState timeline)
     private readonly Dictionary<string, HashSet<Guid>> _byMonth = new(StringComparer.Ordinal);
     private (string Month, Guid Id)? _last; // the last clicked photo: a range starts here
     private CancellationTokenSource? _loading;
+    private Drag? _drag; // a finger is down after the long press
+
+    // Where the drag began, what was selected before it, what it has selected itself (id and month), and the months that must stay loaded meanwhile.
+    private sealed record Drag(string Month, Guid Id, HashSet<Guid> Before, Dictionary<Guid, string> Range, HashSet<string> Pinned);
 
     /// <summary>Something the bar or a month header shows has changed.</summary>
     public event Action? Changed;
@@ -56,6 +60,9 @@ public sealed class SelectionState(TimelineState timeline)
 
     /// <summary>The selected items are being deleted (or the question is open): the selection must not change now.</summary>
     public bool IsFrozen { get; private set; }
+
+    /// <summary>A finger is selecting a range (long press and drag): the count is read to screen readers only when it goes up.</summary>
+    public bool IsDragging => _drag is not null;
 
     /// <summary>A calm sentence for the bar (the limit, or photos that could not be loaded), or null.</summary>
     public string? Note { get; private set; }
@@ -225,6 +232,102 @@ public sealed class SelectionState(TimelineState timeline)
         });
     }
 
+    /// <summary>
+    /// The long press on the phone: selects this photo (it stays selected when it was already) and starts a drag. False when that is not possible now.
+    /// </summary>
+    public bool StartDrag(Guid id)
+    {
+        if (!CanChange || !timeline.TryFind(id, out var month, out _))
+        {
+            return false;
+        }
+
+        if (Count >= Limit && !IsSelected(id))
+        {
+            Say(LimitText);
+            return false;
+        }
+
+        _drag = new Drag(month.Key, id, [.. _byMonth.Values.SelectMany(ids => ids)], [], []);
+        DragTo(id);
+        return true;
+    }
+
+    /// <summary>
+    /// The finger is on this photo now: selected is everything from the first photo to this one in the order of the grid, plus what was selected before the
+    /// drag. It grows and shrinks with the finger. It stops at a part that is not loaded (never select what was not seen) and at the limit.
+    /// </summary>
+    public void DragTo(Guid id)
+    {
+        if (_drag is not { } drag || IsFrozen || !timeline.TryFind(id, out var target, out var to)
+            || !timeline.TryFind(drag.Id, out var start, out var from))
+        {
+            return;
+        }
+
+        var range = new Dictionary<Guid, string>();
+        var full = false;
+        foreach (var (month, item) in Between(start, from, target, to))
+        {
+            if (drag.Pinned.Add(month))
+            {
+                timeline.Pin(month); // or its photos would be thrown away when it is far from the screen, and the range would end there
+            }
+
+            if (!drag.Before.Contains(item))
+            {
+                if (drag.Before.Count + range.Count >= Limit)
+                {
+                    full = true;
+                    break;
+                }
+
+                range.Add(item, month);
+            }
+
+            _last = (month, item);
+        }
+
+        var added = range.Where(item => !drag.Range.ContainsKey(item.Key)).ToList();
+        var removed = drag.Range.Where(item => !range.ContainsKey(item.Key)).ToList();
+        var note = full ? LimitText : null;
+        if (added.Count == 0 && removed.Count == 0 && IsOn)
+        {
+            if (Note != note)
+            {
+                Say(note);
+            }
+
+            return;
+        }
+
+        foreach (var (item, month) in removed)
+        {
+            drag.Range.Remove(item);
+            TakeOut(month, [item]);
+        }
+
+        foreach (var (item, month) in added)
+        {
+            drag.Range.Add(item, month);
+            PutIn(month, item);
+        }
+
+        Note = note;
+        IsOn = true;
+        Apply([.. added.Select(item => item.Key)], [.. removed.Select(item => item.Key)]);
+    }
+
+    /// <summary>The finger went up, or the drag was interrupted (a second finger, a phone call, a turned screen): the range stays selected.</summary>
+    public void EndDrag()
+    {
+        if (_drag is not null)
+        {
+            ForgetDrag();
+            Changed?.Invoke();
+        }
+    }
+
     /// <summary>Esc: stops the loading of a range or a month if one is running (the selection stays); otherwise ends selection mode.</summary>
     public void Escape()
     {
@@ -258,6 +361,7 @@ public sealed class SelectionState(TimelineState timeline)
             return;
         }
 
+        ForgetDrag();
         var all = _byMonth.Values.SelectMany(ids => ids).ToList();
         _byMonth.Clear();
         _last = null;
@@ -281,7 +385,47 @@ public sealed class SelectionState(TimelineState timeline)
         Changed?.Invoke();
     }
 
-    private bool CanChange => IsOffered && !IsLoading && !IsFrozen;
+    private bool CanChange => IsOffered && !IsLoading && !IsFrozen && !IsDragging;
+
+    // The loaded photos from one to the other, both included, in either direction. Stops where photos are missing in between.
+    private IEnumerable<(string Month, Guid Id)> Between(MonthState start, int from, MonthState target, int to)
+    {
+        var first = IndexOf(start.Key);
+        var last = IndexOf(target.Key);
+        var step = last > first || (last == first && to >= from) ? 1 : -1;
+        for (var m = first; ; m += step)
+        {
+            var month = timeline.Months[m];
+            if (m != first && (step > 0 ? month.Items.Count == 0 : !month.IsComplete))
+            {
+                yield break; // going up into a month whose end is not loaded, or down into one with no photos yet
+            }
+
+            var i = m == first ? from : step > 0 ? 0 : month.Items.Count - 1;
+            var end = m == last ? to : step > 0 ? month.Items.Count - 1 : 0;
+            for (; step > 0 ? i <= end : i >= end; i += step)
+            {
+                yield return (month.Key, month.Items[i].Id);
+            }
+
+            if (m == last || (step > 0 && !month.IsComplete))
+            {
+                yield break;
+            }
+        }
+    }
+
+    private void ForgetDrag()
+    {
+        if (_drag is { } drag)
+        {
+            _drag = null;
+            foreach (var month in drag.Pinned)
+            {
+                timeline.Unpin(month);
+            }
+        }
+    }
 
     private int IndexOf(string key)
     {
@@ -404,29 +548,16 @@ public sealed class SelectionState(TimelineState timeline)
     {
         foreach (var (month, id) in items)
         {
-            if (!_byMonth.TryGetValue(month, out var ids))
-            {
-                _byMonth[month] = ids = [];
-            }
-
-            ids.Add(id);
+            PutIn(month, id);
         }
 
-        Count += items.Count;
         IsOn = true;
         Apply([.. items.Select(item => item.Id)], []);
     }
 
     private void Remove(string month, IReadOnlyList<Guid> removed)
     {
-        var ids = _byMonth[month];
-        ids.ExceptWith(removed);
-        if (ids.Count == 0)
-        {
-            _byMonth.Remove(month);
-        }
-
-        Count -= removed.Count;
+        TakeOut(month, removed);
         if (Count == 0)
         {
             _last = null;
@@ -434,6 +565,28 @@ public sealed class SelectionState(TimelineState timeline)
         }
 
         Apply([], removed);
+    }
+
+    private void PutIn(string month, Guid id)
+    {
+        if (!_byMonth.TryGetValue(month, out var ids))
+        {
+            _byMonth[month] = ids = [];
+        }
+
+        ids.Add(id);
+        Count++;
+    }
+
+    private void TakeOut(string month, IReadOnlyList<Guid> removed)
+    {
+        var ids = _byMonth[month];
+        ids.ExceptWith(removed);
+        Count -= removed.Count;
+        if (ids.Count == 0)
+        {
+            _byMonth.Remove(month);
+        }
     }
 
     private void Apply(IReadOnlyList<Guid> added, IReadOnlyList<Guid> removed)

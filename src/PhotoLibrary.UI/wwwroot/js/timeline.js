@@ -1,4 +1,5 @@
 import { createPainter, clickAction, keyAction, isCheckbox } from './selection.js';
+import { createDragSelect } from './dragselect.js';
 
 // Helper of the photo grid (TimelineGrid.razor). It does these things for .NET and nothing else:
 //  0. tells which cell was clicked (or opened with Enter / Space), and after the viewer closed, shows that cell again;
@@ -7,8 +8,9 @@ import { createPainter, clickAction, keyAction, isCheckbox } from './selection.j
 //  2. tells how wide the grid is, so .NET can work out the columns and the height of each month.
 // The grid's elements come and go as .NET draws them again; a MutationObserver notices that by itself.
 
-// Starts watching. dotNet = the TimelineGrid component, root = the grid element. Returns an object with dispose().
-export function start(dotNet, root) {
+// Starts watching. dotNet = the TimelineGrid component, root = the grid element, longPress = a long press starts selecting (the phone app).
+// Returns an object with dispose().
+export function start(dotNet, root, longPress) {
     // The page can be left before the grid is ready: the element is gone then, and there is nothing to watch.
     if (!(root instanceof Node)) {
         return { dispose() {} };
@@ -54,9 +56,17 @@ export function start(dotNet, root) {
 
     // ---- Selecting (task 5.1) ----
     const painter = createPainter(root);
+    let offered = false; // photos can be selected
+    const drag = longPress ? createDragSelect(root, {
+        offered: () => offered,
+        start: id => dotNet.invokeMethodAsync('OnDragStart', id),
+        move: id => dotNet.invokeMethodAsync('OnDragTo', id),
+        end: () => dotNet.invokeMethodAsync('OnDragEnd'),
+    }) : null;
 
     // Many changes in one frame (a page of 200 photos) make one scan.
     const mutations = new MutationObserver(() => {
+        drag?.gridChanged();
         painter.paintAgain(); // before the browser draws: a month that loads again shows its marks at once
         if (!scanFrame) {
             scanFrame = requestAnimationFrame(scan);
@@ -86,7 +96,6 @@ export function start(dotNet, root) {
     // ONE listener for the whole grid instead of one per cell (a page can have 2,000 cells).
     // A cell is found by its data-asset (the id of the photo).
     // Which rule a click or a key follows is in selection.js.
-    let offered = false;
     let lastCell = null; // the id of the photo that had the focus last: it gets it back after Cancel
     const act = (action, id) => {
         if (action === 'open') {
@@ -219,6 +228,7 @@ export function start(dotNet, root) {
         },
 
         dispose() {
+            drag?.dispose();
             root.removeEventListener('click', onClick);
             root.removeEventListener('keydown', onKeyDown);
             root.removeEventListener('focusin', onFocusIn);

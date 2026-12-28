@@ -7,8 +7,11 @@
 
 @* The Photos tab: the same grid and viewer as the web app. The grid has no side padding (its width is what the columns are
    worked out from); the heading has its own. *@
-<div class="title-row tab-title-row">
-    <h1 class="tab-title">Photos</h1>
-    <ServerStatusChip />
-</div>
-<TimelineGrid HideVideoFullscreen="true" OnDownload="Downloader.DownloadAsync" />
+<TimelineGrid HideVideoFullscreen="true" OnDownload="Downloader.DownloadAsync" AllowSelect="true" LongPressSelects="true">
+    <Heading>
+        <div class="title-row tab-title-row">
+            <h1 class="tab-title">Photos</h1>
+            <ServerStatusChip />
+        </div>
+    </Heading>
+</TimelineGrid>

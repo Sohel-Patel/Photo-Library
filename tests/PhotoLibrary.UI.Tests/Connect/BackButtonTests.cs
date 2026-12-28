@@ -318,6 +318,45 @@ public class BackButtonTests
     }
 
     [Fact]
+    public async Task Back_EndsTheSelection_BeforeAnythingElse()
+    {
+        var pages = new Pages();
+        pages.Controller.PageChanged("");
+        var ended = 0;
+        IDisposable? selection = null;
+        selection = pages.Controller.SelectionStarted(() =>
+        {
+            ended++;
+            selection!.Dispose();
+            return Task.CompletedTask;
+        });
+
+        Assert.Equal(BackAction.EndSelection, await pages.Controller.HandleBackAsync()); // the app is not moved to the background
+        Assert.Equal(1, ended);
+        Assert.Empty(pages.Visited);
+
+        Assert.Equal(BackAction.MoveToBackground, await pages.Controller.HandleBackAsync()); // the next Back is as always
+        Assert.Equal(1, ended);
+    }
+
+    [Fact]
+    public async Task Back_AnswersTheQuestionFirst()
+    {
+        var pages = new Pages();
+        pages.Controller.PageChanged("");
+        var done = new List<string>();
+        pages.Controller.SelectionStarted(() => { done.Add("selection"); return Task.CompletedTask; });
+        var question = pages.Controller.QuestionOpened(() => { done.Add("question"); return Task.CompletedTask; }); // "Move 60 items to trash?"
+
+        await pages.Controller.HandleBackAsync();
+        Assert.Equal(["question"], done);
+
+        question.Dispose();
+        await pages.Controller.HandleBackAsync();
+        Assert.Equal(["question", "selection"], done);
+    }
+
+    [Fact]
     public void ThePhone_IsToldWhenTheSituationChanges()
     {
         var controller = new BackController();

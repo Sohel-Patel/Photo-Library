@@ -3,8 +3,8 @@
 
 @* The bottom bar: Photos, Backup, Trash, Settings (task 3.8d). The pages under Backup (Set up backup and its lists) keep its tab lit.
    A tap REPLACES the history entry (replace: true), so tapping around does not pile up history that the Back button
-   would have to walk through. *@
-<nav class="bottom-bar" aria-label="Main" data-testid="bottom-bar">
+   would have to walk through. "data-bottom-bar": dragselect.js finds the lower end of the visible photos with it. *@
+<nav class="bottom-bar" aria-label="Main" data-testid="bottom-bar" data-bottom-bar>
     @foreach (var tab in Tabs)
     {
         <a href="@tab.Path" class="bottom-tab @(IsActive(tab) ? "active" : "")" data-testid="@tab.TestId"

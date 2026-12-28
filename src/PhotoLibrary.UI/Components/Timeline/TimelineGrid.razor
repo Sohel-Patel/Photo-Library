@@ -89,12 +89,13 @@ else if (_state.IsEmpty)
     [Parameter]
     public bool HideVideoFullscreen { get; set; }
 
-    /// <summary>
-    /// Many photos can be selected and moved to the trash together (task 5.1). The phone app leaves it off until it has the long press and the
-    /// rule for the Back button (5.1g).
-    /// </summary>
+    /// <summary>Many photos can be selected and moved to the trash together (task 5.1).</summary>
     [Parameter]
     public bool AllowSelect { get; set; }
+
+    /// <summary>With <see cref="AllowSelect"/>: a long press starts selecting, and dragging on selects a range (the phone app, task 5.1g).</summary>
+    [Parameter]
+    public bool LongPressSelects { get; set; }
 
     /// <summary>The heading of the page. The Select button stands beside it.</summary>
     [Parameter]
@@ -118,6 +119,7 @@ else if (_state.IsEmpty)
     // The Back button closes the viewer: opening adds "#viewer" to the address (one history entry), and Back removes it.
     private const string ViewerFragment = "#viewer";
     private bool _historyEntry; // true while the address ends with #viewer because WE added it
+    private IDisposable? _backSelection; // tells the phone's Back button that photos are being selected
     private IDisposable? _backViewer; // tells the phone's Back button that the viewer is open (the web app has no Back button controller)
     private bool _closing;      // a "back" is on its way: a second press must not go back twice
     private ViewerHistoryGuard? _historyGuard; // when the page changes under an open viewer, takes the viewer's entry away first
@@ -147,6 +149,7 @@ else if (_state.IsEmpty)
         {
             _selection = new SelectionState(_state);
             _selection.Painted += OnPainted;
+            _selection.Changed += TellBackButton;
             _deletion = new DeleteSelectedState(_state, _selection, TrashApi, Clock)
             {
                 BeforeGridChanges = HoldPlaceAsync,
@@ -236,7 +239,7 @@ else if (_state.IsEmpty)
             _module = await Js.InvokeAsync<IJSObjectReference>("import", "./_content/PhotoLibrary.UI/js/timeline.js");
             try
             {
-                _watcher = await _module.InvokeAsync<IJSObjectReference>("start", _self, _root);
+                _watcher = await _module.InvokeAsync<IJSObjectReference>("start", _self, _root, AllowSelect && LongPressSelects);
             }
             catch (ObjectDisposedException) when (_disposed)
             {
@@ -307,6 +310,32 @@ else if (_state.IsEmpty)
         }
     }
 
+    /// <summary>JS: a long press on this photo. False: selecting is not possible now, so the finger does nothing more.</summary>
+    [JSInvokable]
+    public bool OnDragStart(string assetId) =>
+        !_disposed && _selection is not null && !_viewer.IsOpen && _deletion is not { IsUndoing: true }
+        && Guid.TryParse(assetId, out var id) && _selection.StartDrag(id);
+
+    /// <summary>JS: the finger is over this photo now.</summary>
+    [JSInvokable]
+    public void OnDragTo(string assetId)
+    {
+        if (!_disposed && Guid.TryParse(assetId, out var id))
+        {
+            _selection?.DragTo(id);
+        }
+    }
+
+    /// <summary>JS: the finger went up, or something interrupted it.</summary>
+    [JSInvokable]
+    public void OnDragEnd()
+    {
+        if (!_disposed)
+        {
+            _selection?.EndDrag();
+        }
+    }
+
     /// <summary>JS: Esc or Delete was pressed in selection mode.</summary>
     [JSInvokable]
     public async Task OnSelectionKey(string key)
@@ -323,6 +352,20 @@ else if (_state.IsEmpty)
         else if (key == "Delete")
         {
             await _deletion.DeleteAsync(_stop.Token);
+        }
+    }
+
+    // While photos are selected, the phone's Back button ends the selection. The web app has no such button (no controller): Esc and Cancel are enough there.
+    private void TellBackButton()
+    {
+        if (_selection is { IsOn: true })
+        {
+            _backSelection ??= (Services.GetService(typeof(BackController)) as BackController)?.SelectionStarted(() => InvokeAsync(_selection.Cancel));
+        }
+        else
+        {
+            _backSelection?.Dispose();
+            _backSelection = null;
         }
     }
 
@@ -590,7 +633,10 @@ else if (_state.IsEmpty)
         if (_selection is not null)
         {
             _selection.Painted -= OnPainted;
+            _selection.Changed -= TellBackButton;
         }
+
+        _backSelection?.Dispose(); // the page is left (another tab, logged out): the selection is gone with it
 
         _deletion?.Dispose();
         await _stop.CancelAsync();

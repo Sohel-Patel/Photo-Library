@@ -22,6 +22,34 @@ internal static class FirstDraw
             renderer.BeginRenderingComponent<TComponent>(ParameterView.Empty).ToHtmlString());
     }
 
+    /// <summary>
+    /// Draws a component and lets the test use it like the page does (<paramref name="use"/> runs where the page's own events run). After that the page is
+    /// left: the component is thrown away. No JS, so OnAfterRender does not run.
+    /// </summary>
+    public static async Task UseAsync<TComponent>(Dictionary<string, object?> parameters, Func<TComponent, Task> use, params object[] services)
+        where TComponent : IComponent
+    {
+        var activator = new RememberingActivator();
+        await using var renderer = new HtmlRenderer(new TestServices([.. services, activator]), NullLoggerFactory.Instance);
+        await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            await renderer.RenderComponentAsync<TComponent>(ParameterView.FromDictionary(parameters));
+            await use(activator.Made.OfType<TComponent>().Single());
+        });
+    }
+
+    private sealed class RememberingActivator : IComponentActivator
+    {
+        public List<IComponent> Made { get; } = [];
+
+        public IComponent CreateInstance(Type componentType)
+        {
+            var component = (IComponent)Activator.CreateInstance(componentType)!;
+            Made.Add(component);
+            return component;
+        }
+    }
+
     /// <summary>A very small service list: each object answers for its own type and the types it comes from.</summary>
     private sealed class TestServices(object[] services) : IServiceProvider
     {

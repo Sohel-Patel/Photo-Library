@@ -6,9 +6,10 @@ namespace PhotoLibrary.VisualChecks.Checks;
 /// <summary>
 /// Task 5.1, Part A (web): select many photos with the mouse, the keyboard and a finger, move them to the trash together, and Undo. Desktop (1280 x 800, mouse and
 /// keys) and phone size (390 x 844, touch). It deletes, so it never touches <c>.devdata</c>: it makes its own small library (prefix <c>5.1-</c>, made-up pictures,
-/// 20 photos per page, so months are not fully loaded). What the page shows is compared with what the server's API says. (Part B, a real phone: 5.1g.)
+/// 20 photos per page, so months are not fully loaded). What the page shows is compared with what the server's API says.
+/// Part B (a phone or an emulator, a real finger) is in <c>SelectPhotosCheck.Phone.cs</c>. Which part runs: <c>PL_CHECK_51_PARTS</c>, else B with <c>--device</c> and A without.
 /// </summary>
-public sealed class SelectPhotosCheck : IVisualCheck
+public sealed partial class SelectPhotosCheck : IVisualCheck
 {
     private const int PageSize = 20;
     private const string Dec = "2025-12", Nov = "2025-11", Oct = "2025-10", Sep = "2025-09";
@@ -30,15 +31,46 @@ public sealed class SelectPhotosCheck : IVisualCheck
 
     public string Name => "5.1";
 
-    public string Description => "Select many photos (checkbox, Shift+click, month header, keyboard, Select button), Delete, the question above 50, Undo; own small library, desktop and phone size";
+    public string Description => "Select many photos (checkbox, Shift+click, month header, keyboard, Select button), Delete, the question above 50, Undo; own small library, desktop and phone size. Part B (--device): the phone app with a real finger: long press, drag, scrolling at the edges, Back";
 
     public bool NeedsLogin => false;
+
+    /// <summary>The parts of a run: what the variable says, or the part that fits: B when a device is named, else A.</summary>
+    public static IReadOnlyList<string> ChooseParts(string? fromVariable, string? device)
+    {
+        if (string.IsNullOrWhiteSpace(fromVariable))
+        {
+            return [device is null ? "A" : "B"];
+        }
+
+        var parts = fromVariable.ToUpperInvariant().Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length > 0 && parts.All(part => part is "A" or "B")
+            ? parts
+            : throw new VisualCheckException("PL_CHECK_51_PARTS can hold A and B.");
+    }
 
     public async Task RunAsync(CheckRun run, DevApi? api, CancellationToken cancellationToken)
     {
         _run = run;
         _token = cancellationToken;
+        var parts = ChooseParts(Environment.GetEnvironmentVariable("PL_CHECK_51_PARTS"), run.Device);
+        run.Note($"check 5.1, part(s) {string.Join(", ", parts)}");
         StorageCopy.DeleteLeftovers(StorageCopy.DefaultParent);
+        if (parts.Contains("A"))
+        {
+            await PartAAsync(run, cancellationToken);
+        }
+
+        if (parts.Contains("B"))
+        {
+            await PartBAsync(cancellationToken);
+        }
+
+        run.Check(StorageCopy.FindLeftovers(StorageCopy.DefaultParent).Count == 0, "No temp copy is left behind");
+    }
+
+    private async Task PartAAsync(CheckRun run, CancellationToken cancellationToken)
+    {
         var copy = StorageCopy.CreateEmpty(StorageCopy.DefaultParent, StorageCopy.PrefixOfCheck51);
         CopyServer? server = null;
         try
@@ -68,7 +100,6 @@ public sealed class SelectPhotosCheck : IVisualCheck
         }
 
         run.CheckBrowserErrors();
-        run.Check(StorageCopy.FindLeftovers(StorageCopy.DefaultParent).Count == 0, "No temp copy is left behind");
     }
 
     private async Task FillAsync(HttpClient http, StorageCopy copy)

@@ -155,6 +155,27 @@ public class PhotoScreensTests
     }
 
     [Fact]
+    public void PhotosPage_LetsAFingerSelectManyPhotos()
+    {
+        var photos = MobileProjectFiles.Read("Components", "Pages", "Photos.razor");
+
+        Assert.Contains("AllowSelect=\"true\" LongPressSelects=\"true\"", photos);
+        Assert.Matches(@"<Heading>[\s\S]*<h1 class=""tab-title"">Photos</h1>[\s\S]*</Heading>", photos); // the Select button stands beside the title
+        // The page scrolls by itself near the bottom bar: the script finds the bar by this mark. The Undo message stands above the bar.
+        Assert.Contains("data-bottom-bar", MobileProjectFiles.Read("Components", "Layout", "BottomBar.razor"));
+        Assert.Contains("[data-bottom-bar]", RepoFile("src", "PhotoLibrary.UI", "wwwroot", "js", "dragselect.js"));
+        Assert.Contains("--bottom-bar-height: 56px;", MobileProjectFiles.Read("wwwroot", "app.css"));
+        Assert.Contains("+ var(--bottom-bar-height, 0px)); /* above the phone's bottom bar */", RepoFile("src", "PhotoLibrary.UI", "wwwroot", "css", "photolibrary.css"));
+    }
+
+    [Fact]
+    public void ThePhone_AsksForNoPermissionToVibrate()
+    {
+        // The WebView vibrates by itself at the long press (task 5.1a). A vibration of our own would be the second one.
+        Assert.DoesNotContain("VIBRATE", MobileProjectFiles.Read("Platforms", "Android", "AndroidManifest.xml"));
+    }
+
+    [Fact]
     public void SettingsPage_KeepsTheTestIdsOfTheOldHomePage()
     {
         var settings = MobileProjectFiles.Read("Components", "Pages", "Settings.razor");

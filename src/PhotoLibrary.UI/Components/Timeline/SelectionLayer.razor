@@ -14,7 +14,9 @@
                     disabled="@Selection.IsFrozen" @onclick="Selection.Cancel">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12z" /></svg>
             </button>
-            <span class="selection-count" role="status" data-testid="selection-count">@Selection.CountText</span>
+            <span class="selection-count" aria-hidden="true" data-testid="selection-count">@Selection.CountText</span>
+            @* For screen readers: the same count, but during a drag it stays as it was, so it is read once at the end and not at every photo. *@
+            <span class="only-read" role="status" data-testid="selection-count-read">@_countRead</span>
             <button type="button" class="button-danger" data-testid="selection-delete" disabled="@(!Deletion.CanDelete)" @onclick="DeleteAsync">Delete</button>
         </div>
         @* Always there, so a screen reader reads a sentence that appears in it. *@
@@ -48,6 +50,7 @@
     private IJSObjectReference? _module;
     private IJSObjectReference? _helper;
     private int _shownNumber;
+    private string? _countRead;
     private bool _disposed;
 
     [Parameter, EditorRequired]
@@ -73,6 +76,7 @@
 
     protected override void OnInitialized()
     {
+        ReadCount();
         Selection.Changed += OnChanged;
         Deletion.Changed += OnChanged;
     }
@@ -82,7 +86,16 @@
     {
         if (!_disposed)
         {
+            ReadCount();
             _ = InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void ReadCount()
+    {
+        if (!Selection.IsDragging)
+        {
+            _countRead = Selection.CountText;
         }
     }
 

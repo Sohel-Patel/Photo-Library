@@ -18,6 +18,9 @@ public enum BackAction
     /// <summary>A question ("Move to trash?", "Delete forever?", "Connect to a different server?") is open: Back means Cancel.</summary>
     CancelQuestion,
 
+    /// <summary>Photos are being selected in the grid: Back ends the selection (task 5.1g).</summary>
+    EndSelection,
+
     /// <summary>The Trash and Settings tabs: Back goes to the Photos tab.</summary>
     GoToPhotos,
 
@@ -41,7 +44,8 @@ public enum BackAction
 /// <param name="QuestionOpen">A question dialog is on the screen.</param>
 /// <param name="ConnectOpenedFrom">Where the Connect page was opened from by "Change server": <c>settings</c> or <c>login</c>; null when it was not (first start, a different server found).</param>
 /// <param name="ViewerIsOpen">The photo viewer says itself that it is open (it has added its history entry). In the phone app this is the sure way: the page does not always tell the app about the <c>#viewer</c> address change.</param>
-public sealed record BackSituation(string RelativePath, bool QuestionOpen, string? ConnectOpenedFrom, bool ViewerIsOpen = false)
+/// <param name="SelectionOn">Photos are being selected in the grid (the bar with the count is on the screen).</param>
+public sealed record BackSituation(string RelativePath, bool QuestionOpen, string? ConnectOpenedFrom, bool ViewerIsOpen = false, bool SelectionOn = false)
 {
     /// <summary>The photo viewer is open: it says so, or the address ends with <c>#viewer</c>.</summary>
     public bool ViewerOpen => ViewerIsOpen || BackButtonRules.HasViewerFragment(RelativePath);
@@ -55,6 +59,7 @@ public sealed record BackSituation(string RelativePath, bool QuestionOpen, strin
 /// <item><term>Connect, opened from Settings (or from Login)</term><description>go back to Settings (or Login)</description></item>
 /// <item><term>Set up backup, the Backup lists (task 3.8d)</term><description>go back to the Backup tab</description></item>
 /// <item><term>The viewer is open</term><description>left to MAUI: it goes back in the history, which closes the viewer</description></item>
+/// <item><term>Photos are being selected</term><description>end the selection (after a question and the viewer, before the page's own rule)</description></item>
 /// <item><term>Photos, Login, first Connect</term><description>move the app to the background (like Google Photos)</description></item>
 /// <item><term>anything else</term><description>left to MAUI and Android</description></item>
 /// </list>
@@ -71,6 +76,11 @@ public static class BackButtonRules
         if (situation.ViewerOpen)
         {
             return BackAction.LeaveToSystem; // MAUI closes the viewer: one step back in the history
+        }
+
+        if (situation.SelectionOn)
+        {
+            return BackAction.EndSelection;
         }
 
         return NormalPath(situation.RelativePath) switch

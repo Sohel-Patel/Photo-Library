@@ -6,6 +6,7 @@ namespace PhotoLibrary.UI.Connect;
 /// <list type="bullet">
 /// <item>the page the person is on (told by the app's <c>BackWatch</c> component on every address change);</item>
 /// <item>the questions that are open (each <c>ConfirmDialog</c> signs in with a "cancel me" action);</item>
+/// <item>the selection of photos (the grid signs in with a "cancel" action while it is on);</item>
 /// <item>where Connect was opened from ("Change server" in Settings or on the Login page say so before they go there);</item>
 /// <item>how to go to another tab (<see cref="Navigate"/>, set by <c>BackWatch</c>).</item>
 /// </list>
@@ -16,6 +17,7 @@ public sealed class BackController
 {
     private readonly object _lock = new();
     private readonly List<Func<Task>> _questions = [];
+    private readonly List<Func<Task>> _selections = []; // one in practice
     private int _viewers; // how many photo viewers say they are open (one in practice)
     private string _path = "";
     private string? _connectFrom; // "settings" or "login": where Connect was opened from
@@ -45,10 +47,12 @@ public sealed class BackController
         {
             lock (_lock)
             {
-                return BackButtonRules.Decide(new BackSituation(_path, _questions.Count > 0, _connectFrom, _viewers > 0));
+                return BackButtonRules.Decide(Situation);
             }
         }
     }
+
+    private BackSituation Situation => new(_path, _questions.Count > 0, _connectFrom, _viewers > 0, _selections.Count > 0);
 
     /// <summary>The address changed (a new page, or the viewer opened or closed). Leaving the Connect page forgets where it was opened from.</summary>
     public void PageChanged(string relativePath)
@@ -92,15 +96,20 @@ public sealed class BackController
     }
 
     /// <summary>A question is on the screen. <paramref name="cancel"/> answers it with "Cancel". Dispose the result when the question is gone.</summary>
-    public IDisposable QuestionOpened(Func<Task> cancel)
+    public IDisposable QuestionOpened(Func<Task> cancel) => SignIn(_questions, cancel);
+
+    /// <summary>Photos are being selected. <paramref name="cancel"/> ends the selection. Dispose the result when it has ended.</summary>
+    public IDisposable SelectionStarted(Func<Task> cancel) => SignIn(_selections, cancel);
+
+    private CancelRegistration SignIn(List<Func<Task>> list, Func<Task> cancel)
     {
         lock (_lock)
         {
-            _questions.Add(cancel);
+            list.Add(cancel);
         }
 
         Changed?.Invoke();
-        return new QuestionRegistration(this, cancel);
+        return new CancelRegistration(this, list, cancel);
     }
 
     /// <summary>
@@ -113,16 +122,18 @@ public sealed class BackController
         BackAction action;
         lock (_lock)
         {
-            action = BackButtonRules.Decide(new BackSituation(_path, _questions.Count > 0, _connectFrom, _viewers > 0));
-            if (action == BackAction.CancelQuestion)
+            action = BackButtonRules.Decide(Situation);
+            cancel = action switch
             {
-                cancel = _questions[^1]; // the newest question is the one on top
-            }
+                BackAction.CancelQuestion => _questions[^1], // the newest question is the one on top
+                BackAction.EndSelection => _selections[^1],
+                _ => null,
+            };
         }
 
         switch (action)
         {
-            case BackAction.CancelQuestion:
+            case BackAction.CancelQuestion or BackAction.EndSelection:
                 await cancel!();
                 break;
             case BackAction.GoToPhotos:
@@ -147,11 +158,11 @@ public sealed class BackController
 
     private Task GoAsync(string page) => Navigate?.Invoke(page) ?? Task.CompletedTask;
 
-    private void QuestionClosed(Func<Task> cancel)
+    private void SignOut(List<Func<Task>> list, Func<Task> cancel)
     {
         lock (_lock)
         {
-            _questions.Remove(cancel);
+            list.Remove(cancel);
         }
 
         Changed?.Invoke();
@@ -180,7 +191,7 @@ public sealed class BackController
         }
     }
 
-    private sealed class QuestionRegistration(BackController owner, Func<Task> cancel) : IDisposable
+    private sealed class CancelRegistration(BackController owner, List<Func<Task>> list, Func<Task> cancel) : IDisposable
     {
         private int _done;
 
@@ -188,7 +199,7 @@ public sealed class BackController
         {
             if (Interlocked.Exchange(ref _done, 1) == 0)
             {
-                owner.QuestionClosed(cancel);
+                owner.SignOut(list, cancel);
             }
         }
     }
