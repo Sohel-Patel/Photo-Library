@@ -7,6 +7,14 @@ using PhotoLibrary.Server.Setup;
 using PhotoLibrary.Server.WindowsService;
 using Serilog;
 
+// Task 4.10d: "PhotoLibrary.Server.exe reset-admin-password" resets the forgotten admin password on this PC and ends. No web server,
+// no port, no start-up log: it is a small program of its own that only shares the server's code.
+if (args.Length > 0 && args[0] == PhotoLibrary.Server.Maintenance.AdminPasswordReset.Command)
+{
+    Environment.ExitCode = await PhotoLibrary.Server.Maintenance.AdminPasswordReset.RunAsync(args);
+    return;
+}
+
 var runningAsService = WindowsServiceSetup.IsRunningAsService;
 
 // The installed Windows service also writes a small start-up log in %ProgramData%\PhotoLibrary\logs (task 4.1a).

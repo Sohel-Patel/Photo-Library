@@ -34,6 +34,7 @@ public static class CheckList
         new WindowsServiceCheck(),
         new InstalledServiceCheck(),
         new LibraryNotFoundCheck(),
+        new AdminResetCheck(),
         new FindServerCheck(),
         new FamilyAccountsCheck(),
         new SelectPhotosCheck(),

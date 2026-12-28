@@ -18,6 +18,9 @@ public static class WindowsEventLogWriter
 
     public const int LibraryProblemEventId = 2;
 
+    /// <summary>The admin password was reset on this PC (task 4.10d). Never the password.</summary>
+    public const int AdminPasswordResetEventId = 3;
+
     /// <summary>
     /// Writes one entry. The real one is <see cref="EventLog.WriteEntry(string, string, EventLogEntryType, int)"/>; tests give a fake one,
     /// because the real one run by an Administrator CREATES the source when it is missing (gate 4.5a found the source back on the
@@ -37,6 +40,12 @@ public static class WindowsEventLogWriter
     public static void TryWriteLibraryProblem(string reason, WriteEntry write) =>
         TryWrite($"PhotoLibrary did not open the library. The server is running and looks again by itself.{Environment.NewLine}{Environment.NewLine}{reason}",
             isError: false, LibraryProblemEventId, write);
+
+    /// <summary>One line when the admin password was reset on this PC (task 4.10d).</summary>
+    public static void TryWriteAdminPasswordReset(string message) => TryWriteAdminPasswordReset(message, RealWrite);
+
+    public static void TryWriteAdminPasswordReset(string message, WriteEntry write) =>
+        TryWrite(message, isError: false, AdminPasswordResetEventId, write);
 
     private static void RealWrite(string source, string message, bool isError, int eventId)
     {
