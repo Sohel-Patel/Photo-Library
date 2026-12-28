@@ -29,8 +29,9 @@ public enum RestoreResult
 
 /// <summary>
 /// Moves photos and videos to the trash, brings them back, and lists the trash. Deleting forever is
-/// <c>TrashPurger</c>'s job. Each change here is ONE database UPDATE of one row, so a power cut leaves
-/// either the old state or the new one, never something in between. No file is touched here.
+/// <c>TrashPurger</c>'s job. Each change here is ONE database UPDATE (of one row, or of all the rows of a
+/// "many" request), so a power cut leaves either the old state or the new one, never something in between.
+/// No file is touched here.
 /// </summary>
 public sealed class TrashService(
     PhotoLibraryDbContext db,
@@ -108,6 +109,115 @@ public sealed class TrashService(
         // The thumbnail job skips the trash. A photo that was still waiting for its thumbnails gets them now.
         thumbnailSignal.Notify();
         return RestoreResult.Restored;
+    }
+
+    /// <summary>
+    /// Moves many of the user's items to the trash in one step (task 5.1). Items that are already there keep their first date.
+    /// </summary>
+    /// <param name="ids">Each id once (the endpoint sees to that).</param>
+    public async Task<TrashManyResponse> MoveManyToTrashAsync(
+        Guid ownerId, IReadOnlyList<Guid> ids, CancellationToken cancellationToken)
+    {
+        var now = time.GetUtcNow().UtcDateTime;
+
+        // One transaction, so the answer says exactly what this UPDATE left behind: SQLite lets nobody else write in between.
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+
+        // The owner is part of the command itself: another person's id simply matches no row.
+        var changed = await db.Assets
+            .Where(a => a.OwnerId == ownerId && ids.Contains(a.Id) && a.DeletedAtUtc == null)
+            .ExecuteUpdateAsync(set => set.SetProperty(a => a.DeletedAtUtc, now), cancellationToken);
+
+        var mine = (await db.Assets
+            .Where(a => a.OwnerId == ownerId && ids.Contains(a.Id))
+            .Select(a => a.Id)
+            .ToListAsync(cancellationToken)).ToHashSet();
+
+        await transaction.CommitAsync(cancellationToken);
+
+        logger.LogInformation("Moved {Count} items to the trash in one request ({Asked} asked)", changed, ids.Count);
+        return new TrashManyResponse(
+            InTrash: ids.Where(mine.Contains).ToList(),
+            NotFound: ids.Where(id => !mine.Contains(id)).ToList());
+    }
+
+    /// <summary>
+    /// Brings many of the user's items back from the trash in one step (task 5.1). An item that cannot come back does not stop the others.
+    /// </summary>
+    /// <param name="ids">Each id once (the endpoint sees to that).</param>
+    public async Task<RestoreManyResponse> RestoreManyAsync(
+        Guid ownerId, IReadOnlyList<Guid> ids, CancellationToken cancellationToken)
+    {
+        var assets = await db.Assets
+            .AsNoTracking()
+            .Where(a => a.OwnerId == ownerId && ids.Contains(a.Id))
+            .Select(a => new { a.Id, a.DeletedAtUtc, a.PurgeRequestedAtUtc, a.RelativePath })
+            .ToDictionaryAsync(a => a.Id, cancellationToken);
+
+        // First only look. The disk may be slow, so this happens before the database is locked for writing.
+        var results = new Dictionary<Guid, RestoreResult>();
+        var toRestore = new List<Guid>();
+        foreach (var id in ids)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!assets.TryGetValue(id, out var asset))
+            {
+                results[id] = RestoreResult.NotFound;
+            }
+            else if (asset.DeletedAtUtc is null)
+            {
+                results[id] = RestoreResult.Restored; // not in the trash: nothing to do
+            }
+            else if (asset.PurgeRequestedAtUtc is not null)
+            {
+                results[id] = RestoreResult.DeletingForever;
+            }
+            else if (!OriginalExists(asset.RelativePath, id))
+            {
+                results[id] = RestoreResult.FileMissing;
+            }
+            else
+            {
+                toRestore.Add(id);
+            }
+        }
+
+        var changed = 0;
+        if (toRestore.Count > 0)
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+
+            // The same condition as for one item: only if deleting forever has not begun since we looked.
+            changed = await db.Assets
+                .Where(a => a.OwnerId == ownerId && toRestore.Contains(a.Id)
+                    && a.DeletedAtUtc != null && a.PurgeRequestedAtUtc == null)
+                .ExecuteUpdateAsync(set => set.SetProperty(a => a.DeletedAtUtc, (DateTime?)null), cancellationToken);
+
+            var inTimeline = (await db.Assets
+                .Where(a => a.OwnerId == ownerId && toRestore.Contains(a.Id) && a.DeletedAtUtc == null)
+                .Select(a => a.Id)
+                .ToListAsync(cancellationToken)).ToHashSet();
+
+            await transaction.CommitAsync(cancellationToken);
+
+            foreach (var id in toRestore)
+            {
+                // Not there: since we looked, deleting it forever has begun, or is even finished (the row is gone).
+                results[id] = inTimeline.Contains(id) ? RestoreResult.Restored : RestoreResult.DeletingForever;
+            }
+        }
+
+        logger.LogInformation("Restored {Count} items from the trash in one request ({Asked} asked)", changed, ids.Count);
+        if (changed > 0)
+        {
+            thumbnailSignal.Notify(); // once for all of them, see RestoreAsync
+        }
+
+        return new RestoreManyResponse(
+            Restored: ids.Where(id => results[id] == RestoreResult.Restored).ToList(),
+            NotRestored: ids.Where(id => results[id] != RestoreResult.Restored)
+                .Select(id => new NotRestoredAsset(id, results[id].ToString()))
+                .ToList());
     }
 
     /// <summary>

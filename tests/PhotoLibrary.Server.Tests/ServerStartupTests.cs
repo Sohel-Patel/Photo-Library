@@ -59,6 +59,7 @@ public sealed class ServerStartupTests : IDisposable
         Assert.False(options.AnnounceOnNetwork);   // TestServerFactory: no test server announces itself on the real network
         Assert.Equal(5, options.MinFreeSpaceGb);   // from appsettings.json
         Assert.Equal(500, options.MaxHashesPerCheck); // from appsettings.json
+        Assert.Equal(1000, options.MaxAssetsPerChange); // from appsettings.json
         Assert.Equal(4096, options.MaxUploadSizeMb); // from appsettings.json
         Assert.Equal(168, options.UploadExpirationHours); // from appsettings.json: 7 days
         Assert.Equal(60, options.UploadCleanupIntervalMinutes); // from appsettings.json

@@ -12,4 +12,12 @@ public sealed record TimelineBucket(string Month, int Count);
 /// Answer of <c>GET /api/v1/timeline/buckets</c>: every month that has photos, newest month first.
 /// Months without photos are left out.
 /// </summary>
-public sealed record TimelineBucketsResponse(IReadOnlyList<TimelineBucket> Buckets);
+public sealed record TimelineBucketsResponse(IReadOnlyList<TimelineBucket> Buckets)
+{
+    /// <summary>
+    /// How many items one request to <c>assets/trash</c> or <c>assets/restore</c> may change (task 5.1).
+    /// Null: an older server that cannot change many items at once, so the app does not offer to select many.
+    /// An older app ignores it.
+    /// </summary>
+    public int? MaxAssetsPerChange { get; init; }
+}

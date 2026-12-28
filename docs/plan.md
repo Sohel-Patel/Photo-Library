@@ -175,13 +175,15 @@ public class Asset
 | POST | `/api/v1/assets/check` | Hashes in (1 to `MaxHashesPerCheck`), two lists out: `Missing` (upload these) and `DeletedOnServer` (the user deleted these forever: a fingerprint and no row; do NOT upload, the server answers 409 at upload start). A photo in the trash is in neither list. Task 3.6 |
 | POST | `/api/v1/assets/deleted/forget` | Body `{ "hashes": [...] }`, same rules as `check` (else 400). Removes only the logged-in user's fingerprints of items deleted forever, so the next backup uploads them again; 200 `{ "forgotten": n }` (a hash that is not remembered adds 0, not an error). The phone's "Back up again" button uses it (task 3.8). Task 3.6 |
 | POST, PATCH, HEAD | `/api/v1/uploads` | Resumable upload (tus). A member only (the admin gets 403, task 4.6d) |
-| GET | `/api/v1/timeline/buckets` | Photo count per month. A member only (as every `assets`, `timeline`, `trash` and pairing-code endpoint: the admin has no library and gets 403, task 4.6d) |
+| GET | `/api/v1/timeline/buckets` | Photo count per month, and `MaxAssetsPerChange` (how many items one `assets/trash` or `assets/restore` may have; an older server sends no such field, then the app does not offer selecting many; task 5.1b). A member only (as every `assets`, `timeline`, `trash` and pairing-code endpoint: the admin has no library and gets 403, task 4.6d) |
 | GET | `/api/v1/assets?month=2026-12&cursor=` | Page of photos for the grid |
 | GET | `/api/v1/assets/{id}/thumbnail?size=small` | Thumbnail (`size=preview` for viewer) |
 | GET | `/api/v1/assets/{id}/original` | Original, with Range support |
 | GET | `/api/v1/files/{id}/{small\|preview\|original}?u=&v=&exp=&sig=` | Signed link, no token (for img and video tags) |
 | DELETE | `/api/v1/assets/{id}` | Move to trash (204; already in the trash: 204, the date is kept; not yours: 404) |
 | POST | `/api/v1/assets/{id}/restore` | Restore from trash (204; 409 if deleting forever has begun or the file is gone) |
+| POST | `/api/v1/assets/trash` | Many to the trash in one step (task 5.1b). Body `{ "ids": [...] }`, 1 to `MaxAssetsPerChange` (default 1,000) different ids, else 400 and nothing changes. 200 `{ inTrash, notFound }`; already in the trash: in `inTrash`, the date is kept; not yours looks the same as unknown |
+| POST | `/api/v1/assets/restore` | Many back in one step (task 5.1b). Same body and rules. 200 `{ restored, notRestored: [{ id, reason }] }`, reason `NotFound`, `DeletingForever` or `FileMissing`; one bad item does not stop the others |
 | GET | `/api/v1/trash?cursor=` | The trash, newest deleted first: `Items` (asset + `DeletedAtUtc` + `DaysLeft`), `NextCursor`, `TotalCount`, `TrashDays` |
 | DELETE | `/api/v1/trash/{id}` | Delete forever (only an item that is in the trash, else 404): note first, then original, thumbnails, row (204) |
 | POST | `/api/v1/trash/empty` | Delete forever everything in my trash (202 with the count; the files are finished in the background) |

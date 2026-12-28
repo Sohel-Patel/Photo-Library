@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Extensions.Options;
 using PhotoLibrary.Contracts.Assets;
+using PhotoLibrary.Contracts.Trash;
 using PhotoLibrary.Core.Assets;
 using PhotoLibrary.Core.Configuration;
 using PhotoLibrary.Core.Thumbnails;
@@ -23,6 +24,8 @@ internal static class AssetEndpoints
         assets.MapGet("/{id:guid}/original", OriginalAsync);
         assets.MapDelete("/{id:guid}", MoveToTrashAsync);
         assets.MapPost("/{id:guid}/restore", RestoreAsync);
+        assets.MapPost("/trash", MoveManyToTrashAsync);
+        assets.MapPost("/restore", RestoreManyAsync);
     }
 
     /// <summary>
@@ -51,6 +54,50 @@ internal static class AssetEndpoints
             RestoreResult.FileMissing => Conflict("The file of this item is gone, so it cannot be restored."),
             _ => throw new InvalidOperationException($"Unknown restore result {result}."),
         };
+    }
+
+    /// <summary>
+    /// 200 with two lists: what is in the trash now, and what the user does not have (task 5.1). All items are moved in one step.
+    /// 400 if the list is empty or longer than <c>MaxAssetsPerChange</c>; then nothing changes.
+    /// </summary>
+    private static async Task<Results<Ok<TrashManyResponse>, ValidationProblem>> MoveManyToTrashAsync(
+        AssetIdsRequest request,
+        ClaimsPrincipal user,
+        TrashService trash,
+        IOptions<PhotoLibraryOptions> options,
+        CancellationToken cancellationToken)
+    {
+        var ids = ReadIds(request.Ids, options.Value.MaxAssetsPerChange, out var error);
+        return ids is null
+            ? error!
+            : TypedResults.Ok(await trash.MoveManyToTrashAsync(UserId(user), ids, cancellationToken));
+    }
+
+    /// <summary>
+    /// 200 with two lists: what is in the timeline now, and what could not come back and why (task 5.1).
+    /// 400 like <see cref="MoveManyToTrashAsync"/>.
+    /// </summary>
+    private static async Task<Results<Ok<RestoreManyResponse>, ValidationProblem>> RestoreManyAsync(
+        AssetIdsRequest request,
+        ClaimsPrincipal user,
+        TrashService trash,
+        IOptions<PhotoLibraryOptions> options,
+        CancellationToken cancellationToken)
+    {
+        var ids = ReadIds(request.Ids, options.Value.MaxAssetsPerChange, out var error);
+        return ids is null
+            ? error!
+            : TypedResults.Ok(await trash.RestoreManyAsync(UserId(user), ids, cancellationToken));
+    }
+
+    /// <summary>The rules for a list of item ids: 1 to <paramref name="max"/>, each counted once. Else null and a 400 answer.</summary>
+    private static List<Guid>? ReadIds(List<Guid> sent, int max, out ValidationProblem? error)
+    {
+        var ids = sent.Distinct().ToList(); // keeps the order
+        error = ids.Count == 0 ? Error("ids", "Send at least one item.")
+            : ids.Count > max ? Error("ids", $"Send at most {max} items at a time, not {ids.Count}.")
+            : null;
+        return error is null ? ids : null;
     }
 
     private static ProblemHttpResult Conflict(string title) =>

@@ -44,6 +44,8 @@ public sealed class AccessLevelTests
         ["GET /api/v1/assets/{id:guid}/original"] = AccessPolicies.MemberOnly,
         ["DELETE /api/v1/assets/{id:guid}"] = AccessPolicies.MemberOnly,
         ["POST /api/v1/assets/{id:guid}/restore"] = AccessPolicies.MemberOnly,
+        ["POST /api/v1/assets/trash"] = AccessPolicies.MemberOnly,
+        ["POST /api/v1/assets/restore"] = AccessPolicies.MemberOnly,
         ["GET /api/v1/timeline/buckets"] = AccessPolicies.MemberOnly,
         ["GET /api/v1/trash"] = AccessPolicies.MemberOnly,
         ["DELETE /api/v1/trash/{id:guid}"] = AccessPolicies.MemberOnly,

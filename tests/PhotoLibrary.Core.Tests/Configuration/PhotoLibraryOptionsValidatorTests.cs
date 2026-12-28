@@ -14,6 +14,7 @@ public class PhotoLibraryOptionsValidatorTests
         MinFreeSpaceGb = 5,
         MaxHashesPerCheck = 500,
         AssetPageSize = 200,
+        MaxAssetsPerChange = 1000,
         MaxUploadSizeMb = 4096,
         UploadExpirationHours = 168,
         UploadCleanupIntervalMinutes = 60,
@@ -256,7 +257,7 @@ public class PhotoLibraryOptionsValidatorTests
         var options = new PhotoLibraryOptions
         {
             StorageRoot = "photos", Port = 0, MaxStorageGb = 0, MinFreeSpaceGb = -1, MaxHashesPerCheck = 0,
-            AssetPageSize = 0, MaxUploadSizeMb = 0, UploadExpirationHours = 0, UploadCleanupIntervalMinutes = 0,
+            AssetPageSize = 0, MaxAssetsPerChange = 0, MaxUploadSizeMb = 0, UploadExpirationHours = 0, UploadCleanupIntervalMinutes = 0,
             ThumbnailSmallPx = 0, ThumbnailPreviewPx = -1, ThumbnailQuality = 0, ThumbnailMemoryLimitMb = 0,
             ThumbnailWorkers = 0, ThumbnailBatchSize = 0, ThumbnailCheckIntervalMinutes = 0,
             TrashDays = 0, TrashPurgeIntervalMinutes = 0, VideoFrameTimeoutSeconds = 0,
@@ -264,7 +265,7 @@ public class PhotoLibraryOptionsValidatorTests
 
         var result = Validator.Validate(null, options);
 
-        Assert.Equal(23, result.Failures!.Count()); // 20 older settings + LibraryRecheckSeconds and the two database copy settings (0 here)
+        Assert.Equal(24, result.Failures!.Count()); // 20 older settings + LibraryRecheckSeconds, the two database copy settings (0 here) and MaxAssetsPerChange
     }
 
     [Fact]
@@ -290,6 +291,20 @@ public class PhotoLibraryOptionsValidatorTests
 
         Assert.True(result.Failed);
         Assert.Contains("PairingAddresses", result.FailureMessage);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(10_001)]
+    public void MaxAssetsPerChange_OutsideItsLimits_IsAConfigError(int value)
+    {
+        var options = ValidOptions();
+        options.MaxAssetsPerChange = value;
+
+        var result = Validator.Validate(null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains("MaxAssetsPerChange", result.FailureMessage);
     }
 
     [Fact]

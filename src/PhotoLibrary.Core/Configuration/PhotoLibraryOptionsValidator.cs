@@ -61,6 +61,12 @@ public sealed class PhotoLibraryOptionsValidator : IValidateOptions<PhotoLibrary
             errors.Add($"AssetPageSize must be 1 or more, but it is {options.AssetPageSize}.");
         }
 
+        // The upper end: every id is one value in a database command, and SQLite allows about 32,000 values in one command.
+        if (options.MaxAssetsPerChange is < 1 or > 10_000)
+        {
+            errors.Add($"MaxAssetsPerChange must be between 1 and 10000, but it is {options.MaxAssetsPerChange}.");
+        }
+
         if (options.MaxUploadSizeMb < 1)
         {
             errors.Add($"MaxUploadSizeMb must be 1 or more, but it is {options.MaxUploadSizeMb}.");

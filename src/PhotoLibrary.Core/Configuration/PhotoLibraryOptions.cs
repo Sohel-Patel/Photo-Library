@@ -68,6 +68,11 @@ public sealed class PhotoLibraryOptions
     /// <summary>How many photos one page of <c>GET /api/v1/assets</c> has (the grid loads one page at a time).</summary>
     public int AssetPageSize { get; set; }
 
+    /// <summary>
+    /// Most items one request may move to the trash or bring back (<c>assets/trash</c> and <c>assets/restore</c>, task 5.1).
+    /// </summary>
+    public int MaxAssetsPerChange { get; set; }
+
     /// <summary>The largest file (photo or video) a client may upload, in MB.</summary>
     public int MaxUploadSizeMb { get; set; }
 
