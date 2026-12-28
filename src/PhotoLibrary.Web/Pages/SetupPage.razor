@@ -104,16 +104,22 @@ else
         }
     }
 
-    private void GoToLogin() => Navigation.NavigateTo("login", replace: true);
+    private void GoToLogin()
+    {
+        Wizard.ForgetRecoveryCode(); // task 4.10: the code is shown once, never again after the last page
+        Navigation.NavigateTo("login", replace: true);
+    }
 
     private async Task OpenAppAsync()
     {
         // Wait until the pages know who is logged in, or the home page would send the person to the login page.
+        Wizard.ForgetRecoveryCode(); // task 4.10: shown once
         await AuthState.GetAuthenticationStateAsync();
         Navigation.NavigateTo("", replace: true);
     }
 
     private void OnWizardChanged() => _ = InvokeAsync(StateHasChanged);
 
+    // Not ForgetRecoveryCode here: logging in at the end builds this page again (see SetupWizard.LoadAsync), and the code must stay.
     public void Dispose() => Wizard.Changed -= OnWizardChanged;
 }

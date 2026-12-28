@@ -431,6 +431,25 @@ public sealed class SetupWizardTests : IDisposable
     }
 
     [Fact]
+    public async Task SetupWizard_OpenAdminPagesIsOffUntilTheCodeIsWrittenDown()
+    {
+        // Task 4.10: the first recovery code is shown once on the last page, and the buttons wait for "I have written the code down".
+        await StartAtStepAsync(SetupWizard.NameStep);
+        await _wizard.NextAsync(CancellationToken.None);
+
+        Assert.Equal(FakeServer.FirstRecoveryCode, _wizard.RecoveryCode);
+        Assert.False(_wizard.CanLeaveDoneStep);
+        _wizard.RecoveryCodeWrittenDown = true;
+        Assert.True(_wizard.CanLeaveDoneStep);
+
+        await _wizard.LoadAsync(CancellationToken.None); // the page is built again after the login: the code stays
+        Assert.Equal(FakeServer.FirstRecoveryCode, _wizard.RecoveryCode);
+
+        _wizard.ForgetRecoveryCode();
+        Assert.Null(_wizard.RecoveryCode);
+    }
+
+    [Fact]
     public async Task AfterFinishing_LoadingAgain_KeepsTheLastStep()
     {
         // Logging in at the end makes Blazor build the page again, and the new page loads the wizard again.

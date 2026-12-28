@@ -72,6 +72,11 @@ public sealed class UsersPageState(AdminClient client, TimeProvider time)
     /// <summary>The server's words about the new password (too short and so on), shown under its field.</summary>
     public string? PasswordFieldError { get; private set; }
 
+    /// <summary>True when the admin has no recovery code yet (task 4.10, Q7): the page shows a calm box until one is made.</summary>
+    public bool NoRecoveryCode { get; private set; }
+
+    public const string NoRecoveryCodeText = "There is no recovery code for the admin account yet. Make one now on the Password page.";
+
     public DateTimeOffset Now => time.GetUtcNow();
 
     public async Task LoadAsync(CancellationToken cancellationToken)
@@ -84,6 +89,7 @@ public sealed class UsersPageState(AdminClient client, TimeProvider time)
             Users = list;
             LoadError = null;
             Overview = (await client.GetOverviewAsync(cancellationToken)) is { Ok: true, Value: { } overview } ? overview : null;
+            NoRecoveryCode = (await client.GetRecoveryCodeStatusAsync(cancellationToken)) is { Ok: true, Value.HasCode: false };
         }
         else
         {

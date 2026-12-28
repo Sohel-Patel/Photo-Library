@@ -1,0 +1,34 @@
+@* The admin's recovery code, shown ONCE (task 4.10): in the setup wizard, after "Make a new recovery code" and after a recovery.
+   The person ticks "I have written the code down" before the page lets them go on (owner's answer Q5). *@
+<div class="recovery-box" role="group" aria-labelledby="recovery-heading" data-testid="recovery-box">
+    <h2 id="recovery-heading" class="recovery-heading">@Heading</h2>
+    <p class="recovery-code" data-testid="recovery-code" translate="no">@Code</p>
+    <p data-testid="recovery-words">
+        Write it down on paper and keep it with your important papers, away from this computer.
+        If you forget the admin password, this code lets you set a new one.
+        <strong>It is shown only once.</strong>
+    </p>
+    <label class="recovery-written">
+        <input type="checkbox" data-testid="recovery-written" checked="@WrittenDown" @onchange="OnChangedAsync" />
+        @CheckboxText
+    </label>
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public string Code { get; set; } = "";
+
+    [Parameter]
+    public string Heading { get; set; } = "Your admin recovery code";
+
+    [Parameter]
+    public string CheckboxText { get; set; } = "I have written the code down";
+
+    [Parameter]
+    public bool WrittenDown { get; set; }
+
+    [Parameter]
+    public EventCallback<bool> WrittenDownChanged { get; set; }
+
+    private Task OnChangedAsync(ChangeEventArgs e) => WrittenDownChanged.InvokeAsync(e.Value is true);
+}

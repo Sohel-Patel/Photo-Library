@@ -28,6 +28,14 @@ else
         </p>
     }
 
+    @if (_state.NoRecoveryCode)
+    {
+        @* Task 4.10, Q7: until the admin has a recovery code. *@
+        <div class="notice-box" role="status" data-testid="users-no-recovery-code">
+            There is no recovery code for the admin account yet. Make one now on the <a href="account/password">Password</a> page.
+        </div>
+    }
+
     @if (_state.LoadError is not null)
     {
         <div class="error-box" role="alert" data-testid="users-load-error">@_state.LoadError <button type="button" class="button-secondary" @onclick="ReloadAsync">Try again</button></div>

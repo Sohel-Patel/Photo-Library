@@ -26,6 +26,18 @@ public sealed class UsersPageStateTests
 
 
     [Fact]
+    public async Task UsersPage_WarnsWhenThereIsNoRecoveryCode()
+    {
+        _server.HasRecoveryCode = false;
+        await _state.LoadAsync(Never);
+        Assert.True(_state.NoRecoveryCode);
+
+        _server.HasRecoveryCode = true;
+        await _state.LoadAsync(Never);
+        Assert.False(_state.NoRecoveryCode);
+    }
+
+    [Fact]
     public async Task Load_ShowsTheListAndTheNumbersAtTheTop()
     {
         await _state.LoadAsync(Never);

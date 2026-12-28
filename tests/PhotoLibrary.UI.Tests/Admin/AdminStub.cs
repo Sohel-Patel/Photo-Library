@@ -35,6 +35,9 @@ internal sealed class AdminStub : HttpMessageHandler
 
     public bool IsDown { get; set; }
 
+    /// <summary>What <c>GET admin/recovery-code</c> answers (task 4.10).</summary>
+    public bool HasRecoveryCode { get; set; } = true;
+
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         if (IsDown)
@@ -57,6 +60,11 @@ internal sealed class AdminStub : HttpMessageHandler
         if (request.Method == HttpMethod.Get && path == "/api/v1/admin/overview")
         {
             return Json(new AdminOverviewResponse(100L * 1024 * 1024 * 1024, 12L * 1024 * 1024 * 1024, 500, 5, Users.Count));
+        }
+
+        if (request.Method == HttpMethod.Get && path == "/api/v1/admin/recovery-code")
+        {
+            return Json(new PhotoLibrary.Contracts.Admin.Recovery.RecoveryCodeStatusResponse(HasRecoveryCode, HasRecoveryCode ? new DateTime(2026, 12, 28, 10, 0, 0, DateTimeKind.Utc) : null));
         }
 
         if (Fail is { } fail)

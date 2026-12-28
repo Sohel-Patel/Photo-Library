@@ -22,6 +22,9 @@ internal sealed class FakeServer(FakeTimeProvider deviceClock) : HttpMessageHand
     public const string UserName = "admin";
     public const string Password = "right password";
 
+    /// <summary>The admin's first recovery code in the answer of <c>POST setup</c> (task 4.10).</summary>
+    public const string FirstRecoveryCode = "7K2M-QX9D-HT4R-8BNE-3WZC";
+
     /// <summary>The password the server accepts now. Starts as <see cref="Password"/>; <c>auth/password</c> changes it.</summary>
     public string CurrentPassword { get; private set; } = Password;
     public const string WrongPasswordMessage = "Wrong user name or password, or the account is locked for a while.";
@@ -414,7 +417,7 @@ internal sealed class FakeServer(FakeTimeProvider deviceClock) : HttpMessageHand
 
                 SetupDone = true;
                 ServerName = setup!.ServerName;
-                return new HttpResponseMessage(HttpStatusCode.Created);
+                return new HttpResponseMessage(HttpStatusCode.Created) { Content = JsonContent.Create(new SetupResponse(FirstRecoveryCode)) };
 
             case "/api/v1/admin/phone-addresses":
                 return IsAuthorized(request)

@@ -163,6 +163,18 @@ public sealed class SetupWizard(SetupClient client, ServerInfoState serverInfo, 
     /// <summary>Where the phone opens the server. Null if the server could not tell.</summary>
     public PhoneAddressesResponse? PhoneAddresses { get; private set; }
 
+    /// <summary>The admin's first recovery code (task 4.10), shown once on the last page. Null when the server sent none.</summary>
+    public string? RecoveryCode { get; private set; }
+
+    /// <summary>The box "I have written the code down" on the last page.</summary>
+    public bool RecoveryCodeWrittenDown { get; set; }
+
+    /// <summary>The buttons of the last page work only after the code was written down (owner's answer Q5).</summary>
+    public bool CanLeaveDoneStep => RecoveryCode is null || RecoveryCodeWrittenDown;
+
+    /// <summary>The last page is left: the code is never shown again.</summary>
+    public void ForgetRecoveryCode() => RecoveryCode = null;
+
     /// <summary>Set when the account was made but logging in did not work: the page then offers the login page.</summary>
     public string? LoginProblem { get; private set; }
 
@@ -534,6 +546,8 @@ public sealed class SetupWizard(SetupClient client, ServerInfoState serverInfo, 
         }
 
         _accountCreated = true; // before the login: see LoadAsync
+        RecoveryCode = outcome.Value?.RecoveryCode; // shown once on the last page (task 4.10)
+        RecoveryCodeWrittenDown = false;
         AdminName = request.UserName;
         FinalServerName = request.ServerName!;
         await WorkAsync("Logging in...", () => LogInAndLoadAddressesAsync(request, cancellationToken));

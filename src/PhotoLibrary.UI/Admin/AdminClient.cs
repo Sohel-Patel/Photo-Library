@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using PhotoLibrary.Contracts.Admin;
+using PhotoLibrary.Contracts.Admin.Recovery;
 using PhotoLibrary.Contracts.Admin.Users;
 using PhotoLibrary.Contracts.Invites;
 using PhotoLibrary.UI.Setup;
@@ -17,6 +18,16 @@ public sealed class AdminClient(HttpClient http)
 
     public Task<ApiOutcome<AdminOverviewResponse>> GetOverviewAsync(CancellationToken cancellationToken) =>
         ApiOutcome.SendAsync<AdminOverviewResponse>(() => http.GetAsync("api/v1/admin/overview", cancellationToken), cancellationToken);
+
+    /// <summary>Is there a recovery code for the admin, and since when (task 4.10). Never the code.</summary>
+    public Task<ApiOutcome<RecoveryCodeStatusResponse>> GetRecoveryCodeStatusAsync(CancellationToken cancellationToken) =>
+        ApiOutcome.SendAsync<RecoveryCodeStatusResponse>(() => http.GetAsync("api/v1/admin/recovery-code", cancellationToken), cancellationToken);
+
+    /// <summary>A new recovery code after the current password (task 4.10). The old code stops working.</summary>
+    public Task<ApiOutcome<MakeRecoveryCodeResponse>> MakeRecoveryCodeAsync(string currentPassword, CancellationToken cancellationToken) =>
+        ApiOutcome.SendAsync<MakeRecoveryCodeResponse>(
+            () => http.PostAsJsonAsync("api/v1/admin/recovery-code", new MakeRecoveryCodeRequest { CurrentPassword = currentPassword }, cancellationToken),
+            cancellationToken);
 
     public Task<ApiOutcome<LibraryReportResponse>> GetReportAsync(CancellationToken cancellationToken) =>
         ApiOutcome.SendAsync<LibraryReportResponse>(() => http.GetAsync("api/v1/admin/library-report", cancellationToken), cancellationToken);

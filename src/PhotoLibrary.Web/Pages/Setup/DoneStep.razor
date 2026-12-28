@@ -13,6 +13,16 @@ else
     </div>
 }
 
+@if (Wizard.RecoveryCode is { } recoveryCode)
+{
+    @* Task 4.10: the first recovery code, shown once. The buttons below work only after the box is ticked (Q5). *@
+    <RecoveryCodeBox Code="@recoveryCode" WrittenDown="Wizard.RecoveryCodeWrittenDown" WrittenDownChanged="OnWrittenDownChanged" />
+}
+else
+{
+    <p class="hint" data-testid="recovery-missing">Make a recovery code on the <strong>Password</strong> page now: it lets you set a new admin password if you forget this one.</p>
+}
+
 <h2 class="phone-heading">Open it on your phone</h2>
 @if (Wizard.PhoneAddresses is { Addresses.Count: > 0 } phone)
 {
@@ -52,17 +62,20 @@ else
         The admin account is only for running the server, so it has no photos. Next, invite your family, and yourself, with a QR code.
         Each person joins with the Android app and gets their own account.
     </p>
-    <p><a class="tap-link" href="admin/invites" data-testid="invite-link">Invite a family member</a></p>
+    @if (Wizard.CanLeaveDoneStep)
+    {
+        <p><a class="tap-link" href="admin/invites" data-testid="invite-link">Invite a family member</a></p>
+    }
 }
 
 <div class="wizard-nav">
     @if (Wizard.LoginProblem is null)
     {
-        <button type="button" class="wizard-next" @onclick="OnOpenApp">Open the admin pages</button>
+        <button type="button" class="wizard-next" disabled="@(!Wizard.CanLeaveDoneStep)" @onclick="OnOpenApp">Open the admin pages</button>
     }
     else
     {
-        <button type="button" class="wizard-next" @onclick="OnGoToLogin">Go to the login page</button>
+        <button type="button" class="wizard-next" disabled="@(!Wizard.CanLeaveDoneStep)" @onclick="OnGoToLogin">Go to the login page</button>
     }
 </div>
 
@@ -77,4 +90,6 @@ else
     /// <summary>Logging in after setup did not work: go to the login page.</summary>
     [Parameter]
     public EventCallback OnGoToLogin { get; set; }
+
+    private void OnWrittenDownChanged(bool written) => Wizard.RecoveryCodeWrittenDown = written;
 }

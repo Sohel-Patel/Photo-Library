@@ -16,7 +16,7 @@
     <div class="notice-box" role="status" data-testid="login-notice">@notice</div>
 }
 
-<LoginForm DeviceName="@_deviceName" OnLoggedIn="GoBackAsync" />
+<LoginForm DeviceName="@_deviceName" OnLoggedIn="GoBackAsync" ForgotPasswordHref="forgot-password" />
 
 @code {
     private string _deviceName = DeviceNames.Unknown;

@@ -32,9 +32,9 @@ public sealed class SetupClient(HttpClient http)
                 "api/v1/setup/storage", new ChooseStorageRequest { Path = path, ConfirmWarnings = confirmWarnings }, cancellationToken),
             cancellationToken);
 
-    /// <summary>Creates the admin account and saves the server name and storage limit (201).</summary>
-    public Task<ApiOutcome<Unit>> CreateAdminAsync(SetupRequest request, CancellationToken cancellationToken) =>
-        SendAsync<Unit>(() => http.PostAsJsonAsync("api/v1/setup", request, cancellationToken), cancellationToken);
+    /// <summary>Creates the admin account and saves the server name and storage limit (201, with the first recovery code).</summary>
+    public Task<ApiOutcome<SetupResponse>> CreateAdminAsync(SetupRequest request, CancellationToken cancellationToken) =>
+        SendAsync<SetupResponse>(() => http.PostAsJsonAsync("api/v1/setup", request, cancellationToken), cancellationToken);
 
     /// <summary>Where a phone opens the server. Needs a login as admin.</summary>
     public Task<ApiOutcome<PhoneAddressesResponse>> GetPhoneAddressesAsync(CancellationToken cancellationToken) =>

@@ -1,0 +1,13 @@
+@* One red line under a field, or nothing (task 4.10). *@
+@if (Text is not null)
+{
+    <div class="error-box" role="alert" data-testid="@TestId">@Text</div>
+}
+
+@code {
+    [Parameter]
+    public string? Text { get; set; }
+
+    [Parameter]
+    public string? TestId { get; set; }
+}

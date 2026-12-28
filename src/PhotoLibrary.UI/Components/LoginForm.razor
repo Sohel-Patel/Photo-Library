@@ -21,12 +21,22 @@
     }
 
     <button type="submit" disabled="@_busy">@(_busy ? "Logging in..." : "Log in")</button>
+
+    @if (ForgotPasswordHref is not null)
+    {
+        @* Task 4.10: the web page explains the recovery code and the reset on the server PC; the phone app says "ask the admin". *@
+        <a class="forgot-link" href="@ForgotPasswordHref" data-testid="forgot-password-link">Forgot password?</a>
+    }
 </form>
 
 @code {
     /// <summary>How this device is named in the person's device list, for example "Web: Chrome on Windows".</summary>
     [Parameter, EditorRequired]
     public string DeviceName { get; set; } = "";
+
+    /// <summary>Where "Forgot password?" goes (task 4.10). Null: no link.</summary>
+    [Parameter]
+    public string? ForgotPasswordHref { get; set; }
 
     /// <summary>Called after a successful login (the tokens are saved by then).</summary>
     [Parameter]

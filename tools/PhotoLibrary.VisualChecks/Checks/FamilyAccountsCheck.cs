@@ -54,6 +54,7 @@ public sealed partial class FamilyAccountsCheck : IVisualCheck
     private string _firstMonth = "";
     private Guid _firstAssetId;
     private string _firstSignedLink = "";
+    private string _copyFolder = "";
 
     public async Task RunAsync(CheckRun run, DevApi? api, CancellationToken cancellationToken)
     {
@@ -107,6 +108,8 @@ public sealed partial class FamilyAccountsCheck : IVisualCheck
 
             await DesktopAsync(cancellationToken);
             await PhoneAsync(cancellationToken);
+            _copyFolder = copy.StorageRoot;
+            await RecoveryAsync(cancellationToken); // task 4.10b: LAST, it changes the admin's password and signs the admin out
         }
         finally
         {

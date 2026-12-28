@@ -56,6 +56,8 @@ builder.Services.AddScoped(services => new PairingClient(CreatePageHttpClient(se
 // The admin's pages (users, report) and "Change my password" (task 4.6e): only their API calls. Each page makes its own state.
 builder.Services.AddScoped(services => new AdminClient(CreatePageHttpClient(services)));
 builder.Services.AddScoped(services => new PasswordClient(CreatePageHttpClient(services)));
+// "Forgot password?" (task 4.10): nobody is logged in, so no token handler in front.
+builder.Services.AddScoped(_ => new RecoveryClient(new HttpClient { BaseAddress = serverAddress }));
 
 builder.Services.AddScoped(services => new PairingPageState(services.GetRequiredService<PairingClient>(), services.GetRequiredService<TimeProvider>()));
 

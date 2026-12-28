@@ -22,6 +22,27 @@ public sealed class AdminFilesTests
     }
 
     [Fact]
+    public void ForgotPasswordPage_NeedsNoLogin_AndHasNoInlineScript()
+    {
+        // Task 4.10. The Content-Security-Policy blocks inline scripts anyway; this keeps the page from relying on one.
+        var page = Web("Pages", "ForgotPasswordPage.razor");
+
+        Assert.Contains("@page \"/forgot-password\"", page, StringComparison.Ordinal);
+        Assert.DoesNotContain("[Authorize", page, StringComparison.Ordinal);
+        Assert.DoesNotContain("<script", page, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(" onclick=\"", page, StringComparison.Ordinal);
+        Assert.Contains("Reset the admin password", page, StringComparison.Ordinal);
+        Assert.Contains("autocomplete=\"new-password\"", page, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void LoginPage_HasTheForgotPasswordLink()
+    {
+        Assert.Contains("ForgotPasswordHref=\"forgot-password\"", Web("Pages", "Login.razor"), StringComparison.Ordinal);
+        Assert.Contains("Forgot password?", RepoFiles.Read("src", "PhotoLibrary.UI", "Components", "LoginForm.razor"), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void PasswordPage_IsForEveryAccount()
     {
         var page = Web("Pages", "Account", "PasswordPage.razor");

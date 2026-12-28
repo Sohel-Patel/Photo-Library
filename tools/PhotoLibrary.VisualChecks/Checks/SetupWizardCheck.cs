@@ -287,6 +287,20 @@ public sealed class SetupWizardCheck : IVisualCheck
         }
 
         // ---------- Step 5: done ----------
+        // Task 4.10: the first recovery code is shown once, and the page waits until "I have written the code down" is ticked (Q5).
+        var recoveryCode = (await page.Locator("[data-testid=recovery-code]").InnerTextAsync()).Trim();
+        run.Check(System.Text.RegularExpressions.Regex.IsMatch(recoveryCode, "^[0-9A-Z]{4}(-[0-9A-Z]{4}){4}$"),
+            $"[{size}] step 5 shows the admin's recovery code in 5 groups of 4");
+        run.Check(await Button(page, "Open the admin pages").IsDisabledAsync() && await page.Locator("[data-testid=invite-link]").CountAsync() == 0,
+            $"[{size}] step 5: \"Open the admin pages\" is off and there is no invite link until the code is written down");
+        await ShotAsync("recovery-code");
+        await page.Locator("[data-testid=recovery-written]").CheckAsync();
+        await StepAsync(run, $"[{size}] ticking \"I have written the code down\" turns the button on", async () =>
+        {
+            await page.Locator("[data-testid=invite-link]").WaitForAsync();
+            return await Button(page, "Open the admin pages").IsEnabledAsync();
+        });
+
         var hasAddress = await page.Locator("[data-testid=phone-address]").CountAsync() > 0;
         var hasMessage = await page.Locator("[data-testid=phone-message]").CountAsync() > 0;
         run.Check(hasAddress || hasMessage, $"[{size}] step 5 tells where to open the server on the phone (or why that is not possible)");
@@ -316,6 +330,8 @@ public sealed class SetupWizardCheck : IVisualCheck
             await WaitForHomeAsync(page);
             return true;
         });
+        run.Check(!(await page.ContentAsync()).Contains(recoveryCode, StringComparison.Ordinal) && await page.Locator("[data-testid=users-no-recovery-code]").CountAsync() == 0,
+            $"[{size}] after the setup the recovery code is not on any page any more (shown once), and the users page does not ask for one");
 
         // The wizard asks setup/state, gets 409 ("setup is done") and goes to the home page: that answer is expected.
         run.ExpectErrorAnswer("/api/v1/setup/state", 409);

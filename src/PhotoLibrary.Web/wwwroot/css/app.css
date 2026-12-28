@@ -834,3 +834,68 @@ input[type=checkbox] {
     color: var(--muted);
     overflow-wrap: anywhere;
 }
+
+/* Task 4.10: the admin's recovery code (shown once), the "Forgot password?" page and link. */
+.recovery-box {
+    display: grid;
+    gap: 8px;
+    margin: 16px 0;
+    padding: 12px 14px;
+    background: var(--card);
+    border: 2px solid var(--border);
+    border-radius: 6px;
+}
+
+.recovery-heading {
+    margin: 0;
+    font-size: 1.1rem;
+}
+
+.recovery-code {
+    margin: 0;
+    font-family: Consolas, "Courier New", monospace;
+    font-size: 1.4rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    overflow-wrap: anywhere;
+}
+
+.recovery-written {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+}
+
+.recovery-written input {
+    width: 22px;
+    height: 22px;
+    flex: none;
+}
+
+.forgot-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    margin-top: 4px;
+}
+
+.forgot-page {
+    max-width: 36rem;
+}
+
+.forgot-page ol {
+    padding-left: 1.4rem;
+}
+
+.forgot-page li {
+    margin-bottom: 8px;
+}
+
+.recovery-card {
+    margin-top: 32px;
+}
+
+.recovery-box p {
+    margin: 0;
+}
