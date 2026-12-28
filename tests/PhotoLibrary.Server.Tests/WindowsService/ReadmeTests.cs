@@ -348,7 +348,7 @@ public sealed class ReadmeTests
         var readme = Readme().Replace("**", "");
 
         Assert.Contains("open the app once on each phone", readme);
-        Assert.Contains("opened the app once after the update to 0.3.0", readme);
+        Assert.Contains("opened the app once after the update to 0.3.0 or newer", readme);
     }
 
     [Fact]

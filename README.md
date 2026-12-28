@@ -91,7 +91,7 @@ You do not have to type or scan anything. Open the app: it first says **Server i
 
 For this to work:
 
-- The phone is logged in, and you **opened the app once after the update to 0.3.0** while the PC was still at its old address.
+- The phone is logged in, and you **opened the app once after the update to 0.3.0 or newer** while the PC was still at its old address.
 - The PC and the phone are on the same home network, and Windows calls that network **Private** (part 1).
 
 The app only goes to a server that can prove it is yours. It never changes to another server by itself.
@@ -148,6 +148,8 @@ If the phone is already logged in to an account, scanning an invite asks **Make 
 By default the app backs up over **Wi-Fi only**. You can change this on the Backup tab (**Back up over**). Mobile data can cost money, because photos and videos are big.
 
 **"Server is off".** At the top of Photos, Trash and Settings the app shows **Server is on** or **Server is off · last seen …**. "Off" means the phone cannot reach the PC. That is normal when the PC is off, or when you are away from home Wi-Fi. Nothing is lost. Turn on the PC, connect the phone to the home Wi-Fi, and the message goes away by itself (it can take up to half a minute).
+
+**Delete many photos at once.** In the app: press long on a photo, then tap more photos, or keep your finger down and drag over them. While you select, a tap on the name of a month takes the whole month. In the web app: click the small checkbox on a photo (or **Select**), and use Shift+click to select everything in between. Then choose **Delete**. The photos go to the Trash, and a message with **Undo** shows for about 10 seconds. After that you can still restore them from the Trash for 30 days. Update the PC **and** the phones: this needs version 0.4.0 or newer on both.
 
 **The PC must be on** for a backup. Photos you take while the PC is off are backed up the next time you tap **Backup now** with the PC on.
 
@@ -219,7 +221,7 @@ The port is `5080`. To change it:
 
 **From version 0.2.0 or newer:** run a newer `PhotoLibrary-Setup-<version>.exe`. It replaces the program and keeps your settings and photos. If some videos showed a grey box instead of a picture, the pictures appear by themselves some minutes after the update (reload the page). For the phone, open the newer APK file: the app is updated and keeps its login.
 
-**After updating to 0.3.0:** update the PC **and** every phone, then **open the app once on each phone** at home, with the PC on. The phone gets the server's key then. Only after that can it find the PC at a new address by itself.
+**After updating to 0.3.0 or newer (from an older version):** update the PC **and** every phone, then **open the app once on each phone** at home, with the PC on. The phone gets the server's key then. Only after that can it find the PC at a new address by itself.
 
 ### Updating from 0.1.0 (start fresh)
 

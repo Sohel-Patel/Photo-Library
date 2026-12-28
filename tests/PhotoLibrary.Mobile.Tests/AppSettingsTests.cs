@@ -21,9 +21,10 @@ public class AppSettingsTests
         // code 5 is release 0.2.1 (the server fix of the blank admin pages; released together with the APK).
         // code 6 is release 0.2.2 (the Windows installer brings FFmpeg).
         // code 7 is release 0.3.0 (task 4.9: the phone finds the server again at a new address).
+        // code 8 is release 0.4.0 (task 5.1: select many photos and delete them together).
         // Raise it with every release; this test fails if it is ever set back.
         Assert.True(int.TryParse(MobileProjectFiles.Setting("ApplicationVersion"), out var code));
-        Assert.True(code >= 7, $"ApplicationVersion is {code}; it must never go below 7.");
+        Assert.True(code >= 8, $"ApplicationVersion is {code}; it must never go below 8.");
     }
 
     [Fact]
