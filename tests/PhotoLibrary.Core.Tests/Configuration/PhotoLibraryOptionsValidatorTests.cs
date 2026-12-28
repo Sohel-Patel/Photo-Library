@@ -26,6 +26,8 @@ public class PhotoLibraryOptionsValidatorTests
         ThumbnailCheckIntervalMinutes = 10,
         TrashDays = 30,
         TrashPurgeIntervalMinutes = 60,
+        DatabaseCopyIntervalHours = 24,
+        DatabaseDailyCopiesToKeep = 7,
         VideoFrameTimeoutSeconds = 30,
         ShutdownTimeoutSeconds = 15,
         LibraryRecheckSeconds = 30,
@@ -262,7 +264,7 @@ public class PhotoLibraryOptionsValidatorTests
 
         var result = Validator.Validate(null, options);
 
-        Assert.Equal(21, result.Failures!.Count()); // 20 older settings + LibraryRecheckSeconds (0 here)
+        Assert.Equal(23, result.Failures!.Count()); // 20 older settings + LibraryRecheckSeconds and the two database copy settings (0 here)
     }
 
     [Fact]
@@ -312,6 +314,20 @@ public class PhotoLibraryOptionsValidatorTests
 
         Assert.True(result.Failed);
         Assert.Contains("TrashPurgeIntervalMinutes", result.FailureMessage);
+    }
+
+    [Fact]
+    public void DatabaseCopySettingsBelowOne_AreConfigErrors()
+    {
+        var options = ValidOptions();
+        options.DatabaseCopyIntervalHours = 0;
+        options.DatabaseDailyCopiesToKeep = 0; // would delete every daily copy at once
+
+        var result = Validator.Validate(null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains("DatabaseCopyIntervalHours", result.FailureMessage);
+        Assert.Contains("DatabaseDailyCopiesToKeep", result.FailureMessage);
     }
 
     [Theory]

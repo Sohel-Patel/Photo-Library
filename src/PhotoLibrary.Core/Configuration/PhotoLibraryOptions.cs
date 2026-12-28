@@ -120,6 +120,15 @@ public sealed class PhotoLibraryOptions
     public int TrashPurgeIntervalMinutes { get; set; }
 
     /// <summary>
+    /// A running server copies its database to <c>backups/db</c> when this many hours passed since the last copy
+    /// (every start makes a copy too, so this matters for a server that runs for days).
+    /// </summary>
+    public int DatabaseCopyIntervalHours { get; set; }
+
+    /// <summary>How many of these daily database copies stay in the folder. The copies made at a start are counted separately.</summary>
+    public int DatabaseDailyCopiesToKeep { get; set; }
+
+    /// <summary>
     /// Where FFmpeg is: the folder that holds it, or the ffmpeg file itself. FFmpeg makes the pictures (posters)
     /// of videos. Empty: the server looks in the "ffmpeg" folder next to its own program, then on the PATH.
     /// If this is set but wrong, FFmpeg counts as "not found" (nothing else is searched) and videos get no

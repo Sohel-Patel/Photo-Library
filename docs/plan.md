@@ -74,7 +74,7 @@ The phone and the browser never touch files directly. Every read and write goes 
 │   └── tmp/                     image library's temporary files for very big photos
 ├── uploads/tmp/                 resumable uploads in progress
 ├── data/library.db              SQLite database (WAL mode)
-├── backups/db/                  last 7 kept
+├── backups/db/                  library-*.db (at every start) and daily-*.db (once a day), last 7 of each
 └── logs/
 ```
 
@@ -95,7 +95,8 @@ Config file: Windows `%ProgramData%/PhotoLibrary/config.json`, Linux `/etc/photo
 - Files are filed by date taken (EXIF), falling back to the file's modified date.
 - Originals are never changed; renamed only to avoid a name clash.
 - Uploads stop when a user or server limit is reached, or free space drops below `MinFreeSpaceGb`.
-- The database is copied to `backups/db/` on every start, before the migrations run (SQLite online backup, newest 7 kept; built in task 4.6a). The once-a-day copy is not built yet.
+- The database is copied to `backups/db/library-<date>.db` on every start, before the migrations run (SQLite online backup, newest 7 kept; built in task 4.6a).
+- A running server also copies it once a day to `backups/db/daily-<date>.db` (settings `DatabaseCopyIntervalHours`, 24, and `DatabaseDailyCopiesToKeep`, 7; built 2026-12-27). The two kinds are counted separately, so many restarts never push out the daily copies. A failed daily copy is logged and tried again an hour later; the server goes on.
 - The gallery reads only thumbnails, never originals.
 - Thumbnails: `-small.webp` fits in `ThumbnailSmallPx` (400) for the grid, `-preview.webp` fits in `ThumbnailPreviewPx` (1920) for the viewer. Made upright (EXIF rotation), sRGB, without metadata. Thumbnail paths are built from the asset id only. A video gets the same two files from one frame of the video (task 2.7, only if FFmpeg is installed).
 - One disk is not a backup. Phase 5 adds export to a second drive.
@@ -550,8 +551,7 @@ Open question for its plan: browsers show a warning for a home server's own cert
   fixture) should delete what it made, also when it fails, and a test could check that `%TEMP%\PhotoLibraryTests` holds no
   folder older than the test run.
 
-**Daily database backup copy (owner, 2026-12-20):** the server copies the database to `backups/db/` at every start
-(task 4.6a), but the plan also says "once a day". Add the daily copy for a server that runs for weeks without a restart.
+~~**Daily database backup copy** (owner, 2026-12-20)~~: **done 2026-12-27** (see "Storage design", Rules).
 
 **From the Phase 4C plan (owner's answers Q4, Q5, Q7, Q9, 2026-12-20; to be done after 4C if wanted):**
 - **A second admin** ("make admin" button). Phase 4C has exactly one admin, made by the setup wizard (Q4).

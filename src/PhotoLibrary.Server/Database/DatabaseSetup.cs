@@ -15,6 +15,8 @@ public static class DatabaseSetup
         services.AddDbContext<PhotoLibraryDbContext>((sp, options) =>
             options.UseSqlite(DatabaseConnection.Build(sp.GetRequiredService<StorageLayout>())));
         services.AddHostedService<DatabaseInitializerHostedService>();
+        services.AddSingleton<DailyDatabaseCopier>();
+        services.AddHostedService<DailyDatabaseCopyHostedService>(); // after the initializer: that one makes the start copy
         return services;
     }
 }

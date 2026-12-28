@@ -71,6 +71,8 @@ public sealed class ServerStartupTests : IDisposable
         Assert.Equal(10, options.ThumbnailCheckIntervalMinutes); // from appsettings.json
         Assert.Equal(30, options.TrashDays);       // from appsettings.json
         Assert.Equal(60, options.TrashPurgeIntervalMinutes); // from appsettings.json
+        Assert.Equal(24, options.DatabaseCopyIntervalHours); // from appsettings.json: once a day
+        Assert.Equal(7, options.DatabaseDailyCopiesToKeep); // from appsettings.json
         Assert.Equal(100, options.MaxStorageGb);   // overridden by the test
     }
 

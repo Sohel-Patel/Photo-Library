@@ -121,6 +121,16 @@ public sealed class PhotoLibraryOptionsValidator : IValidateOptions<PhotoLibrary
             errors.Add($"TrashPurgeIntervalMinutes must be 1 or more, but it is {options.TrashPurgeIntervalMinutes}.");
         }
 
+        if (options.DatabaseCopyIntervalHours < 1)
+        {
+            errors.Add($"DatabaseCopyIntervalHours must be 1 or more, but it is {options.DatabaseCopyIntervalHours}.");
+        }
+
+        if (options.DatabaseDailyCopiesToKeep < 1)
+        {
+            errors.Add($"DatabaseDailyCopiesToKeep must be 1 or more, but it is {options.DatabaseDailyCopiesToKeep}.");
+        }
+
         if (options.VideoFrameTimeoutSeconds < 1)
         {
             errors.Add($"VideoFrameTimeoutSeconds must be 1 or more, but it is {options.VideoFrameTimeoutSeconds}.");
