@@ -47,6 +47,22 @@ public sealed class PageProbeScriptTests : IAsyncLifetime
         """;
 
     [Fact]
+    public async Task TheNumberInTheSelectionBar_IsMeasured_ButItsCopyForScreenReadersIsNot()
+    {
+        var probe = await MeasureAsync("""
+            <div style="position:fixed;top:0">
+                <span aria-hidden="true" data-testid="selection-count">12 selected</span>
+                <span style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap">12 selected</span>
+                <span aria-hidden="true">an icon</span>
+            </div>
+            """);
+
+        var box = Assert.Single(probe.Boxes);
+        Assert.Equal("selection-count", box.Name);
+        Assert.False(box.Cut);
+    }
+
+    [Fact]
     public async Task CheckboxWhoseLabelHasItsOwnText_IsMeasured_WithoutTheScriptCrashing()
     {
         var probe = await MeasureAsync(WizardLimitStep);

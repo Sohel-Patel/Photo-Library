@@ -11,7 +11,9 @@ namespace PhotoLibrary.VisualChecks.Checks;
 /// <c>timeline/buckets</c> and <c>assets</c> requests are answered by the check itself; every thumbnail is one real
 /// link signed by the server under test. It checks the page height, that only what is near the screen loads, a jump
 /// to the middle, that the page never holds more than 2,500 cells, and that a thrown-away month loads again.
-/// It measures how smooth scrolling is (<see cref="FrameStats"/>): printed, not judged, until we choose a limit.
+/// It measures how smooth scrolling is (<see cref="FrameStats"/>), and at phone size a drag that selects 1,000 photos while the page scrolls by
+/// itself (task 5.1h). The long press is only in the phone app, whose Release build cannot be measured from outside, so for that step the check
+/// switches the long press on in the web page: the same component, the same scripts, the same rules.
 /// </summary>
 public static class BigLibraryStep
 {
@@ -28,9 +30,10 @@ public static class BigLibraryStep
     private const int JumpHoldMs = 1500;
     private static readonly int[] JumpMonths = [10, 25, 40, 55, 70, 85, 100, 115];
     private const int MiddleMonth = Months / 2;
+    private const string AllSelected = "1,000 selected"; // FakeLibrary.SelectionLimit
 
     /// <summary>The scroll timing of one size on one server.</summary>
-    public sealed record Timing(string Label, FrameStats Steady, FrameStats Jumps);
+    public sealed record Timing(string Label, FrameStats Steady, FrameStats Jumps, FrameStats? Drag);
 
     /// <param name="label">For example "desktop, Debug": put in front of every step.</param>
     /// <param name="server">The server the page is opened on.</param>
@@ -68,6 +71,15 @@ public static class BigLibraryStep
         int AskedCount() { lock (asked) { return asked.Count; } }
         List<string> AskedSince(int start) { lock (asked) { return asked.Skip(start).ToList(); } }
 
+        if (isMobile)
+        {
+            await page.RouteAsync("**/js/timeline*.js", async route =>
+            {
+                var answer = await route.FetchAsync();
+                await route.FulfillAsync(new RouteFulfillOptions { Response = answer, Body = WithLongPress(await answer.TextAsync()) });
+            });
+        }
+
         await PageLogin.LoginAsync(run, page, server);
 
         // ---- All months are there, and the page is as tall as the made-up library needs ----
@@ -78,6 +90,8 @@ public static class BigLibraryStep
         {
             return null;
         }
+
+        run.Check(await page.GetByTestId("select-button").CountAsync() == 1, $"[{label}] big library: photos can be selected (the Select button is there), so the scrolling is measured with selection");
 
         var grid = await page.EvaluateAsync<JsonElement>(
             "() => { const r = document.querySelector('[data-testid=timeline]').getBoundingClientRect(); return { width: r.width, height: r.height }; }");
@@ -148,8 +162,55 @@ public static class BigLibraryStep
         run.Check(await page.EvaluateAsync<bool>("() => document.documentElement.scrollWidth <= window.innerWidth"),
             $"[{label}] big library: nothing sticks out to the side");
 
+        FrameStats? drag = null;
+        if (isMobile)
+        {
+            await page.EvaluateAsync("() => window.scrollTo({ top: 0, behavior: 'instant' })");
+            await TimelineCheck.WaitUntilAsync(page, TimelineCheck.VisibleImagesAllLoadedScript, timeoutSeconds: 15);
+            await TimelineCheck.SettleAsync(AskedCount);
+            drag = await DragAsync(run, page, label, sizeName);
+        }
+
         await page.Context.CloseAsync();
-        return new Timing(label, steady.Stats, jumps.Stats);
+        return new Timing(label, steady.Stats, jumps.Stats, drag);
+    }
+
+    /// <summary>The script of the grid with the long press switched on. An error when the script does not look as expected any more.</summary>
+    public static string WithLongPress(string script)
+    {
+        const string start = "export function start(dotNet, root, longPress) {";
+        return script.Contains(start, StringComparison.Ordinal)
+            ? script.Replace(start, start + "\n    longPress = true; // check 2.4", StringComparison.Ordinal)
+            : throw new VisualCheckException("timeline.js has no start(dotNet, root, longPress) any more: check 2.4 cannot switch the long press on");
+    }
+
+    // A finger holds the first photo, then stays at the bottom edge: the page scrolls by itself and the range grows to the limit.
+    private static async Task<FrameStats> DragAsync(CheckRun run, IPage page, string label, string sizeName)
+    {
+        var place = await page.EvaluateAsync<double[]>("() => { const b = document.querySelector('[data-asset]').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2, innerHeight - 3]; }");
+        var cdp = await page.Context.NewCDPSessionAsync(page);
+        Task Finger(string type, double? y) => cdp.SendAsync("Input.dispatchTouchEvent", new Dictionary<string, object>
+        {
+            ["type"] = type,
+            ["touchPoints"] = y is null ? Array.Empty<object>() : new object[] { new Dictionary<string, object> { ["x"] = place[0], ["y"] = y.Value } },
+        });
+
+        var measuring = MeasureAsync(page, DragScript, new { count = AllSelected, timeoutMs = 60_000 });
+        await Finger("touchStart", place[1]);
+        var pressed = await TimelineCheck.WaitUntilAsync(page, "() => document.querySelector('[data-testid=selection-count]')?.textContent === '1 selected'", timeoutSeconds: 5);
+        run.Check(pressed, $"[{label}] big library: a long press selects the first photo");
+        await Finger("touchMove", place[2]);
+        var (stats, maxCells) = await measuring;
+        var count = await page.EvaluateAsync<string>("() => document.querySelector('[data-testid=selection-count]')?.textContent ?? 'no bar'");
+        await Finger("touchEnd", null);
+        run.Check(count == AllSelected,
+            $"[{label}] big library: the finger at the bottom edge selects 1,000 photos in {stats.Seconds:0} s while the page scrolls by itself ({count}, at most {maxCells:N0} cells)");
+        run.Note($"[{label}] drag that selects 1,000 photos: {stats}");
+        await run.ScreenshotAsync(page, $"6-big-drag-{sizeName}-{label.Split(", ")[^1]}.png");
+        await page.GetByTestId("selection-cancel").ClickAsync();
+        run.Check(await TimelineCheck.WaitUntilAsync(page, "() => !document.querySelector('[data-testid=selection-bar], .cell.selected')", timeoutSeconds: 5),
+            $"[{label}] big library: Cancel takes all marks away");
+        return stats;
     }
 
     private static bool IsApiPath(string url, Uri server, string path)
@@ -196,6 +257,23 @@ public static class BigLibraryStep
                 requestAnimationFrame(frame);
             });
         }
+        """;
+
+    // Notes the time of every frame, from before the finger goes down until the bar says this count. Returns { times, maxCells }.
+    private const string DragScript = """
+        ({ count, timeoutMs }) => new Promise(resolve => {
+            const cells = document.getElementsByClassName('cell');
+            const times = [];
+            let maxCells = cells.length;
+            const end = performance.now() + timeoutMs;
+            function frame(now) {
+                times.push(now);
+                if (times.length % 6 === 0) maxCells = Math.max(maxCells, cells.length);
+                const done = document.querySelector('[data-testid=selection-count]')?.textContent === count;
+                if (done || now >= end) resolve({ times, maxCells }); else requestAnimationFrame(frame);
+            }
+            requestAnimationFrame(frame);
+        })
         """;
 
     // Jumps to the middle of each month in turn and notes the time of every frame for holdMs after each jump.

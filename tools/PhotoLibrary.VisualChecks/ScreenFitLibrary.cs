@@ -19,7 +19,11 @@ public sealed class ScreenFitLibrary : IAsyncDisposable
     /// A login that lasts the whole run (one day). The emulator run is long: with the normal short access token the app refreshes its
     /// login and the saved copy of the login (put back before every pretend phone) goes stale, and the check's own API calls get 401.
     /// </summary>
-    private static readonly string[] LongLogin = ["--Auth:AccessTokenMinutes", "1440", "--PairingAddresses:0", "http://127.0.0.1:5999"]; // the last two: the "Connect a phone" page needs an address that is not localhost
+    private static readonly string[] LongLogin = [
+        "--Auth:AccessTokenMinutes", "1440",
+        "--PairingAddresses:0", "http://127.0.0.1:5999", // the "Connect a phone" page needs an address that is not localhost
+        "--MaxAssetsPerChange", "51", // one less than the library has: the question (above 50) and the sentence about the limit are both seen
+    ];
 
     public const int TallMonthCount = 48;
     public const int TrashedCount = 3;
@@ -189,6 +193,8 @@ public sealed class ScreenFitLibrary : IAsyncDisposable
 
         _run.Check(false, $"Only {ready} of {ItemCount} items have thumbnails after 150 s");
     }
+
+    public static string TallMonthKey => MonthKey(TallMonth);
 
     public static string MonthKey((int Year, int Month) month) => $"{month.Year:D4}-{month.Month:D2}";
 

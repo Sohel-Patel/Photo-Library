@@ -27,7 +27,9 @@ export function keyAction({ offered, on, key, shift, repeat }) {
     return repeat ? null : key === ' ' && shift ? 'range' : 'select';
 }
 
-// The marks: one class and one aria-pressed on a cell. It keeps its own copy of the selected ids, so a cell that appears later (a month that
+// The marks: one class on a cell, and for screen readers it is a checkbox while selection mode is on (outside it a button, as MonthSection.razor writes
+// it). Not a button with aria-pressed: Android's WebView then drops the name of the photo, and TalkBack could not say which one it is.
+// It keeps its own copy of the selected ids, so a cell that appears later (a month that
 // loads again) gets its mark.
 export function createPainter(root) {
     const ids = new Set();
@@ -38,12 +40,14 @@ export function createPainter(root) {
         if (cell.classList.contains('selected') !== selected) {
             cell.classList.toggle('selected', selected);
         }
-        const pressed = on ? String(selected) : null;
-        if (cell.getAttribute('aria-pressed') !== pressed) {
-            if (pressed === null) {
-                cell.removeAttribute('aria-pressed');
+        const checked = on ? String(selected) : null;
+        if (cell.getAttribute('aria-checked') !== checked) {
+            if (checked === null) {
+                cell.setAttribute('role', 'button');
+                cell.removeAttribute('aria-checked');
             } else {
-                cell.setAttribute('aria-pressed', pressed);
+                cell.setAttribute('role', 'checkbox');
+                cell.setAttribute('aria-checked', checked);
             }
         }
     };

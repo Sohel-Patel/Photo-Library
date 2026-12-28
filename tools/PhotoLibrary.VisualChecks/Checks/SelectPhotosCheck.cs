@@ -170,7 +170,8 @@ public sealed partial class SelectPhotosCheck : IVisualCheck
         Check(before == await PlacesAsync(), "2 nothing in the grid moved (all photos, all month titles, the height of the page)");
         Check(await CheckboxShownAsync(dec[5]), "2 now every photo shows its checkbox");
         Check(await _page.GetByTestId("viewer").CountAsync() == 0, "2 the viewer did not open");
-        await SelectedAreAsync([dec[1]], "2 that photo has its marks (class and aria-pressed)");
+        await SelectedAreAsync([dec[1]], "2 that photo has its marks (class and aria-checked)");
+        await AccessibilityTreeAsync();
 
         // ---- 3: add, remove, Shift+click over months that are not fully loaded ----
         await Cell(dec[3]).ClickAsync();
@@ -504,8 +505,8 @@ public sealed partial class SelectPhotosCheck : IVisualCheck
     // The marks on the page are exactly these photos (of the ones that are loaded).
     private async Task SelectedAreAsync(IReadOnlyCollection<Guid> ids, string step)
     {
-        var marks = await _page.EvaluateAsync<string[]>("() => [...document.querySelectorAll('[data-asset]')].filter(c => c.classList.contains('selected') && c.getAttribute('aria-pressed') === 'true').map(c => c.dataset.asset)");
-        var either = await _page.EvaluateAsync<int>("() => document.querySelectorAll('.cell.selected, [data-asset][aria-pressed=\"true\"]').length");
+        var marks = await _page.EvaluateAsync<string[]>("() => [...document.querySelectorAll('[data-asset]')].filter(c => c.classList.contains('selected') && c.getAttribute('role') === 'checkbox' && c.getAttribute('aria-checked') === 'true').map(c => c.dataset.asset)");
+        var either = await _page.EvaluateAsync<int>("() => document.querySelectorAll('.cell.selected, [data-asset][aria-checked=\"true\"]').length");
         var loaded = (await _page.EvaluateAsync<string[]>("() => [...document.querySelectorAll('[data-asset]')].map(c => c.dataset.asset)")).ToHashSet();
         var wanted = ids.Select(id => id.ToString("D")).Where(loaded.Contains).ToHashSet();
         Check(wanted.SetEquals(marks) && either == marks.Length, $"{step} ({marks.Length} marked, {wanted.Count} expected)");
@@ -521,6 +522,21 @@ public sealed partial class SelectPhotosCheck : IVisualCheck
             var text = await _page.Locator($"[data-month='{month}'] [data-testid='month-count']").InnerTextAsync();
             return ids.Count == count && shown.Length > 0 && ids.Take(shown.Length).SequenceEqual(shown) && text.Contains(count == 1 ? "1 item" : $"{count} items", StringComparison.Ordinal);
         }, step, async () => $"the server has {ids.Count}, the page shows {(await ShownAsync(month)).Length}");
+    }
+
+    // What a screen reader gets from the browser (Chrome's accessibility tree) while one photo is selected.
+    private async Task AccessibilityTreeAsync()
+    {
+        var cdp = await _page.Context.NewCDPSessionAsync(_page);
+        var tree = AccessibilityTree.Parse((await cdp.SendAsync("Accessibility.getFullAXTree"))!.Value);
+        Check(tree.Any(n => n is { Role: "region", Name: "Selection" }), "2 screen reader: the bar is a region with the name \"Selection\"");
+        Check(tree.Any(n => n is { Role: "button", Name: "Cancel" }) && tree.Any(n => n is { Role: "button", Name: "Delete" }), "2 screen reader: the buttons are called Cancel and Delete");
+        var photos = tree.Where(n => n.Role == "checkbox" && !n.Name.StartsWith("Select all of ", StringComparison.Ordinal)).ToList();
+        Check(photos.Count > 1 && photos.Count(n => n.Checked == "true") == 1 && photos.All(n => n.Name.Length > 0),
+            $"2 screen reader: every photo has a name and says if it is selected ({photos.Count} photos, for example \"{photos.FirstOrDefault(n => n.Checked == "true")?.Name}\")");
+        Check(tree.Any(n => n is { Role: "checkbox", Name: "Select all of December 2025", Checked: "mixed" }), "2 screen reader: the month title is a checkbox, \"Select all of December 2025\", partly selected");
+        Check(tree.Count(n => n.Role == "StaticText" && n.Name == "1 selected") == 1, "2 screen reader: the count is there once, not twice");
+        await cdp.DetachAsync();
     }
 
     private Task<string[]> ShownAsync(string month) =>

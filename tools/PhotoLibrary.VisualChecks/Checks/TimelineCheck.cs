@@ -134,6 +134,10 @@ public sealed class TimelineCheck : IVisualCheck
         {
             run.Note($"[{timing.Label}] steady scroll: {timing.Steady}");
             run.Note($"[{timing.Label}] fast jumps:    {timing.Jumps}");
+            if (timing.Drag is not null)
+            {
+                run.Note($"[{timing.Label}] 1,000-photo drag: {timing.Drag}");
+            }
         }
 
         run.Note("");
@@ -144,6 +148,10 @@ public sealed class TimelineCheck : IVisualCheck
         {
             run.Check(timing.Steady.IsSmooth, $"[{timing.Label}] steady scroll is smooth: {timing.Steady.FramesPerSecond:0.0} frames/s, slowest {timing.Steady.SlowestMs:0} ms ({limit})");
             run.Check(timing.Jumps.IsSmooth, $"[{timing.Label}] fast jumps are smooth: {timing.Jumps.FramesPerSecond:0.0} frames/s, slowest {timing.Jumps.SlowestMs:0} ms ({limit})");
+            if (timing.Drag is { } drag)
+            {
+                run.Check(drag.IsSmooth, $"[{timing.Label}] a drag that selects 1,000 photos is smooth: {drag.FramesPerSecond:0.0} frames/s, slowest {drag.SlowestMs:0} ms ({limit})");
+            }
         }
     }
 

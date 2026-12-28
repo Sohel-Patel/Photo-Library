@@ -181,6 +181,7 @@ public sealed partial class SelectPhotosCheck
         var log = await LogAsync();
         B(log is { Clicks: 0, Cancelled: 0, Dragged: 0, Menus: 0 }, $"3 the page got no click, the finger was not taken away, no picture was dragged, no menu ({log})");
         await SizesAsync();
+        await TalkBackNodesAsync();
         var bar = await BoxAsync("[data-testid=selection-bar]");
         var check = await BoxAsync($"[data-month='{Dec}'] .month-check");
         B(check.Top >= bar.Bottom, $"3 at the top of the page the bar does not cover the checkbox of the first month ({check.Top - bar.Bottom:0.0} px below it)");
@@ -223,6 +224,25 @@ public sealed partial class SelectPhotosCheck
         await EdgesAsync(all);
         await DeleteAndUndoAsync(dec, nov);
         await InterruptedAsync(dec);
+    }
+
+    // What Android gives to a screen reader (TalkBack reads exactly these): one photo is selected, the bar is there.
+    private async Task TalkBackNodesAsync()
+    {
+        var xml = await _adb.RunAsync(["exec-out", "uiautomator", "dump", "/dev/tty"], _token);
+        await File.WriteAllTextAsync(Path.Combine(_run.OutputFolder, "phone-screen-reader.xml"), xml, _token);
+        var nodes = ScreenNodes.Parse(xml);
+        foreach (var name in new[] { "Cancel", "Delete", "Select" })
+        {
+            B(nodes.Any(n => n is { Clickable: true, Enabled: true } && n.Spoken == name), $"3 for TalkBack: a button \"{name}\"");
+        }
+
+        B(nodes.Any(n => n.Clickable && n.Spoken == "Select all of December 2025"), "3 for TalkBack: the month title says \"Select all of December 2025\"");
+        // On or off is not in this dump, for no element of a WebView (tried with a plain checked <input>): the marks in the page are looked at above.
+        var boxes = nodes.Where(n => n.Clickable && n.Class.EndsWith("CheckBox", StringComparison.Ordinal)).ToList();
+        var photos = boxes.Where(n => n.Spoken.StartsWith("Photo, ", StringComparison.Ordinal)).ToList();
+        B(photos.Count > 8 && boxes.All(n => n.Spoken.Length > 0), $"3 for TalkBack: every photo is a checkbox with a name ({photos.Count} photos, for example \"{photos.FirstOrDefault()?.Spoken}\")");
+        B(nodes.Count(n => n.Spoken == "1 selected") == 1, "3 for TalkBack: \"1 selected\" is there once, not twice");
     }
 
     // ---- 6: hold the finger at the edge ----
@@ -439,7 +459,7 @@ public sealed partial class SelectPhotosCheck
     private async Task MarkedAsync(IReadOnlyCollection<Guid> ids, string step)
     {
         await Task.Delay(100, _token);
-        var marks = await _d.Page.EvaluateAsync<string[]>("() => [...document.querySelectorAll('[data-asset].selected[aria-pressed=\"true\"]')].map(c => c.dataset.asset)");
+        var marks = await _d.Page.EvaluateAsync<string[]>("() => [...document.querySelectorAll('[data-asset].selected[role=checkbox][aria-checked=\"true\"]')].map(c => c.dataset.asset)");
         var loaded = (await _d.Page.EvaluateAsync<string[]>("() => [...document.querySelectorAll('[data-asset]')].map(c => c.dataset.asset)")).ToHashSet();
         var wanted = ids.Select(id => id.ToString("D")).Where(loaded.Contains).ToHashSet();
         B(wanted.SetEquals(marks), $"{step} ({marks.Length} marked, {wanted.Count} expected)");

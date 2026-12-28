@@ -278,6 +278,7 @@ public sealed partial class ScreenFitCheck
 
         if (!full)
         {
+            await SelectionScreensAsync(full: false);
             await ViewerScreensAsync(full: false);
             await BackupScreensAsync(full: false);
             await ReachAsync("settings", () => _d.OpenTabAsync("settings"));
@@ -289,6 +290,7 @@ public sealed partial class ScreenFitCheck
         await PageProbeScript.ScrollToEndAsync(_d.Page);
         await WaitPicturesAsync();
         await MeasureAsync("photos-end");
+        await SelectionScreensAsync(full: true);
 
         await ViewerScreensAsync(full: true);
         await VideoViewerAsync();

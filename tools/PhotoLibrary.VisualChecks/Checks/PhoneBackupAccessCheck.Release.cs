@@ -7,6 +7,9 @@ namespace PhotoLibrary.VisualChecks.Checks;
 /// <summary>One element of a <c>uiautomator dump</c> with what Part R needs: its words, its kind, whether it can be tapped, and its place.</summary>
 public sealed record ScreenNode(string Text, string Class, bool Clickable, bool Enabled, bool Password, int Left, int Top, int Right, int Bottom, string Description = "")
 {
+    /// <summary>What a screen reader says for it: its words, or its description when it has no words.</summary>
+    public string Spoken => Text.Length > 0 ? Text : Description;
+
     public (int X, int Y) Middle => ((Left + Right) / 2, (Top + Bottom) / 2);
 
     public bool IsField => Class.EndsWith("EditText", StringComparison.Ordinal);

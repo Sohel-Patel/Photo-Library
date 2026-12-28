@@ -40,6 +40,34 @@ public sealed class SelectionScriptTests
         Assert.Equal(expected, answer.IsNull() ? null : answer.AsString());
     }
 
+    /// <summary>Gate 5.1h: with aria-pressed Android's WebView gives TalkBack no name for the photo; a checkbox keeps it.</summary>
+    [Fact]
+    public void InSelectionMode_APhotoIsACheckboxForScreenReaders_AndAButtonAgainAfterwards()
+    {
+        _engine.Execute("""
+            const cell = id => {
+                const attributes = new Map([['data-asset', id], ['role', 'button']]);
+                const classes = new Set();
+                return {
+                    getAttribute: name => attributes.get(name) ?? null,
+                    setAttribute: (name, value) => attributes.set(name, value),
+                    removeAttribute: name => attributes.delete(name),
+                    classList: { contains: c => classes.has(c), toggle: (c, on) => on ? classes.add(c) : classes.delete(c) },
+                    text: () => [attributes.get('role'), attributes.get('aria-checked') ?? '-', attributes.has('aria-pressed'), classes.has('selected')].join(' '),
+                };
+            };
+            const cells = [cell('1'), cell('2')];
+            const painter = s.createPainter({ querySelectorAll: () => cells, querySelector: q => cells.find(c => q.includes(c.getAttribute('data-asset'))), toggleAttribute() {} });
+            const look = () => cells.map(c => c.text()).join(', ');
+            """);
+
+        string After(string change) => _engine.Evaluate($"painter.apply({{{change}}}), look()").AsString();
+
+        Assert.Equal("checkbox true false true, checkbox false false false", After("on:true, added:['1'], removed:[]"));
+        Assert.Equal("checkbox false false false, checkbox true false true", After("on:true, added:['2'], removed:['1']"));
+        Assert.Equal("button - false false, button - false false", After("on:false, added:[], removed:['2']"));
+    }
+
     [Theory]
     [InlineData(5, 5, true, true)]
     [InlineData(43, 43, true, true)]

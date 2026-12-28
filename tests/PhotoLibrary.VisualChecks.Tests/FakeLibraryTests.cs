@@ -20,6 +20,14 @@ public sealed class FakeLibraryTests
     }
 
     [Fact]
+    public void FakeLibrary_SaysHowManyPhotosCanBeSelected_LikeTheServer()
+    {
+        var json = new FakeLibrary(months: 2, itemsPerMonth: 10, Link).BucketsJson();
+
+        Assert.Contains("\"maxAssetsPerChange\":1000", json);
+    }
+
+    [Fact]
     public void FakeLibrary_PagesFollowTheCursorToTheEnd()
     {
         var library = new FakeLibrary(months: 3, itemsPerMonth: 450, Link, pageSize: 200);

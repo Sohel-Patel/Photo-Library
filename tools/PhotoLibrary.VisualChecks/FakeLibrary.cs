@@ -20,6 +20,9 @@ public sealed class FakeLibrary(int months, int itemsPerMonth, string smallLink,
     /// <summary>Every this-many-th item is a video (no thumbnail, a play icon).</summary>
     public const int VideoEvery = 40;
 
+    /// <summary>How many photos may be selected (the server's default). Without it the page would be a grid without selection.</summary>
+    public const int SelectionLimit = 1000;
+
     // Must be the same numbers as GridLayout.cs and the "Photo grid" styles in app.css.
     private const double Gap = 4;
     private const double MonthHeader = 40;
@@ -61,7 +64,7 @@ public sealed class FakeLibrary(int months, int itemsPerMonth, string smallLink,
     }
 
     /// <summary>The answer of <c>timeline/buckets</c> as JSON (the same shape the server sends).</summary>
-    public string BucketsJson() => JsonSerializer.Serialize(new TimelineBucketsResponse(Buckets), JsonSerializerOptions.Web);
+    public string BucketsJson() => JsonSerializer.Serialize(new TimelineBucketsResponse(Buckets) { MaxAssetsPerChange = SelectionLimit }, JsonSerializerOptions.Web);
 
     /// <summary>The answer of <c>assets?month=&amp;cursor=</c> as JSON.</summary>
     public string PageJson(string month, string? cursor) => JsonSerializer.Serialize(Page(month, cursor), JsonSerializerOptions.Web);

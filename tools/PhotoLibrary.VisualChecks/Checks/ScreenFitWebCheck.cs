@@ -305,6 +305,7 @@ public sealed class ScreenFitWebCheck : IVisualCheck
         await PageProbeScript.ScrollToEndAsync(page);
         await WaitImagesAsync(page);
         await MeasureAsync(page, "photos-end");
+        await SelectionScreensAsync(page);
 
         // ---- the viewer (the last photo: the one with the very long file name) ----
         if (await TryAsync("viewer-photo", async () =>
@@ -471,6 +472,94 @@ public sealed class ScreenFitWebCheck : IVisualCheck
         }
 
         await AdminScreensAsync(width, height, touch, scale, fontPx);
+    }
+
+    /// <summary>
+    /// Selecting many photos (task 5.1h): the bar with the month titles as checkboxes, the sentence about the limit, the end of the page, the question,
+    /// and the message with Undo. What is deleted is brought back.
+    /// </summary>
+    private async Task SelectionScreensAsync(IPage page)
+    {
+        async Task SelectFirstPhotoAsync()
+        {
+            await PageProbeScript.ScrollToTopAsync(page);
+            await page.GetByTestId("select-button").ClickAsync();
+            await page.Locator("[data-asset]").First.ClickAsync();
+            await page.WaitForFunctionAsync("() => document.querySelector('[data-testid=selection-count]')?.textContent === '1 selected'", null, new PageWaitForFunctionOptions { Timeout = Wait });
+        }
+
+        if (!await TryAsync("selection-bar", SelectFirstPhotoAsync))
+        {
+            return;
+        }
+
+        await MeasureAsync(page, "selection-bar");
+        if (await TryAsync("selection-limit", async () =>
+        {
+            var count = await SelectionScreens.SelectUpToTheLimitAsync(page);
+            var note = await page.GetByTestId("selection-note").InnerTextAsync();
+            if (count != "51 selected" || (_library.HasVideo && note.Length == 0))
+            {
+                throw new PlaywrightException($"the bar says \"{count}\" and \"{note}\"");
+            }
+        }))
+        {
+            await MeasureAsync(page, "selection-limit");
+            await PageProbeScript.ScrollToEndAsync(page);
+            await WaitImagesAsync(page);
+            await MeasureAsync(page, "selection-end");
+            if (await TryAsync("question-move-many", async () =>
+            {
+                await page.GetByTestId("selection-delete").ClickAsync();
+                await page.GetByTestId("confirm-dialog").WaitForAsync(Opts);
+            }))
+            {
+                await MeasureAsync(page, "question-move-many");
+                await CancelAsync(page, "question-move-many-cancel");
+            }
+        }
+
+        if (!await TryAsync("selection-again", async () =>
+        {
+            await page.GetByTestId("selection-cancel").ClickAsync();
+            await SelectFirstPhotoAsync();
+        }))
+        {
+            return;
+        }
+
+        var photo = Guid.Parse((await page.Locator(".cell.selected").First.GetAttributeAsync("data-asset"))!);
+        var back = false;
+        if (await TryAsync("undo-message", async () =>
+        {
+            await page.GetByTestId("selection-delete").ClickAsync();
+            await page.GetByTestId("undo-button").WaitForAsync(Opts);
+            await SelectionScreens.HoldMessageAsync(page);
+        }))
+        {
+            await MeasureAsync(page, "undo-message");
+            back = await TryAsync("undo-done", async () =>
+            {
+                await page.GetByTestId("undo-button").ClickAsync();
+                await page.WaitForFunctionAsync("() => document.querySelector('[data-testid=undo-text]')?.textContent === '1 item is back.'", null, new PageWaitForFunctionOptions { Timeout = Wait });
+            });
+        }
+
+        if (!back)
+        {
+            await _library.Api.RestoreAsync(photo, _token); // the other screens need the whole library
+        }
+
+        // Another page and back: the message is gone.
+        await TryAsync("photos-after-selection", async () =>
+        {
+            await page.GetByTestId("nav-trash").ClickAsync();
+            await page.GetByTestId("trash-grid").WaitForAsync(Opts);
+            await page.GetByTestId("nav-photos").ClickAsync();
+            await page.Locator("[data-asset]").First.WaitForAsync(Opts);
+            await PageProbeScript.ScrollToEndAsync(page);
+            await WaitImagesAsync(page);
+        });
     }
 
     /// <summary>
