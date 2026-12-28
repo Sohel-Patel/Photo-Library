@@ -89,6 +89,9 @@ public sealed class TrashService(
             return RestoreResult.FileMissing;
         }
 
+        // One transaction, so the check after the UPDATE sees exactly what the UPDATE left behind (as in RestoreManyAsync).
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+
         // "Only if deleting forever has not begun": the purge sets its note with one UPDATE too, and SQLite
         // runs writes one after the other. So if both happen at the same moment, exactly one of them wins.
         var changed = await db.Assets
@@ -96,12 +99,15 @@ public sealed class TrashService(
                 && a.DeletedAtUtc != null && a.PurgeRequestedAtUtc == null)
             .ExecuteUpdateAsync(set => set.SetProperty(a => a.DeletedAtUtc, (DateTime?)null), cancellationToken);
 
+        var inTimeline = changed == 1 || await db.Assets.AnyAsync(
+            a => a.Id == assetId && a.OwnerId == ownerId && a.DeletedAtUtc == null, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
         if (changed == 0)
         {
-            // Something changed between our read and our write: the purge won, or someone else restored it.
-            var purging = await db.Assets.AnyAsync(
-                a => a.Id == assetId && a.PurgeRequestedAtUtc != null, cancellationToken);
-            return purging ? RestoreResult.DeletingForever : RestoreResult.Restored;
+            // Something changed between our read and our write. In the timeline: someone else restored it. Not there:
+            // deleting it forever has begun, or is even finished (the row is gone), so never say "restored".
+            return inTimeline ? RestoreResult.Restored : RestoreResult.DeletingForever;
         }
 
         logger.LogInformation("Restored {AssetId} from the trash", assetId);

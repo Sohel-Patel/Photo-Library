@@ -261,6 +261,28 @@ public sealed class ManyAssetsTests
         Assert.Equal(finished ? [] : [deleting], await InTrashAsync(server));
     }
 
+    [Theory]
+    [InlineData(false)] // "delete forever" has only begun
+    [InlineData(true)] // it is even finished: the row is gone
+    public async Task RestoreOne_DuringDeleteForever_NeverSaysRestored(bool finished)
+    {
+        // The same worst moment for the older request that restores one item.
+        var hook = new BeforeTheFirstWrite();
+        await using var server = new ApiTestServer(configureServices: services =>
+            services.ConfigureDbContext<PhotoLibraryDbContext>(options => options.AddInterceptors(hook)));
+        await server.SetupAsync();
+        var token = (await server.LoginOkAsync()).AccessToken;
+        var id = await AddAssetAsync(server, TestImages.Jpeg(40, 30), deletedAtUtc: DateTime.UtcNow);
+        var owner = await MemberIdAsync(server);
+        hook.RunOnce(() => DeleteForeverAsync(server, owner, id, finished));
+
+        var response = await PostAsync(server, $"/api/v1/assets/{id}/restore", token, new StringContent(""));
+
+        Assert.True(hook.HasRun);
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode); // "is being deleted forever"
+        Assert.Equal(finished ? [] : [id], await InTrashAsync(server));
+    }
+
     [Fact]
     public async Task RestoreMany_WakesTheThumbnailJob()
     {
