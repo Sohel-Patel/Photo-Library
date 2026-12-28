@@ -36,6 +36,17 @@ public sealed class AdminFilesTests
     }
 
     [Fact]
+    public void ForgotPasswordPage_StartMenuNames_AreOneBoxEach()
+    {
+        // Gate 4.10f, check 3.R-web at 360 px: a bold name that wrapped lay over the name before it (rule R3). An inline-block is one box.
+        var page = Web("Pages", "ForgotPasswordPage.razor");
+
+        Assert.Contains("<strong class=\"ui-name\">PhotoLibrary</strong>", page, StringComparison.Ordinal);
+        Assert.Contains("<strong class=\"ui-name\">Reset the admin password</strong>", page, StringComparison.Ordinal);
+        Assert.Matches(@"\.forgot-page \.ui-name \{\s*display: inline-block;", Web("wwwroot", "css", "app.css"));
+    }
+
+    [Fact]
     public void LoginPage_HasTheForgotPasswordLink()
     {
         Assert.Contains("ForgotPasswordHref=\"forgot-password\"", Web("Pages", "Login.razor"), StringComparison.Ordinal);

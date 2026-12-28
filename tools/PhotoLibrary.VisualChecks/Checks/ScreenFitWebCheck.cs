@@ -643,6 +643,41 @@ public sealed class ScreenFitWebCheck : IVisualCheck
         }))
         {
             await MeasureAsync(page, "account-password");
+
+            // Task 4.10b: the admin's Recovery code card with a new code on the screen (the code is shown once, in the shared box).
+            // It makes a new code for the check's admin; the admin's password stays, so the next size logs in the same way.
+            if (await TryAsync("account-recovery-code", async () =>
+            {
+                await page.Locator("[data-testid=recovery-new]").ClickAsync();
+                await page.Locator("[data-testid=recovery-current-password]").FillAsync(admin.Password);
+                await page.Locator("[data-testid=recovery-make]").ClickAsync();
+                await page.Locator("[data-testid=recovery-code]").WaitForAsync(Opts);
+            }))
+            {
+                await MeasureAsync(page, "account-recovery-code");
+                await PageProbeScript.ScrollToEndAsync(page);
+                await MeasureAsync(page, "account-recovery-code-end");
+            }
+        }
+
+        // Task 4.10b: "Forgot password?" (no login needed). Only the words, the form and its messages: a real recovery would change the
+        // admin's password that the other sizes still use.
+        if (await TryAsync("forgot-password", async () =>
+        {
+            await page.GotoAsync(_library.Server.Address.AbsoluteUri + "forgot-password");
+            await page.Locator("[data-testid=forgot-admin-ways]").WaitForAsync(Opts);
+        }))
+        {
+            await MeasureAsync(page, "forgot-password");
+            if (await TryAsync("forgot-password-errors", async () =>
+            {
+                await page.Locator("[data-testid=forgot-submit]").ClickAsync();
+                await page.Locator("[data-testid=forgot-code-error]").WaitForAsync(Opts);
+            }))
+            {
+                await PageProbeScript.ScrollToEndAsync(page);
+                await MeasureAsync(page, "forgot-password-errors-end");
+            }
         }
 
         // The page a phone's camera app opens for an invite (no login needed; the code behind the "#" is never read by the page).

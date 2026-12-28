@@ -899,3 +899,8 @@ input[type=checkbox] {
 .recovery-box p {
     margin: 0;
 }
+
+/* The names of things on the PC (the Start menu folder and entry): one box each, so a name that wraps never lies over the word before it. */
+.forgot-page .ui-name {
+    display: inline-block;
+}

@@ -210,6 +210,14 @@ public class Asset
 - **Invites (tasks 4.6b, 4.6f, 4.6g).** New accounts are made only from an invite QR code (there is no sign-up). The code is 128 random bits, only its SHA-256 is stored, it works once, ends after `Auth:InviteMinutes` (default 60) and can be cancelled; ONE database command decides which phone wins; `invites/peek` and `invites/accept` are limited per network address (`Auth:InviteAttemptsPerMinute`, 429 with Retry-After); the code is never written to a log. An invite always makes a member, never an admin. A member's name is 3 to 32 characters (letters, digits, space, `.`, `-`, `_`), not the admin's name, and its library folder name must not belong to another account. The admin can log in on the web only, never on the phone (`AdminNotOnPhone`). The README tells families all of this (task 4.6h; `ReadmeTests` keep its numbers, button names and words equal to the code).
 - **The server's key pair (task 4.9b).** `data/server-identity.key`, made once, proves to a phone that a server at a new address is the same server. The file is created with its final rights: only the account that runs the server (Windows: no inherited rights; Linux: 0600). They are checked at each start and put right, or one warning is logged. The private half is never in an answer or the log. A key file that is damaged or cannot be read is never replaced and never stops the server: the two endpoints then answer 503. File Explorer cannot copy this file when the installed service made it; the README's move guide (part 9) has the Administrator command for it.
 - **The announcement on the home network (task 4.9c).** The server says with mDNS (UDP 5353) where it is, so a phone can find it at a new address. It says only the service type `_photolibrary._tcp`, the server id and the port, plus its IP address; never the PC's name, the server's name, a user or the version. Only in normal mode after the setup, only on networks that Windows calls **Private**, and it answers only askers in the same subnet, with limits against a flood. It says goodbye when it stops. Setting `AnnounceOnNetwork` (default true; false for the dev server, tests and checks). The installer's rule `PhotoLibrary discovery` allows UDP 5353 for our program, Private networks and local subnet only. An announcement proves nothing: the phone trusts only the proof of task 4.9b.
+- **A forgotten admin password (task 4.10, release 0.4.1).** Two ways back in, never by e-mail: (1) the admin's **recovery code** (20 random
+  letters and digits, only its SHA-256 is stored; shown once by the setup wizard and by "Make a new recovery code" after the current password;
+  `auth/recover` judges the new password first, then gives ONE plain answer for every refusal, has its own per-address limit
+  `Auth:RecoveryAttemptsPerMinute` and its own lockout of the account, so wrong codes never lock the login; a use sets the password, signs out every
+  admin login and makes a new code; never logged); (2) the **reset on the server PC** (`PhotoLibrary.Server.exe reset-admin-password`, Start menu
+  "Reset the admin password"): only an Administrator of that PC, no network part, password typed twice and hidden, one safety copy, one transaction
+  that changes only the admin's row and refresh tokens, logged with the Windows user but never the password. Because another program can change
+  the database now, `AccountGate` reads an account again after `Auth:AccountGateRefreshSeconds` (30). Members ask the admin (Users page).
 - Every file request checks the owner.
 - Server builds all paths; client file names never choose a folder.
 - Upload size limit; type checked from content.
@@ -564,7 +572,7 @@ Open question for its plan: browsers show a warning for a home server's own cert
 **From the Phase 4C plan (owner's answers Q4, Q5, Q7, Q9, 2026-12-20; to be done after 4C if wanted):**
 - **A second admin** ("make admin" button). Phase 4C has exactly one admin, made by the setup wizard (Q4).
 - **Forced password change after a reset.** Now the admin types a new password and tells the person; the person can change it at once on the web or in the app, but nothing forces it (Q5).
-- **A forgotten admin password: a reset that works only on the server PC.** Now the README says "write the admin password down" (Q7).
+- ~~**A forgotten admin password: a reset that works only on the server PC.**~~ **Done as task 4.10** (release 0.4.1): the recovery code and the reset on the server PC, `docs/tasks/4.10-forgot-admin-password.md`.
 - **The admin signs out ONE phone** of a member (now: all phones, or the member uses "That was not me" for one phone) (Q9).
 
 **From the Phase 4C gate (owner's choice, 2026-12-21):**
