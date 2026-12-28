@@ -180,6 +180,13 @@ public sealed class PhoneLoginRulesTests : IDisposable
     }
 
     [Fact]
+    public void BackOnForgotPassword_GoesToLogin() =>
+        Assert.Equal(BackAction.GoToLogin, BackButtonRules.Decide(new BackSituation("forgot-password", false, null)));
+
+    [Fact]
+    public void TheForgotPasswordScreen_IsNotSentToLogin() => Assert.False(LoginWatch.ShouldGoToLogin("forgot-password", loggedIn: false));
+
+    [Fact]
     public void BackOnChangePassword_GoesToSettings_AndBackOnCreateAccount_GoesToConnect()
     {
         Assert.Equal(BackAction.GoToSettings, BackButtonRules.Decide(new BackSituation("change-password", false, null)));

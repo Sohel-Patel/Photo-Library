@@ -33,7 +33,7 @@ public enum BackAction
     /// <summary>"Create your account" (after scanning an invite): Back returns to Connect (task 4.6g).</summary>
     GoToConnect,
 
-    /// <summary>The Connect page was opened from the Login page ("Change server"): Back returns to Login.</summary>
+    /// <summary>The Connect page was opened from the Login page ("Change server"), or "Forgot password?" is open (task 4.10): Back returns to Login.</summary>
     GoToLogin,
 }
 
@@ -88,6 +88,7 @@ public static class BackButtonRules
             "trash" or "settings" or "backup" => BackAction.GoToPhotos,
             "change-password" => BackAction.GoToSettings, // task 4.6g: opened from Settings
             "create-account" => BackAction.GoToConnect,
+            "forgot-password" => BackAction.GoToLogin, // task 4.10: opened from Login
             "backup-setup" => BackAction.GoToBackup, // task 3.8d: the "Set up backup" page is opened from the Backup tab
             var list when list.StartsWith("backup/", StringComparison.Ordinal) => BackAction.GoToBackup, // its three lists
             "connect" when situation.ConnectOpenedFrom == "settings" => BackAction.GoToSettings,

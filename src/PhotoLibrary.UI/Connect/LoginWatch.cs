@@ -25,6 +25,7 @@ public static class LoginWatch
         var path = (end < 0 ? relativePath : relativePath[..end]).Trim('/');
         return !path.Equals("login", StringComparison.OrdinalIgnoreCase)
             && !path.Equals("connect", StringComparison.OrdinalIgnoreCase)
-            && !path.Equals("create-account", StringComparison.OrdinalIgnoreCase); // task 4.6g: a new person is not logged in yet
+            && !path.Equals("create-account", StringComparison.OrdinalIgnoreCase) // task 4.6g: a new person is not logged in yet
+            && !path.Equals("forgot-password", StringComparison.OrdinalIgnoreCase); // task 4.10: "ask the admin", reached from Login
     }
 }

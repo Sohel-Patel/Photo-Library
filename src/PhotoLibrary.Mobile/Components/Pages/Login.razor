@@ -19,7 +19,7 @@
         <div class="error-box" role="alert" data-testid="login-notice">@_notice</div>
     }
 
-    <LoginForm DeviceName="@_deviceName" OnLoggedIn="GoHome" />
+    <LoginForm DeviceName="@_deviceName" OnLoggedIn="GoHome" ForgotPasswordHref="forgot-password" />
 
     <button type="button" class="button-secondary" data-testid="change-server" @onclick="ChangeServer">Change server</button>
 }
