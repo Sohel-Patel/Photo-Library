@@ -222,8 +222,9 @@ public sealed partial class PhoneBackupAccessCheck
 
         var ended = await WaitEndedAsync("B3", "Stopped", 60);
         run.Check(ended?.LastMessage.Contains("goes on from here", StringComparison.Ordinal) == true, $"B3. The words say it goes on from where it stopped ({ended?.LastMessage})");
-        var notification = await NotificationAsync();
-        run.Check(notification is not null && notification.Contains("Backup ended", StringComparison.Ordinal), "B3. The notification says \"Backup ended\"");
+        var notification = await NotificationAsync(EndedNotificationId);
+        run.Check(notification is not null && notification.Contains("Backup ended", StringComparison.Ordinal), "B3. The answer (id 3802) says \"Backup ended\"");
+        run.Check(await NotificationAsync() is null, "B3. The progress notification (id 3801, with its Stop button) is gone");
         await AssertNothingHeldAsync("B3 (Stop in the notification)");
 
         // Resume: from the saved place, not from byte 0.
@@ -575,8 +576,9 @@ public sealed partial class PhoneBackupAccessCheck
         var crash = await _adb.RunAsync(["logcat", "-d", "-s", "AndroidRuntime:E", "ActivityManager:E"], _token);
         run.Check(!crash.Contains("did not stop", StringComparison.OrdinalIgnoreCase) && !crash.Contains("ForegroundServiceDidNotStop", StringComparison.OrdinalIgnoreCase) && !crash.Contains("FATAL", StringComparison.Ordinal), "C3. The service ended in time: no \"did not stop\" crash");
         run.Check(await ProcessAliveAsync(), "C3. The app is still alive");
-        var notification = await NotificationAsync();
-        run.Check(notification is not null && notification.Contains("Backup ended", StringComparison.Ordinal), "C3. The notification says \"Backup ended\"");
+        var notification = await NotificationAsync(EndedNotificationId);
+        run.Check(notification is not null && notification.Contains("Backup ended", StringComparison.Ordinal), "C3. The answer (id 3802) says \"Backup ended\"");
+        run.Check(await NotificationAsync() is null, "C3. The progress notification (id 3801, with its Stop button) is gone");
         await AssertNothingHeldAsync("C3 (Android's time limit)");
 
         await _adb.RunAsync(["shell", "device_config", "delete", "activity_manager", "data_sync_fgs_timeout_duration"], _token);
