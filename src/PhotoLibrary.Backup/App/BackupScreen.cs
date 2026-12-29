@@ -16,6 +16,13 @@ public enum BackupListKind
 /// <summary>One line of counts: "Backed up 1,204".</summary>
 public sealed record BackupCount(string Label, int Count, BackupListKind Opens);
 
+/// <summary>The card "What to back up" (task 5.2d).</summary>
+/// <param name="Selected">The choice now.</param>
+/// <param name="Locked">The choice cannot be changed now.</param>
+/// <param name="LockedNote">Why, or null.</param>
+/// <param name="NotBackedUpLine">What "Camera only" leaves out, or null.</param>
+public sealed record ChoiceCard(BackupChoice Selected, bool Locked, string? LockedNote, string? NotBackedUpLine);
+
 /// <summary>
 /// What the Backup tab shows, worked out from the controller's <see cref="BackupStatus"/> and the facts around it. Plain C#, so every
 /// rule of the screen is tested on the PC; the Razor page (task 3.8d) only draws these fields.
@@ -33,6 +40,8 @@ public sealed record BackupCount(string Label, int Count, BackupListKind Opens);
 /// <param name="RoomWarning">Shown when the waiting bytes are more than the room the server has.</param>
 /// <param name="NotificationsNote">Shown when notifications are off (owner answer 6: the backup still runs).</param>
 /// <param name="ShowBatteryHelp">Show the battery help card: only after a backup the phone stopped (owner answer 3).</param>
+/// <param name="Choice">The "What to back up" card; null while a permission is missing (the setup page has the choice then).</param>
+/// <param name="NoCameraPhotos">The headline is the warning "No camera photos found", not an end of a backup.</param>
 public sealed record BackupScreen(
     string Headline,
     string? Detail,
@@ -46,7 +55,9 @@ public sealed record BackupScreen(
     string? SendEstimate,
     string? RoomWarning,
     string? NotificationsNote,
-    bool ShowBatteryHelp)
+    bool ShowBatteryHelp,
+    ChoiceCard? Choice = null,
+    bool NoCameraPhotos = false)
 {
     /// <param name="status">The controller's status now.</param>
     /// <param name="whyNotStart">The controller's <see cref="BackupController.WhyNotStart"/> now.</param>
@@ -58,7 +69,8 @@ public sealed record BackupScreen(
         PermissionSnapshot permissions,
         long? roomBytes,
         TimeProvider time,
-        CultureInfo culture)
+        CultureInfo culture,
+        BackupChoice choice = BackupChoice.Everything)
     {
         ArgumentNullException.ThrowIfNull(status);
         ArgumentNullException.ThrowIfNull(permissions);
@@ -83,12 +95,42 @@ public sealed record BackupScreen(
 
         var block = busy ? null : whyNotStart;
         var checking = block == StartBlock.CheckingAccount; // the account is still looked up: the card says only that (no "No backup yet" next to it)
+
+        var noCameraPhotos = !busy && !checking && choice == BackupChoice.CameraOnly && summary is { NothingInChoice: true };
+        if (noCameraPhotos)
+        {
+            // Never "Backup complete" here: not one camera photo is safe (task 5.2).
+            (headline, detail) = (BackupTexts.NoCameraPhotosTitle, BackupTexts.NoCameraPhotosText);
+        }
+
+        // While the phone is checked for a new choice there is nothing old to show.
+        var checkText = busy ? null : status.Check switch
+        {
+            ChoiceCheck.Checking => BackupTexts.CheckingPhotos,
+            ChoiceCheck.NeedsAccess => BackupTexts.CheckNeedsAccess,
+            ChoiceCheck.Failed => BackupTexts.CheckFailed,
+            _ => null,
+        };
+        if (checkText is not null)
+        {
+            (headline, detail) = (checkText, null);
+        }
+
+        var locked = busy || status.Check == ChoiceCheck.Checking;
+        var card = permissions.AllowsBackup
+            ? new ChoiceCard(
+                choice,
+                locked,
+                busy ? BackupTexts.ChoiceLocked : null,
+                choice == BackupChoice.CameraOnly && summary is not null ? BackupTexts.NotBackedUpLine(summary.NotBackedUpAlbums) : null)
+            : null;
+
         return new BackupScreen(
             Headline: checking ? BackupTexts.CheckingAccount : headline,
             Detail: checking ? null : detail,
             Percent: percent,
             CanStart: !busy && whyNotStart is null,
-            StartNote: block is null || checking ? null : BackupTexts.For(block.Value),
+            StartNote: block is null || checking || block == StartBlock.CheckingPhotos ? null : BackupTexts.For(block.Value),
             NeedsPermissions: !permissions.AllowsBackup,
             ShowStop: busy,
             StopEnabled: status.Phase == BackupPhase.Running,
@@ -96,7 +138,9 @@ public sealed record BackupScreen(
             SendEstimate: showEstimate ? BackupTexts.SendEstimate(summary!.WaitingBytes, roomBytes) : null,
             RoomWarning: tooMuch ? BackupTexts.MoreThanTheRoom : null,
             NotificationsNote: permissions.Notifications ? null : BackupTexts.NotificationsOff,
-            ShowBatteryHelp: !busy && summary is { LastRunInterrupted: true });
+            ShowBatteryHelp: !busy && summary is { LastRunInterrupted: true },
+            Choice: card,
+            NoCameraPhotos: noCameraPhotos && checkText is null);
     }
 
     private static (string Headline, string? Detail, double? Percent) Running(BackupStatus status)
@@ -141,6 +185,12 @@ public sealed record BackupScreen(
 
         var ended = last.EndedUtc ?? last.StartedUtc;
         var complete = last.Result == nameof(BackupRunKind.Complete) && summary.Waiting == 0;
+        if (summary.LastRunWasBeforeChoice && lastResult is null && !complete)
+        {
+            // That run was about the other choice: its sentence and its numbers are not about this one.
+            return (summary.Waiting > 0 ? BackupTexts.NotBackedUpYet(summary.Waiting) : BackupTexts.LastBackup(ended, time, culture), null, null);
+        }
+
         if (complete && summary.NotAccepted > 0)
         {
             // Everything else is sent, but not everything is on the server: say so (gate 3.9c), with the time in the line under it.
@@ -154,6 +204,11 @@ public sealed record BackupScreen(
 
         // How the last run ended, in its own words: this session's result first (it may say more, for example Android's time limit).
         var how = lastResult?.Message ?? last.Message;
+        if (summary.Waiting > 0 && last.Result == nameof(BackupRunKind.Complete))
+        {
+            how = BackupTexts.LastBackup(ended, time, culture); // "Backup complete." under "3 items not backed up yet" would mislead
+        }
+
         var headline = summary.Waiting > 0 ? BackupTexts.NotBackedUpYet(summary.Waiting) : BackupTexts.LastBackup(ended, time, culture);
         return (headline, how, null);
     }

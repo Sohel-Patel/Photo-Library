@@ -33,7 +33,16 @@
             </section>
         }
 
-        <section class="backup-card" data-testid="backup-card" data-busy="@(screen.ShowStop ? "true" : "false")">
+        @* The note says "your phone still backs up everything": it goes away when the person chooses "Camera only". *@
+        if (_newNote && Controller.Choice == BackupChoice.Everything)
+        {
+            <section class="calm-box backup-choice-new" data-testid="backup-choice-new" role="status">
+                <h2>@BackupTexts.NewChoiceNoteTitle</h2>
+                <p class="hint">@BackupTexts.NewChoiceNoteText</p>
+            </section>
+        }
+
+        <section class="backup-card" data-testid="backup-card" data-busy="@(screen.ShowStop ? "true" : "false")" data-no-camera-photos="@(screen.NoCameraPhotos ? "true" : "false")">
             <p class="backup-headline" data-testid="backup-headline">@screen.Headline</p>
 
             @if (screen.Detail is not null)
@@ -135,10 +144,21 @@
         <p class="hint" data-testid="backup-wifi-hint">@(Controller.WifiOnly ? BackupTexts.WifiOnlyHint : BackupTexts.WifiAndMobileHint)</p>
     </fieldset>
 
+    @if (_screen?.Choice is { } card)
+    {
+        <BackupChoiceCard Card="card" Version="_choiceVersion" OnChoose="AskChoiceAsync" />
+    }
+
     @* With everything allowed the "Set up backup" card is gone; this is the way back to the permissions (for example to turn notifications on). *@
     @if (_screen is { NeedsPermissions: false })
     {
         <button type="button" class="button-secondary backup-button" data-testid="backup-permissions-link" @onclick="OpenSetup">@BackupTexts.PermissionsButton</button>
+    }
+
+    @if (_question is { } question)
+    {
+        <ConfirmDialog Title="@question.Title" Message="@question.Message" ConfirmText="@question.ConfirmText" Danger="false"
+                       OnConfirm="ConfirmChoiceAsync" OnCancel="CancelChoice" />
     }
 </div>
 
@@ -148,6 +168,10 @@
     private string? _batteryNote;
     private bool _disposed;
     private bool _wasBusy;
+    private ChoiceQuestion? _question;
+    private int _choiceVersion; // new radio buttons after a tap: the screen shows the saved choice, also after Cancel
+    private bool _newNote;
+    private bool _asking;
 
     // NOT async on purpose (T20, finding 1): the tab is drawn at once, before the phone's list is read and before the server is asked.
     // Before, the counts were read and then the page waited for the server's "room" answer before it drew them again.
@@ -212,7 +236,57 @@
 
     private void Build()
     {
-        _screen = BackupScreen.From(Controller.Status, Controller.WhyNotStart(), Permissions.Read(), _room, Time, CultureInfo.CurrentCulture);
+        _screen = BackupScreen.From(Controller.Status, Controller.WhyNotStart(), Permissions.Read(), _room, Time, CultureInfo.CurrentCulture, Controller.Choice);
+
+        // "New: choose what to back up" is shown once, at the first visit that has the card.
+        if (!_newNote && _screen.Choice is not null && Controller.ShowNewChoiceNote)
+        {
+            _newNote = true;
+            Controller.NewChoiceNoteWasShown();
+        }
+    }
+
+    // A tap on the other choice asks first; nothing changes until the answer is yes (Cancel and Back are no).
+    private async Task AskChoiceAsync(BackupChoice choice)
+    {
+        _choiceVersion++;
+        if (_asking || _question is not null)
+        {
+            return;
+        }
+
+        _asking = true;
+        try
+        {
+            _question = await Controller.AskChoiceAsync(choice, CancellationToken.None);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            _question = null; // the photos could not be counted: nothing changes, a second tap tries again
+        }
+        finally
+        {
+            _asking = false;
+        }
+    }
+
+    private async Task ConfirmChoiceAsync()
+    {
+        var question = _question;
+        _question = null;
+        if (question is not null)
+        {
+            _batteryNote = null;
+            await Controller.ChangeChoiceAsync(question.To, CancellationToken.None);
+            _choiceVersion++;
+            Build();
+        }
+    }
+
+    private void CancelChoice()
+    {
+        _question = null;
+        _choiceVersion++;
     }
 
     // Any thread: the controller, the permissions and the server watch ring from wherever they happen to run.

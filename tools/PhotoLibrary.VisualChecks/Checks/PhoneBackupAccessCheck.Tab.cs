@@ -8,7 +8,7 @@ using PhotoLibrary.VisualChecks.Phone;
 namespace PhotoLibrary.VisualChecks.Checks;
 
 /// <summary>
-/// Task 3.8d, check 3.8 <b>Part B, steps B5 to B10</b>: the real Backup TAB, driven with real finger taps and read through the page's debug link
+/// Task 3.8d, check 3.8 <b>Part B, steps B5 to B12</b>: the real Backup TAB, driven with real finger taps and read through the page's debug link
 /// (the earlier steps of part B drive the backup by Debug commands; these use the screens a person uses):
 /// B5 the bottom bar with 4 tabs and the idle Backup tab; B6 "Backup now", progress, Stop, "Backup now" again, "Backup complete", the counts;
 /// B7 the three lists (Not accepted, Too big, Deleted on the server) with their rows, words and buttons, "Back up again" (asked first, Back
@@ -98,7 +98,7 @@ public sealed partial class PhoneBackupAccessCheck
     }
 
     // =====================================================================================================================
-    // B5 to B10
+    // B5 to B12
     // =====================================================================================================================
 
     private async Task StepsBackupTabAsync()
@@ -118,6 +118,7 @@ public sealed partial class PhoneBackupAccessCheck
             ("B9", StepB9BatteryCardAsync),
             ("B10", StepB10LogOutAndChangeServerAsync),
             ("B11", StepB11NotificationOpensTheTabAsync),
+            ("B12", StepB12BackupChoiceAsync),
         })
         {
             if (onlySteps.Length > 0 && !onlySteps.Contains(name))

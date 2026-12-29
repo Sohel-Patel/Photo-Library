@@ -42,9 +42,25 @@ public sealed record BackupStatus(
     BackupProgress? Progress,
     BackupRunResult? LastResult,
     BackupSummary? Summary,
-    string? PauseReason)
+    string? PauseReason,
+    ChoiceCheck Check = ChoiceCheck.None)
 {
     public bool IsBusy => Phase != BackupPhase.Idle;
+}
+
+/// <summary>Whether the numbers belong to the backup choice of now (task 5.2d). Unless it is <see cref="None"/>, there is no summary.</summary>
+public enum ChoiceCheck
+{
+    None,
+
+    /// <summary>The phone is being scanned.</summary>
+    Checking,
+
+    /// <summary>The scan needs the photo access.</summary>
+    NeedsAccess,
+
+    /// <summary>The scan failed; it is tried again when the Backup tab opens.</summary>
+    Failed,
 }
 
 /// <summary>The answer to a button: whether it worked, and a sentence for the screen.</summary>
@@ -78,6 +94,7 @@ public sealed class BackupController : IDisposable
     private readonly TimeProvider _time;
     private readonly BackupPause _pause = new();
     private readonly SemaphoreSlim _engineGate = new(1, 1);
+    private readonly SemaphoreSlim _scanGate = new(1, 1);
     private readonly Lock _lock = new();
 
     private BackupEngine? _engine;
@@ -146,7 +163,11 @@ public sealed class BackupController : IDisposable
 
     /// <summary>Null when "Backup now" may start; otherwise why not. The permissions are read fresh every time.</summary>
     public StartBlock? WhyNotStart() =>
-        StartRules.Check(Status.IsBusy, _account.Current is not null, _permissions.Read(), _server.IsOnline, _account.IsChecking);
+        Check(Status);
+
+    private StartBlock? Check(BackupStatus status) =>
+        StartRules.Check(status.IsBusy, _account.Current is not null, _permissions.Read(), _server.IsOnline, _account.IsChecking)
+        ?? (status.Check == ChoiceCheck.Checking ? StartBlock.CheckingPhotos : null);
 
     /// <summary>
     /// "Backup now": checks the rules, then starts the foreground service (which calls <see cref="RunAsync"/>). Returns null when it
@@ -157,7 +178,7 @@ public sealed class BackupController : IDisposable
         int attempt;
         lock (_lock)
         {
-            var block = StartRules.Check(_status.IsBusy, _account.Current is not null, _permissions.Read(), _server.IsOnline, _account.IsChecking);
+            var block = Check(_status);
             if (block is not null)
             {
                 return block;
@@ -186,9 +207,6 @@ public sealed class BackupController : IDisposable
 
         return null;
     }
-
-    // The app backs up everything until the setting of task 5.2d exists.
-    private const BackupChoice Choice = BackupChoice.Everything;
 
     /// <summary>
     /// Runs the engine once. Called by the foreground service (on Android) after <see cref="Start"/>; the service ends itself when it
@@ -247,8 +265,10 @@ public sealed class BackupController : IDisposable
             try
             {
                 var engine = await GetEngineAsync(stop.Token);
+                await _scanGate.WaitAsync(stop.Token); // a scan after a change of the choice ends first
+                _scanGate.Release();
                 ApplyPauseRules();
-                result = await engine.RunAsync(target, Choice, new ProgressSink(this), stop.Token);
+                result = await engine.RunAsync(target, _settings.Choice, new ProgressSink(this), stop.Token);
             }
             catch (OperationCanceledException) when (stop.IsCancellationRequested)
             {
@@ -322,9 +342,14 @@ public sealed class BackupController : IDisposable
     }
 
     /// <summary>Reads the counts again from the phone's list (no request to the server).</summary>
-    public async Task<BackupSummary> RefreshAsync(CancellationToken cancellationToken)
+    public async Task<BackupSummary?> RefreshAsync(CancellationToken cancellationToken)
     {
         var engine = await GetEngineAsync(cancellationToken);
+        if (await engine.NeedsScanForAsync(_settings.Choice, cancellationToken))
+        {
+            return await RefreshFromPhoneAsync(cancellationToken); // the list's numbers belong to another choice
+        }
+
         var summary = await engine.GetSummaryAsync(cancellationToken);
         lock (_lock)
         {
@@ -336,20 +361,151 @@ public sealed class BackupController : IDisposable
     }
 
     /// <summary>
-    /// Reads the counts again, also counting the new photos on the phone that no run has met yet (no request to the server, the backup list
-    /// is not changed). The Backup tab asks this every time it opens.
+    /// Reads the counts again, also counting the new photos on the phone that no run has met yet (no request to the server). The Backup tab
+    /// asks this every time it opens. When the list was sorted for another backup choice (a change that was not scanned yet, for example the
+    /// app was closed during it), the phone is scanned first and no old number is shown meanwhile. Otherwise the list is not changed.
+    /// Null when there are no numbers to show (<see cref="BackupStatus.Check"/> says why).
     /// </summary>
-    public async Task<BackupSummary> RefreshFromPhoneAsync(CancellationToken cancellationToken)
+    public async Task<BackupSummary?> RefreshFromPhoneAsync(CancellationToken cancellationToken)
     {
         var engine = await GetEngineAsync(cancellationToken);
-        var summary = await engine.GetSummaryWithPhoneAsync(Choice, cancellationToken);
+        await _scanGate.WaitAsync(cancellationToken);
+        try
+        {
+            var choice = _settings.Choice;
+            if (await engine.NeedsScanForAsync(choice, cancellationToken))
+            {
+                lock (_lock)
+                {
+                    if (_status.IsBusy)
+                    {
+                        return null; // the run going on scans by itself
+                    }
+
+                    _status = _status with { Summary = null, Check = ChoiceCheck.Checking };
+                }
+
+                RaiseChanged();
+
+                // Without all photos the phone's list is partial: photos the app may not see would look "gone".
+                if (!_permissions.Read().AllowsBackup || !await engine.ScanForChoiceAsync(choice, cancellationToken))
+                {
+                    SetCheck(ChoiceCheck.NeedsAccess);
+                    return null;
+                }
+            }
+
+            var summary = await engine.GetSummaryWithPhoneAsync(choice, cancellationToken);
+            lock (_lock)
+            {
+                if (choice != _settings.Choice)
+                {
+                    return null; // changed meanwhile: the next refresh counts for the new one
+                }
+
+                _status = _status with { Summary = summary, Check = ChoiceCheck.None };
+            }
+
+            RaiseChanged();
+            return summary;
+        }
+        catch
+        {
+            lock (_lock)
+            {
+                if (_status.Check == ChoiceCheck.Checking)
+                {
+                    _status = _status with { Check = ChoiceCheck.Failed };
+                }
+            }
+
+            RaiseChanged();
+            throw;
+        }
+        finally
+        {
+            _scanGate.Release();
+        }
+    }
+
+    private void SetCheck(ChoiceCheck check)
+    {
         lock (_lock)
         {
-            _status = _status with { Summary = summary };
+            _status = _status with { Check = check };
         }
 
         RaiseChanged();
-        return summary;
+    }
+
+    // ---------------------------------------------------------------- the backup choice (task 5.2d)
+
+    /// <summary>What is backed up.</summary>
+    public BackupChoice Choice => _settings.Choice;
+
+    /// <summary>True on a phone that updated and has not shown "New: choose what to back up" yet.</summary>
+    public bool ShowNewChoiceNote => _settings.ShowNewChoiceNote;
+
+    /// <summary>The note was on the screen: it does not come again.</summary>
+    public void NewChoiceNoteWasShown() => _settings.ShowNewChoiceNote = false;
+
+    /// <summary>The choice is locked while a backup runs (a run keeps the choice it started with) and while the phone is being scanned.</summary>
+    public bool CanChangeChoice => Status is { IsBusy: false, Check: not ChoiceCheck.Checking };
+
+    /// <summary>True when a backup has ever been started on this phone (the setup page then no longer offers the choice).</summary>
+    public async Task<bool> HasRunBeforeAsync(CancellationToken cancellationToken) =>
+        await (await GetEngineAsync(cancellationToken)).HasRunBeforeAsync(cancellationToken);
+
+    /// <summary>
+    /// The question before the choice changes to <paramref name="to"/>, with numbers counted now from the phone and its list. Nothing
+    /// changes. Null when there is nothing to ask (the same choice, or the choice is locked) or the photos cannot be counted.
+    /// </summary>
+    public async Task<ChoiceQuestion?> AskChoiceAsync(BackupChoice to, CancellationToken cancellationToken)
+    {
+        var from = _settings.Choice;
+        if (to == from || !CanChangeChoice || !_permissions.Read().AllowsBackup)
+        {
+            return null;
+        }
+
+        var engine = await GetEngineAsync(cancellationToken);
+        var change = await engine.PreviewChoiceAsync(from, to, cancellationToken);
+        return ChoiceQuestion.For(to, change, _settings.WifiOnly);
+    }
+
+    /// <summary>
+    /// Changes the choice and scans the phone at once, so the numbers are right. No backup is started, and nothing is deleted anywhere.
+    /// Refused while a backup runs or the phone is being scanned.
+    /// </summary>
+    public async Task<ActionAnswer> ChangeChoiceAsync(BackupChoice to, CancellationToken cancellationToken)
+    {
+        lock (_lock)
+        {
+            if (_status.IsBusy || _status.Check == ChoiceCheck.Checking)
+            {
+                return new ActionAnswer(false, BackupTexts.ChoiceLocked);
+            }
+
+            if (to == _settings.Choice)
+            {
+                return new ActionAnswer(true, "");
+            }
+
+            _settings.Choice = to;
+            _status = _status with { Summary = null, LastResult = null, Check = ChoiceCheck.Checking };
+        }
+
+        RaiseChanged();
+        try
+        {
+            await RefreshFromPhoneAsync(cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            SetCheck(ChoiceCheck.Failed);
+        }
+
+        return new ActionAnswer(true, "");
     }
 
     /// <summary>The items of one list ("Deleted on the server", "Not accepted", "Too big"), newest first.</summary>

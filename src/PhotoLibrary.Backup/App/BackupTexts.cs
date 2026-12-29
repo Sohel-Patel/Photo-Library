@@ -21,7 +21,7 @@ public static class BackupTexts
     public const string PhotosNotAllowed = "Backup needs access to your photos and videos.";
 
     public const string OnlySomePhotos =
-        "You allowed only some photos. Backup copies all your photos and videos, so it needs \"Allow all\".";
+        "You allowed only some photos. To find your new photos and videos, backup needs \"Allow all\".";
 
     public const string LocationNotAllowed =
         "Backup needs the photo location permission. Without it, Android removes the place from every photo it gives the app, " +
@@ -38,6 +38,7 @@ public static class BackupTexts
         StartBlock.PhotosNotAllowed => PhotosNotAllowed,
         StartBlock.OnlySomePhotos => OnlySomePhotos,
         StartBlock.LocationNotAllowed => LocationNotAllowed,
+        StartBlock.CheckingPhotos => CheckingPhotos,
         _ => ServerOff,
     };
 
@@ -175,6 +176,74 @@ public static class BackupTexts
 
     public const string WifiOnlyHint = "Nothing is sent over mobile data. Your phone's hotspot counts as mobile data.";
     public const string WifiAndMobileHint = "The backup also uses mobile data. Photos and videos are big: this can cost money.";
+
+    // ---------------------------------------------------------------- what to back up (task 5.2d)
+
+    public const string ChoiceTitle = "What to back up";
+    public const string CameraOnlyOption = "Camera only";
+    public const string CameraOnlyHint = "Photos and videos from your phone's camera folder. No WhatsApp, screenshots or downloads.";
+    public const string EverythingOption = "Everything";
+    public const string EverythingHint = "All photos and videos on this phone.";
+    public const string NothingIsDeleted = "Changing this deletes nothing, on your server or on your phone.";
+    public const string ChoiceLocked = "You cannot change this while a backup is running. Tap Stop first.";
+
+    public const string NewChoiceNoteTitle = "New: choose what to back up";
+    public const string NewChoiceNoteText =
+        "Your phone still backs up everything. To back up only your camera photos, use \"What to back up\" below.";
+
+    public const string CheckingPhotos = "Checking your photos…";
+    public const string CheckNeedsAccess = "Allow access to your photos, so the app can check them.";
+    public const string CheckFailed = "The app could not check your photos. Open this tab again to try.";
+
+    public const string NoCameraPhotosTitle = "No camera photos found";
+    public const string NoCameraPhotosText =
+        "Camera only backs up your phone's camera folder, and nothing was found there. Your phone has other photos or videos. " +
+        "To back them up, choose \"Everything\" under \"What to back up\".";
+
+    public const string CameraOnlyQuestionTitle = "Back up camera only?";
+
+    public static string CameraOnlyQuestion(int stayOnServer)
+    {
+        var stay = stayOnServer switch
+        {
+            0 => "",
+            1 => " 1 item that is already backed up stays on your server.",
+            _ => $" {Items(stayOnServer)} that are already backed up stay on your server.",
+        };
+        return $"Nothing is deleted from your server or your phone. From now on, only your phone's camera folder is backed up.{stay}";
+    }
+
+    public const string EverythingQuestionTitle = "Back up everything?";
+
+    public static string EverythingQuestion(int added, long addedBytes, bool wifiOnly)
+    {
+        var adds = added == 0
+            ? "There is nothing more to send now."
+            : $"This adds {Items(added)} ({Size(addedBytes)}) to the backup. {(added == 1 ? "It is" : "They are")} sent when you tap Backup now.";
+        var mobile = added > 0 && !wifiOnly ? " This may use mobile data." : "";
+        return $"Nothing is deleted from your server or your phone. {adds}{mobile}";
+    }
+
+    public const string NotBackedUp = "Not backed up:";
+    public const string NoAlbumName = "Other";
+
+    /// <summary>"Not backed up: WhatsApp Images 1,203 · Screenshots 88 · Download 12 · 4 more": the 3 biggest albums, no file names.</summary>
+    public static string? NotBackedUpLine(IReadOnlyList<Storage.AlbumCount> albums)
+    {
+        ArgumentNullException.ThrowIfNull(albums);
+        if (albums.Count == 0)
+        {
+            return null;
+        }
+
+        var parts = albums.Take(3).Select(a => $"{(a.Name.Length == 0 ? NoAlbumName : a.Name)} {Number(a.Count)}").ToList();
+        if (albums.Count > 3)
+        {
+            parts.Add($"{Number(albums.Count - 3)} more");
+        }
+
+        return $"{NotBackedUp} {string.Join(" · ", parts)}";
+    }
 
     // ---------------------------------------------------------------- counts
 

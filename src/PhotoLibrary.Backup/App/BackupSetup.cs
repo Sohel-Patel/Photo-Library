@@ -41,7 +41,7 @@ public sealed record BackupSetup(string Headline, IReadOnlyList<SetupRow> Rows, 
     public const string TitleText = "Set up backup";
 
     public const string Intro =
-        "Backup copies every photo and video of this phone to your server, exactly as they are on the phone. " +
+        "Backup copies your photos and videos to your server, exactly as they are on the phone. " +
         "For that, Android needs your permission.";
 
     public const string ReadyHeadline = "Backup is ready: the app can read all your photos and videos with their place.";

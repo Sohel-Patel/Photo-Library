@@ -462,6 +462,32 @@ button:disabled {
     margin: 0;
 }
 
+.backup-radio > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.backup-radio-hint {
+    display: block;
+    margin: 0;
+    font-weight: 400;
+}
+
+.backup-choice .backup-radio {
+    align-items: flex-start; /* the circle stands next to the title, not in the middle of a tall hint */
+    margin-bottom: 8px;
+}
+
+.backup-choice .backup-radio input {
+    font: inherit; /* so that em below is the size of the title */
+    margin-top: max(0px, calc(0.75em - 11px));
+}
+
+.backup-choice-new h2 {
+    margin: 0 0 8px;
+    font-size: 1.05rem;
+}
+
 .backup-list {
     margin: 0 0 16px;
     padding: 0;

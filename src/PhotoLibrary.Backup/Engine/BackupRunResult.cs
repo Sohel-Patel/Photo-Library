@@ -66,7 +66,7 @@ public sealed record BackupRunResult(
 
     /// <summary>The sentence of <see cref="BackupRunKind.NothingInChoice"/>.</summary>
     public const string NoCameraPhotos =
-        "No camera photos were found on this phone, so there was nothing to back up. The phone has other photos or videos, but only the camera folder is backed up.";
+        "No camera photos were found, so nothing was backed up. Camera only takes your phone's camera folder. To back up your other photos and videos, choose \"Everything\".";
 
     /// <summary>"Backup finished · 1 item could not be backed up" (no full stop: the tab's headline; the run's message adds one).</summary>
     public static string FinishedWithNotAccepted(int count) =>

@@ -1,0 +1,47 @@
+@* The card "What to back up" (task 5.2d), on the Backup tab and on the first "Set up backup". All words are in BackupTexts. A tap only tells the
+   page; the page decides (it asks first on the Backup tab). The radio buttons are made new when Version changes, so they always show the saved
+   choice, also after Cancel. *@
+<fieldset class="backup-wifi backup-choice" data-testid="backup-choice" data-locked="@(Card.Locked ? "true" : "false")">
+    <legend>@BackupTexts.ChoiceTitle</legend>
+
+    @foreach (var (choice, title, hint, testId) in Options)
+    {
+        <label class="backup-radio">
+            <input @key="(choice, Version)" type="radio" name="backup-choice" data-testid="@testId" checked="@(Card.Selected == choice)" disabled="@Card.Locked"
+                   @onchange="() => OnChoose.InvokeAsync(choice)" />
+            <span>
+                @title
+                <span class="hint backup-radio-hint">@hint</span>
+            </span>
+        </label>
+    }
+
+    @if (Card.NotBackedUpLine is not null)
+    {
+        <p class="hint" data-testid="backup-not-backed-up">@Card.NotBackedUpLine</p>
+    }
+
+    <p class="hint" data-testid="backup-choice-nothing-deleted">@BackupTexts.NothingIsDeleted</p>
+
+    @if (Card.LockedNote is not null)
+    {
+        <p class="hint" data-testid="backup-choice-locked">@Card.LockedNote</p>
+    }
+</fieldset>
+
+@code {
+    [Parameter, EditorRequired]
+    public ChoiceCard Card { get; set; } = null!;
+
+    [Parameter]
+    public int Version { get; set; }
+
+    [Parameter]
+    public EventCallback<BackupChoice> OnChoose { get; set; }
+
+    private static readonly (BackupChoice Choice, string Title, string Hint, string TestId)[] Options =
+    [
+        (BackupChoice.CameraOnly, BackupTexts.CameraOnlyOption, BackupTexts.CameraOnlyHint, "backup-choice-camera"),
+        (BackupChoice.Everything, BackupTexts.EverythingOption, BackupTexts.EverythingHint, "backup-choice-everything"),
+    ];
+}

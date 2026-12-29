@@ -245,6 +245,9 @@ public sealed partial class PhoneBackupAccessCheck
         var ready = await WaitScreenNodeAsync(n => n.Text.StartsWith("Backup is ready", StringComparison.Ordinal), 30);
         await SaveScreenAsync("R3-setup-ready");
         run.Check(ready is not null, "R3. After the real questions the setup page says \"Backup is ready\"");
+        await TapWordsAsync("Everything"); // a new install backs up "Camera only" (task 5.2d); the test files are not in the camera folder
+        await Task.Delay(1500, _token);
+        await SaveScreenAsync("R3-setup-everything");
         await _app.PressBackAsync(_token);
         run.Check(await WaitScreenNodeAsync(Words("Backup now"), 30) is not null, "R3. Back goes to the Backup tab, which offers \"Backup now\"");
 

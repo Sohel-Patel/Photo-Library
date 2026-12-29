@@ -39,8 +39,25 @@ public sealed class DebugBackupHost(BackupController controller, AndroidBackupLo
 
             case "summary":
                 var summary = await controller.RefreshAsync(CancellationToken.None);
+                if (summary is null)
+                {
+                    return "no summary";
+                }
+
                 return string.Create(CultureInfo.InvariantCulture,
                     $"backedUp={summary.BackedUp} waiting={summary.Waiting} notAccepted={summary.NotAccepted} tooBig={summary.TooBig} deleted={summary.DeletedOnServer} stillWriting={summary.SkippedStillWriting} waitingBytes={summary.WaitingBytes} interrupted={summary.LastRunInterrupted}");
+
+            case "choice":
+                if (argument is "camera" or "everything")
+                {
+                    await controller.ChangeChoiceAsync(argument == "camera" ? BackupChoice.CameraOnly : BackupChoice.Everything, CancellationToken.None);
+                }
+
+                return $"choice={controller.Choice}";
+
+            case "choice-note": // check 3.R measures the note a phone sees after an update
+                Microsoft.Maui.Storage.Preferences.Default.Set("backup.choice-note", true);
+                return "note on";
 
             case "wifi-only":
                 controller.WifiOnly = argument is "on" or "true";

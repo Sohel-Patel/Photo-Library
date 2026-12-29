@@ -18,10 +18,60 @@ public sealed class AndroidBackupHost : IBackupHost
     }
 }
 
-/// <summary>"Wi-Fi only" is kept in the app's Preferences. The default is on (owner answer 5).</summary>
+/// <summary>"Wi-Fi only" and "What to back up" are kept in the app's Preferences. Wi-Fi only is on by default (owner answer 5).</summary>
 public sealed class PreferencesBackupSettings : IBackupSettings
 {
     private const string WifiOnlyKey = "backup.wifi-only";
+    private const string ChoiceKey = "backup.choice";
+    private const string NewChoiceNoteKey = "backup.choice-note";
+
+    public BackupChoice Choice
+    {
+        get => Enum.TryParse<BackupChoice>(Preferences.Default.Get(ChoiceKey, ""), out var choice) ? choice : BackupChoice.Everything;
+        set => Preferences.Default.Set(ChoiceKey, value.ToString());
+    }
+
+    public bool HasChoice => Preferences.Default.ContainsKey(ChoiceKey);
+
+    public bool ShowNewChoiceNote
+    {
+        get => Preferences.Default.Get(NewChoiceNoteKey, false);
+        set => Preferences.Default.Set(NewChoiceNoteKey, value);
+    }
+
+    /// <summary>
+    /// Saves the starting choice at the first start that has none (task 5.2d; the rule is <see cref="BackupChoiceRules"/>). Call it at every
+    /// app start before anything is saved: what is saved already counts as "this app was used before".
+    /// </summary>
+    public void DecideChoiceAtStart()
+    {
+        if (HasChoice)
+        {
+            return;
+        }
+
+        long? firstInstall = null;
+        long? lastUpdate = null;
+        try
+        {
+            var context = Android.App.Application.Context;
+#pragma warning disable CA1422 // the newer overload needs Android 13; this one answers on every version we run on
+            var info = context.PackageManager?.GetPackageInfo(context.PackageName!, (Android.Content.PM.PackageInfoFlags)0);
+#pragma warning restore CA1422
+            firstInstall = info?.FirstInstallTime;
+            lastUpdate = info?.LastUpdateTime;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            // Not known: the rule then keeps "Everything".
+        }
+
+        var hasSavedData = Preferences.Default.ContainsKey("server.address")
+            || Preferences.Default.ContainsKey(WifiOnlyKey)
+            || File.Exists(Path.Combine(FileSystem.AppDataDirectory, "backup", "list.db"));
+        BackupChoiceRules.DecideOnce(this, firstInstall, lastUpdate, hasSavedData);
+    }
+
 
     public bool WifiOnly
     {

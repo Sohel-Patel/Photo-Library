@@ -87,13 +87,13 @@ public sealed class BackupControllerTests
     }
 
     [Fact]
-    public async Task TheApp_StillBacksUpEverything_UntilTheSettingExists()
+    public async Task WithEverything_TheAppBacksUpEveryFolder()
     {
         await using var s = await Setup.StartAsync();
         s.H.AddPhoto("DCIM/Camera/a.jpg", seed: 1);
         var whatsApp = s.H.AddPhoto("WhatsApp/Media/WhatsApp Images/w.jpg", seed: 2);
 
-        Assert.Equal(2, (await s.Controller.RefreshFromPhoneAsync(default)).Waiting);
+        Assert.Equal(2, (await s.Controller.RefreshFromPhoneAsync(default))!.Waiting);
         Assert.Equal(BackupRunKind.Complete, (await s.StartAndWaitAsync()).Kind);
 
         Assert.True(await s.H.ServerHasAsync(s.H.BytesOf(whatsApp)));

@@ -23,6 +23,7 @@ public sealed partial class BackupEngine
         var stillWriting = await _store.GetPendingSkippedAsync(cancellationToken);
         var runs = await _store.ListRunsAsync(1, cancellationToken);
         var lastRun = runs.Count > 0 ? runs[0] : null;
+        var runOfAnotherChoice = await _store.LastRunOfAnotherChoiceAsync(cancellationToken);
 
         // Never ended and not running now = the app was killed during it (or it was closed as "Interrupted" by a later start).
         var interrupted = lastRun is not null && !IsRunning
@@ -43,6 +44,7 @@ public sealed partial class BackupEngine
             NothingInChoice: choice is { Inside: 0, Outside: > 0 } && stillWriting == 0) // a first camera photo that is still being written is one
         {
             NotBackedUpAlbums = choice.NotBackedUpAlbums,
+            LastRunWasBeforeChoice = lastRun is not null && lastRun.RunId <= runOfAnotherChoice,
         };
     }
 

@@ -2,6 +2,7 @@
 @layout TabsLayout
 @implements IDisposable
 @inject AndroidBackupPermissions Permissions
+@inject BackupController Controller
 
 <PageTitle>Set up backup - PhotoLibrary</PageTitle>
 
@@ -11,6 +12,14 @@
 <div class="app-page" data-testid="setup-page">
     <h1 data-testid="setup-title">@BackupSetup.TitleText</h1>
     <p class="hint" data-testid="setup-intro">@BackupSetup.Intro</p>
+
+    @* The very first setup offers the choice (task 5.2d). Nothing was backed up yet, so there is nothing to ask about. *@
+    @if (_offerChoice)
+    {
+        var busy = Controller.Status.IsBusy;
+        <BackupChoiceCard Card="new ChoiceCard(Controller.Choice, !Controller.CanChangeChoice, busy ? BackupTexts.ChoiceLocked : null, null)"
+                          Version="_choiceVersion" OnChoose="ChooseAsync" />
+    }
 
     <p class="setup-headline" data-testid="setup-headline" data-ready="@(_setup.Ready ? "true" : "false")">@_setup.Headline</p>
 
@@ -36,11 +45,32 @@
     private BackupSetup _setup = BackupSetup.From(new PermissionSnapshot(PhotoAccess.None, false, false));
     private bool _busy;
     private bool _disposed;
+    private bool _offerChoice;
+    private int _choiceVersion;
 
     protected override void OnInitialized()
     {
         _setup = BackupSetup.From(Permissions.Read());
         Permissions.Changed += OnChanged;
+        Controller.Changed += OnChanged;
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _offerChoice = !await Controller.HasRunBeforeAsync(CancellationToken.None);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            _offerChoice = false; // the list could not be opened: the Backup tab has the choice too
+        }
+    }
+
+    private async Task ChooseAsync(BackupChoice choice)
+    {
+        await Controller.ChangeChoiceAsync(choice, CancellationToken.None);
+        _choiceVersion++;
     }
 
     private async Task DoAsync(SetupRow row)
@@ -83,5 +113,6 @@
     {
         _disposed = true;
         Permissions.Changed -= OnChanged;
+        Controller.Changed -= OnChanged;
     }
 }

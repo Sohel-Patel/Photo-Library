@@ -298,9 +298,46 @@ public sealed partial class BackupStore : IAsyncDisposable
                 gone++;
             }
 
+            await RecordChoiceAsync(choice, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return new ScanResult(added, changed, renamed, unchanged, gone, returned, pending, abandoned, inside, outside);
         }, cancellationToken);
+    }
+
+    // ---------------------------------------------------------------- the choice the list is sorted with
+
+    private const string ChoiceKey = "Choice";
+    private const string ChoiceRunKey = "ChoiceRunId";
+
+    // Inside the scan's transaction. A list without the entry was sorted for "Everything": that is all there was before (task 5.2).
+    private async Task RecordChoiceAsync(BackupChoice choice, CancellationToken cancellationToken)
+    {
+        if (await ReadChoiceAsync(cancellationToken) == choice)
+        {
+            return;
+        }
+
+        await WriteMetaAsync(ChoiceKey, choice.ToString(), cancellationToken);
+
+        // The runs that had ENDED were about the other choice. (A run that does this scan itself is not ended yet.)
+        var last = await ScalarLongAsync("SELECT COALESCE(MAX(RunId), 0) FROM Runs WHERE EndedUtc IS NOT NULL", cancellationToken);
+        await WriteMetaAsync(ChoiceRunKey, last.ToString(CultureInfo.InvariantCulture), cancellationToken);
+    }
+
+    private async Task<BackupChoice> ReadChoiceAsync(CancellationToken cancellationToken) =>
+        Enum.TryParse<BackupChoice>(await ReadMetaAsync(ChoiceKey, cancellationToken), out var choice) ? choice : BackupChoice.Everything;
+
+    /// <summary>True when the list has items that were sorted for another choice than this one.</summary>
+    public Task<bool> NeedsScanForAsync(BackupChoice choice, CancellationToken cancellationToken) =>
+        InGateAsync(async () =>
+            await ReadChoiceAsync(cancellationToken) != choice
+            && await ScalarLongAsync("SELECT EXISTS (SELECT 1 FROM Items)", cancellationToken) != 0, cancellationToken);
+
+    /// <summary>The newest run that belongs to an earlier choice (0 = none): what it said is not about the choice of now.</summary>
+    public async Task<long> LastRunOfAnotherChoiceAsync(CancellationToken cancellationToken)
+    {
+        var text = await InGateAsync(() => ReadMetaAsync(ChoiceRunKey, cancellationToken), cancellationToken);
+        return long.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var id) ? id : 0;
     }
 
     // ---------------------------------------------------------------- reading

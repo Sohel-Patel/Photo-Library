@@ -33,6 +33,7 @@ public sealed partial class ScreenFitCheck
             await BackupFirstTimeAsync();
         }
 
+        await ShowNewChoiceNoteAgainAsync();
         if (!await ReachAsync("backup-tab", async () => await _d.OpenTabAsync("backup") && await WaitBackupTabAsync()))
         {
             return;
@@ -40,6 +41,7 @@ public sealed partial class ScreenFitCheck
 
         await Task.Delay(800, _token); // the counts are read when the tab opens
         await MeasureWithEndAsync("backup-tab");
+        await ChoiceScreensAsync();
 
         // The setup page, from the quiet "Permissions" button (everything is allowed now).
         await ReachAsync("backup-setup", async () =>
@@ -99,6 +101,54 @@ public sealed partial class ScreenFitCheck
     }
 
     // =====================================================================================================================
+    // "What to back up" (task 5.2d)
+    // =====================================================================================================================
+
+    // A phone that updated sees a note once. The Debug app is installed new here, so the note is switched on by a Debug command.
+    private async Task ShowNewChoiceNoteAgainAsync()
+    {
+        await _d.OpenTabAsync("photos");
+        await _adb.RunAsync(["shell", "am broadcast -n com.suhel.photos/com.suhel.photos.DebugBackupReceiver --es command 'choice-note' --ei id 1"], _token);
+        await Task.Delay(800, _token);
+    }
+
+    /// <summary>Taps the other choice, measures its question and says yes. Then waits until the phone has been checked.</summary>
+    private async Task ChooseAsync(string choice, string question)
+    {
+        if (!await ReachAsync(question, async () =>
+            {
+                await _d.TapAsync($"[data-testid=backup-choice-{choice}]");
+                return await _d.WaitAsync("confirm-dialog", 15);
+            }))
+        {
+            return;
+        }
+
+        await MeasureAsync(question);
+        await _d.TapAsync("[data-testid=confirm-ok]");
+        await Task.Delay(1500, _token);
+        await WaitBackupTabAsync();
+    }
+
+    // The card with "Camera only" (on a phone with no camera photos: with the warning), both questions, and back to "Everything".
+    private async Task ChoiceScreensAsync()
+    {
+        if (!_backupSeeded || !await _d.ExistsAsync("backup-choice"))
+        {
+            return;
+        }
+
+        await ChooseAsync("camera", "question-camera-only");
+        await _d.Page.EvaluateAsync("() => window.scrollTo(0, 0)"); // the warning card at the top is in the picture
+        var warning = await _d.Page.EvaluateAsync<bool>("() => document.querySelector('[data-testid=backup-card]')?.getAttribute('data-no-camera-photos') === 'true'");
+        _run.Note(warning
+            ? "3.R backup: \"Camera only\" shows the warning \"No camera photos found\""
+            : "3.R backup: the phone has photos in its camera folder, so the warning \"No camera photos found\" is not on this measurement");
+        await MeasureWithEndAsync("backup-tab-camera-only");
+        await ChooseAsync("everything", "question-back-up-everything");
+    }
+
+    // =====================================================================================================================
     // the first pretend phone of a device: nothing allowed, then everything allowed and two real rows in the lists
     // =====================================================================================================================
 
@@ -128,6 +178,21 @@ public sealed partial class ScreenFitCheck
                 run.Note("3.R backup: the permissions could not be given; the lists are measured empty");
                 return;
             }
+
+            // Before the first backup "Set up backup" also offers the choice (task 5.2d).
+            await ReachAsync("backup-setup-choice", async () =>
+            {
+                await _d.OpenTabAsync("photos");
+                await _d.OpenTabAsync("backup");
+                if (!await _d.WaitAsync("backup-permissions-link", 25))
+                {
+                    return false;
+                }
+
+                await _d.TapAsync("[data-testid=backup-permissions-link]");
+                return await _d.WaitAsync("backup-choice", 25);
+            });
+            await MeasureWithEndAsync("backup-setup-choice");
 
             // 3. Two real rows: a picture deleted forever on the server, and a file of a kind the server does not keep.
             var gone = MakeBackupPicture("PL3R-gone.jpg", 41);
@@ -168,6 +233,15 @@ public sealed partial class ScreenFitCheck
             await _d.OpenTabAsync("backup");
             await _d.OpenTabAsync("photos");
             await _d.OpenTabAsync("backup");
+            // A new install backs up "Camera only" and these two files are not in the camera folder: choose "Everything" (with its question).
+            // An app installed over an older one already has "Everything", and then there is nothing to choose.
+            var everythingAlready = await _d.WaitAsync("backup-choice", 30)
+                && await _d.Page.EvaluateAsync<bool>("() => document.querySelector('[data-testid=backup-choice-everything]')?.checked === true");
+            if (!everythingAlready)
+            {
+                await ChooseAsync("everything", "question-back-up-everything");
+            }
+
             var ready = await _d.WaitConditionAsync("(() => { const b = document.querySelector('[data-testid=backup-start]'); return b !== null && !b.disabled; })()", TimeSpan.FromSeconds(60));
             if (!ready)
             {

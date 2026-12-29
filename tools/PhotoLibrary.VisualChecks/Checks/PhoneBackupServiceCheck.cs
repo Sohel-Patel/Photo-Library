@@ -334,6 +334,10 @@ public sealed partial class PhoneBackupAccessCheck
         }
 
         run.Check(whyNot == "can start", $"The backup rules say \"Backup now\" may start (logged in, all allowed, server on) ({whyNot})");
+
+        // A new install backs up "Camera only" (task 5.2d); the test files of these parts are not in the camera folder.
+        var choice = await BackupCommandAsync("choice everything");
+        run.Check(choice == "choice=Everything", $"These parts back up \"Everything\" ({choice})");
         _backupPrepared = whyNot == "can start";
         return _backupPrepared;
     }
@@ -356,11 +360,11 @@ public sealed partial class PhoneBackupAccessCheck
             return;
         }
 
-        // PL_CHECK_38_ONLY_TAB=1 runs only the steps of the Backup tab (B5 to B10), for hunting a failure (not a formal run).
+        // PL_CHECK_38_ONLY_TAB=1 runs only the steps of the Backup tab (B5 to B12), for hunting a failure (not a formal run).
         var onlyTab = Environment.GetEnvironmentVariable("PL_CHECK_38_ONLY_TAB") == "1";
         if (onlyTab)
         {
-            run.Note("NOT a formal run: only the steps of the Backup tab (B5 to B10) were asked for (PL_CHECK_38_ONLY_TAB)");
+            run.Note("NOT a formal run: only the steps of the Backup tab (B5 to B12) were asked for (PL_CHECK_38_ONLY_TAB)");
         }
 
         // PL_CHECK_38_ONLY_STEPS=B3,C2 runs only those old steps (for hunting a failure; not a formal run).
@@ -383,7 +387,7 @@ public sealed partial class PhoneBackupAccessCheck
 
         if (partB)
         {
-            // B5 to B10: the real Backup tab, with real taps (task 3.8d).
+            // B5 to B12: the real Backup tab, with real taps (task 3.8d).
             await StepsBackupTabAsync();
         }
 

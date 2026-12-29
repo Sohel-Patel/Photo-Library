@@ -55,6 +55,18 @@ internal sealed class FakeDevice : IDeviceConditions
 internal sealed class FakeSettings : IBackupSettings
 {
     public bool WifiOnly { get; set; } = true;
+
+    private BackupChoice? _choice;
+
+    public BackupChoice Choice
+    {
+        get => _choice ?? BackupChoice.Everything;
+        set => _choice = value;
+    }
+
+    public bool HasChoice => _choice is not null;
+
+    public bool ShowNewChoiceNote { get; set; }
 }
 
 /// <summary>The pretend stay-awake locks: counts every take and every let-go, and notes a let-go of a lock that was not held.</summary>

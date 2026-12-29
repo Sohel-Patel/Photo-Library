@@ -10,6 +10,9 @@ public enum StartBlock
     OnlySomePhotos,
     LocationNotAllowed,
     ServerOff,
+
+    /// <summary>The phone is being scanned after a change of the backup choice (task 5.2d).</summary>
+    CheckingPhotos,
 }
 
 /// <summary>The one rule for "may Backup now start?" (plain C#, no phone).</summary>

@@ -90,6 +90,15 @@ public interface IBackupSettings
 {
     /// <summary>"Wi-Fi only" (the default, owner answer 5) or "Wi-Fi and mobile data".</summary>
     bool WifiOnly { get; set; }
+
+    /// <summary>What is backed up (task 5.2). "Everything" while none is saved.</summary>
+    BackupChoice Choice { get; set; }
+
+    /// <summary>True once a choice is saved (<see cref="BackupChoiceRules.DecideOnce"/>).</summary>
+    bool HasChoice { get; }
+
+    /// <summary>The Backup tab still has to show "New: choose what to back up" (a phone that updated).</summary>
+    bool ShowNewChoiceNote { get; set; }
 }
 
 /// <summary>

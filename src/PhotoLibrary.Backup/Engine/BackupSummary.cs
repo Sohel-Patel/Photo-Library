@@ -39,6 +39,9 @@ public sealed record BackupSummary(
     /// <summary>What the choice leaves out and the server does not have: album names and counts, the biggest first ("WhatsApp Images", 1,203).</summary>
     public IReadOnlyList<AlbumCount> NotBackedUpAlbums { get; init; } = [];
 
+    /// <summary>The newest backup ran with another choice than the one the numbers are about: its sentence is not shown (task 5.2d).</summary>
+    public bool LastRunWasBeforeChoice { get; init; }
+
     public int NotAccepted => NotAcceptedType + NotAcceptedRefused;
 
     /// <summary>The name a run gets in the record when the app was closed during it (written by <c>BackupStore.BeginRunAsync</c>).</summary>

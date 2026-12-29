@@ -40,7 +40,14 @@ public static class MauiProgram
             (handler, _) => handler.PlatformView.SetBackgroundColor(Android.Graphics.Color.ParseColor(ScreenEdges.PageColor)));
 #endif
 
-        return builder.Build();
+        var app = builder.Build();
+
+#if ANDROID
+        // Task 5.2d: a new install starts with "Camera only", an updated one keeps "Everything". Decided before the app saves anything.
+        ((PreferencesBackupSettings)app.Services.GetRequiredService<IBackupSettings>()).DecideChoiceAtStart();
+#endif
+
+        return app;
     }
 
     /// <summary>
