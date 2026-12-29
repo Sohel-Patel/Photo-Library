@@ -545,16 +545,22 @@ public sealed partial class PhoneBackupAccessCheck
         await d.OpenTabAsync("photos");
         await d.OpenTabAsync("backup");
         run.Check(await WaitStartEnabledAsync(), "B10. \"Backup now\" can be tapped");
-        _proxy!.MaxBytesPerSecondToServer = 3 * Megabyte;
+        // Slow on purpose: a real tap on an emulator can reach the page 7 s after the check decides to tap, and at 3 MB/s the whole
+        // file was sent by then, so the run ended "Complete" and there was nothing left to stop (task 5.2d). At 1 MB/s it takes a minute.
+        _proxy!.MaxBytesPerSecondToServer = Megabyte;
+        var sentBefore = _proxy.BytesToServer;
+        var sinceStart = System.Diagnostics.Stopwatch.StartNew();
         await d.TapAsync("[data-testid=backup-start]");
         run.Check(await WaitTextAsync("backup-detail", "PL38b-big-4.jpg", 120), "B10. A backup is running");
         await Task.Delay(3000, _token);
 
         run.Check(await d.OpenTabAsync("settings"), "B10. Settings opens while the backup goes on");
+        run.Note(string.Create(CultureInfo.InvariantCulture, $"B10. Log out is tapped {sinceStart.Elapsed.TotalSeconds:0.0} s after \"Backup now\": {_proxy.BytesToServer - sentBefore:N0} of {bigA.Size:N0} bytes have gone to the server"));
         await d.TapAsync("[data-testid=logout]");
         run.Check(await d.WaitAsync("server-name", 40), "B10. Log out leads to the Login screen");
         var endedByLogout = await WaitStatusAsync(s => s.IsIdle, TimeSpan.FromSeconds(60));
         run.Check(endedByLogout is { LastKind: "Stopped" }, $"B10. The running backup was stopped by the log out ({endedByLogout?.Last})");
+        run.Check(!ServerFingerprints().Contains(bigA.Sha), "B10. The log out cut the upload off in the middle (the server does not have the file yet)");
         await AssertNothingHeldAsync("B10 (log out)");
         await d.ShotAsync("B10-after-logout");
 
