@@ -185,6 +185,14 @@ public sealed partial class SelectPhotosCheck : IVisualCheck
         Check(await DrawnCellsAsync() == 0, "3 selecting drew no photo again");
         await ShotAsync("range");
 
+        // The owner's change after task 5.1: Shift+click on a SELECTED photo takes the range out (like a finger's drag that starts on one).
+        await Cell(dec[5]).ClickAsync(new LocatorClickOptions { Modifiers = [KeyboardModifier.Shift] });
+        await CountIsAsync(2, "3 Shift+click on a selected photo takes the range out");
+        await SelectedAreAsync([dec[1], dec[6]], "3 the photos outside that range stay selected");
+        await ShotAsync("range-deselected");
+        await Cell(dec[4]).ClickAsync(new LocatorClickOptions { Modifiers = [KeyboardModifier.Shift] });
+        await CountIsAsync(4, "3 Shift+click on a photo that is not selected selects the range again");
+
         await _page.EvaluateAsync("month => document.querySelector(`[data-month=\"${month}\"]`).scrollIntoView({ block: 'center' })", Oct);
         await Cell(oct[2]).WaitForAsync();
         await Cell(oct[2]).ClickAsync(new LocatorClickOptions { Modifiers = [KeyboardModifier.Shift] });
@@ -238,7 +246,8 @@ public sealed partial class SelectPhotosCheck : IVisualCheck
         await _page.Keyboard.PressAsync("Enter");
         await BarGoneAsync("6 Cancel ends it");
         await Task.Delay(200, _token);
-        Check(await FocusedAsync() == $"asset:{dec[3]:D}", "6 after Cancel the focus is back on the photo that had it");
+        var focused = await FocusedAsync();
+        Check(focused == $"asset:{dec[3]:D}", $"6 after Cancel the focus is back on the photo that had it{(focused == $"asset:{dec[3]:D}" ? "" : $" (focus is on {focused})")}");
 
         // ---- 7: Delete: one request, the photos leave, the place stays ----
         await _page.EvaluateAsync("month => window.scrollBy(0, document.querySelector(`[data-month=\"${month}\"]`).getBoundingClientRect().top - 60)", Nov);

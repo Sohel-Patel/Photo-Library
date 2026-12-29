@@ -205,6 +205,70 @@ public sealed class SelectionStateTests : IDisposable
         Assert.Null(Selection.Note);
     }
 
+    // ---- Shift+click on a selected photo takes the range out (the owner's change after task 5.1, the same rule as the finger's drag) ----
+
+    [Fact]
+    public async Task ShiftClickOnASelectedPhoto_DeselectsTheRange()
+    {
+        _app.Library.Months.Add(new(Dec, 9));
+        await _app.StartAsync(load: Dec);
+        _app.Click(Dec, 1);
+        await _app.RangeToAsync(Dec, 7); // 1-7 selected
+
+        _app.Click(Dec, 2); // a plain click still toggles one photo: 2 out, and the range starts there
+        _app.Click(Dec, 2); // 2 back in
+        await _app.RangeToAsync(Dec, 5); // 5 is selected: 2-5 go out
+
+        Assert.Equal([1, 6, 7], _app.SelectedIn(Dec));
+        Assert.Equal(3, Selection.Count);
+    }
+
+    [Fact]
+    public async Task ShiftClickOnAnUnselectedPhoto_StillSelectsTheRange()
+    {
+        _app.Library.Months.Add(new(Dec, 9));
+        await _app.StartAsync(load: Dec);
+        _app.Click(Dec, 1);
+        _app.Click(Dec, 4);
+
+        await _app.RangeToAsync(Dec, 6); // 6 is not selected: 4-6 are added
+
+        Assert.Equal([1, 4, 5, 6], _app.SelectedIn(Dec));
+    }
+
+    [Fact]
+    public async Task ShiftClickDeselecting_GoesOverMonths_AndIsNotStoppedByTheLimit()
+    {
+        _app.Library.MaxAssetsPerChange = 10;
+        _app.Library.Months.AddRange([new(Dec, 4), new(Nov, 50), new(Oct, 4)]);
+        await _app.StartAsync(load: [Dec, Oct]);
+        _app.Click(Dec, 1);
+        _app.Click(Dec, 3);
+        _app.Click(Oct, 0);
+        _app.Click(Oct, 2);
+        _app.Click(Dec, 2); // the last clicked photo: the range starts here
+
+        await _app.RangeToAsync(Oct, 0); // a selected photo: Dec 2 .. Oct 0 go out, although 50 photos lie in between
+
+        Assert.Equal([1], _app.SelectedIn(Dec));
+        Assert.Equal([2], _app.SelectedIn(Oct));
+        Assert.Null(Selection.Note);
+    }
+
+    [Fact]
+    public async Task ShiftClickDeselectingTheLastPhotos_EndsSelectionMode()
+    {
+        _app.Library.Months.Add(new(Dec, 5));
+        await _app.StartAsync(load: Dec);
+        _app.Click(Dec, 1);
+        await _app.RangeToAsync(Dec, 3);
+
+        await _app.RangeToAsync(Dec, 1); // from 3 back to 1, all selected: all out
+
+        Assert.Equal(0, Selection.Count);
+        Assert.False(Selection.IsOn);
+    }
+
     [Fact]
     public async Task RangeOverTheLimit_LoadsNothing()
     {

@@ -35,8 +35,9 @@ public sealed class SelectionState(TimelineState timeline)
     private CancellationTokenSource? _loading;
     private Drag? _drag; // a finger is down after the long press
 
-    // Where the drag began, what was selected before it, what it has selected itself (id and month), and the months that must stay loaded meanwhile.
-    private sealed record Drag(string Month, Guid Id, HashSet<Guid> Before, Dictionary<Guid, string> Range, HashSet<string> Pinned);
+    // Where the drag began, what was selected before it, what it has changed itself (id and month: selected, or taken out when Deselects), the months that
+    // must stay loaded meanwhile, and the mode: a drag that starts on a selected photo takes the range OUT (like Google Photos).
+    private sealed record Drag(string Month, Guid Id, HashSet<Guid> Before, Dictionary<Guid, string> Range, HashSet<string> Pinned, bool Deselects);
 
     /// <summary>Something the bar or a month header shows has changed.</summary>
     public event Action? Changed;
@@ -63,6 +64,9 @@ public sealed class SelectionState(TimelineState timeline)
 
     /// <summary>A finger is selecting a range (long press and drag): the count is read to screen readers only when it goes up.</summary>
     public bool IsDragging => _drag is not null;
+
+    /// <summary>The finger's drag started on a selected photo, so it takes the range out of the selection (the count goes down).</summary>
+    public bool IsDeselecting => _drag is { Deselects: true };
 
     /// <summary>A calm sentence for the bar (the limit, or photos that could not be loaded), or null.</summary>
     public string? Note { get; private set; }
@@ -133,6 +137,7 @@ public sealed class SelectionState(TimelineState timeline)
     /// <summary>
     /// Shift+click: selects everything from the last clicked photo to this one, in the order of the grid, whichever comes first. Pages in between that
     /// are not loaded are loaded first. All or nothing: over the limit, stopped with Esc, or a page that does not come: nothing is added.
+    /// Shift+click on a photo that is ALREADY selected takes the range out instead (the same rule as the finger's drag; there is no limit then).
     /// </summary>
     public async Task SelectRangeAsync(Guid id, CancellationToken cancellationToken)
     {
@@ -147,12 +152,13 @@ public sealed class SelectionState(TimelineState timeline)
             return;
         }
 
+        var deselects = IsSelected(id);
         var targetMonth = IndexOf(target.Key);
         var from = Math.Min(lastMonth, targetMonth);
         var to = Math.Max(lastMonth, targetMonth);
 
         // The whole months in the middle already say when it must be too much: then nothing is loaded for it.
-        if (timeline.Months.Skip(from + 1).Take(to - from - 1).Sum(month => month.Count) > Limit)
+        if (!deselects && timeline.Months.Skip(from + 1).Take(to - from - 1).Sum(month => month.Count) > Limit)
         {
             Say(LimitText);
             return;
@@ -160,7 +166,7 @@ public sealed class SelectionState(TimelineState timeline)
 
         await WhileLoadingAsync([.. timeline.Months.Skip(from).Take(to - from + 1)], cancellationToken, async (months, token) =>
         {
-            if (!await LoadRangeAsync(months, last, (target.Key, id), token))
+            if (!await LoadRangeAsync(months, last, (target.Key, id), token, checkLimit: !deselects))
             {
                 return false;
             }
@@ -169,6 +175,22 @@ public sealed class SelectionState(TimelineState timeline)
             if (Note is not null)
             {
                 return true; // over the limit: it was said already
+            }
+
+            if (deselects)
+            {
+                var order = months.SelectMany(month => month.Items.Select(item => (month.Key, item.Id))).ToList();
+                var one = order.FindIndex(item => item.Id == last.Id);
+                var other = order.FindIndex(item => item.Id == id);
+                if (other < 0)
+                {
+                    return false;
+                }
+
+                one = one < 0 ? other : one;
+                RemoveMany(order.GetRange(Math.Min(one, other), Math.Abs(one - other) + 1));
+                _last = (target.Key, id);
+                return true;
             }
 
             var all = months.SelectMany(month => month.Items.Select(item => (month.Key, item.Id))).ToList();
@@ -233,7 +255,8 @@ public sealed class SelectionState(TimelineState timeline)
     }
 
     /// <summary>
-    /// The long press on the phone: selects this photo (it stays selected when it was already) and starts a drag. False when that is not possible now.
+    /// The long press on the phone starts a drag. The photo under the finger decides what the drag does (like Google Photos): on a photo that is not
+    /// selected it selects (this photo at once), on a selected photo it takes the range out (this photo at once). False when that is not possible now.
     /// </summary>
     public bool StartDrag(Guid id)
     {
@@ -242,20 +265,22 @@ public sealed class SelectionState(TimelineState timeline)
             return false;
         }
 
-        if (Count >= Limit && !IsSelected(id))
+        var deselects = IsSelected(id);
+        if (Count >= Limit && !deselects)
         {
             Say(LimitText);
             return false;
         }
 
-        _drag = new Drag(month.Key, id, [.. _byMonth.Values.SelectMany(ids => ids)], [], []);
+        _drag = new Drag(month.Key, id, [.. _byMonth.Values.SelectMany(ids => ids)], [], [], deselects);
         DragTo(id);
         return true;
     }
 
     /// <summary>
-    /// The finger is on this photo now: selected is everything from the first photo to this one in the order of the grid, plus what was selected before the
-    /// drag. It grows and shrinks with the finger. It stops at a part that is not loaded (never select what was not seen) and at the limit.
+    /// The finger is on this photo now. The range is everything from the first photo to this one in the order of the grid; it grows and shrinks with the
+    /// finger, and photos outside it are as they were before the drag. A selecting drag selects the range (up to the limit); a deselecting drag takes the
+    /// range out, and a photo the finger leaves again comes back. It stops at a part that is not loaded (never change what was not seen).
     /// </summary>
     public void DragTo(Guid id)
     {
@@ -274,7 +299,14 @@ public sealed class SelectionState(TimelineState timeline)
                 timeline.Pin(month); // or its photos would be thrown away when it is far from the screen, and the range would end there
             }
 
-            if (!drag.Before.Contains(item))
+            if (drag.Deselects)
+            {
+                if (drag.Before.Contains(item))
+                {
+                    range.Add(item, month); // only what was selected can be taken out
+                }
+            }
+            else if (!drag.Before.Contains(item))
             {
                 if (drag.Before.Count + range.Count >= Limit)
                 {
@@ -288,10 +320,10 @@ public sealed class SelectionState(TimelineState timeline)
             _last = (month, item);
         }
 
-        var added = range.Where(item => !drag.Range.ContainsKey(item.Key)).ToList();
-        var removed = drag.Range.Where(item => !range.ContainsKey(item.Key)).ToList();
+        var entered = range.Where(item => !drag.Range.ContainsKey(item.Key)).ToList();
+        var left = drag.Range.Where(item => !range.ContainsKey(item.Key)).ToList();
         var note = full ? LimitText : null;
-        if (added.Count == 0 && removed.Count == 0 && IsOn)
+        if (entered.Count == 0 && left.Count == 0 && IsOn)
         {
             if (Note != note)
             {
@@ -301,29 +333,57 @@ public sealed class SelectionState(TimelineState timeline)
             return;
         }
 
-        foreach (var (item, month) in removed)
+        foreach (var (item, month) in left)
         {
             drag.Range.Remove(item);
-            TakeOut(month, [item]);
+            if (drag.Deselects)
+            {
+                PutIn(month, item); // the finger went back: it was selected before the drag
+            }
+            else
+            {
+                TakeOut(month, [item]);
+            }
         }
 
-        foreach (var (item, month) in added)
+        foreach (var (item, month) in entered)
         {
             drag.Range.Add(item, month);
-            PutIn(month, item);
+            if (drag.Deselects)
+            {
+                TakeOut(month, [item]);
+            }
+            else
+            {
+                PutIn(month, item);
+            }
         }
 
         Note = note;
-        IsOn = true;
-        Apply([.. added.Select(item => item.Key)], [.. removed.Select(item => item.Key)]);
+        IsOn = true; // also at 0 while a deselecting drag is on: the finger can still go back
+        var selected = drag.Deselects ? left : entered;
+        var unselected = drag.Deselects ? entered : left;
+        Apply([.. selected.Select(item => item.Key)], [.. unselected.Select(item => item.Key)]);
     }
 
-    /// <summary>The finger went up, or the drag was interrupted (a second finger, a phone call, a turned screen): the range stays selected.</summary>
+    /// <summary>
+    /// The finger went up, or the drag was interrupted (a second finger, a phone call, a turned screen): the range stays as it is. A deselecting drag that
+    /// took the last photo out ends selection mode.
+    /// </summary>
     public void EndDrag()
     {
         if (_drag is not null)
         {
             ForgetDrag();
+            if (Count == 0 && IsOn)
+            {
+                _last = null;
+                Note = null;
+                IsOn = false;
+                Apply([], []);
+                return;
+            }
+
             Changed?.Invoke();
         }
     }
@@ -442,7 +502,7 @@ public sealed class SelectionState(TimelineState timeline)
 
     // Loads what a range needs: the newest month to its end, the months in the middle completely, the oldest one down to its photo.
     private async Task<bool> LoadRangeAsync(
-        IReadOnlyList<MonthState> months, (string Month, Guid Id) one, (string Month, Guid Id) other, CancellationToken cancellationToken)
+        IReadOnlyList<MonthState> months, (string Month, Guid Id) one, (string Month, Guid Id) other, CancellationToken cancellationToken, bool checkLimit = true)
     {
         for (var i = 0; i < months.Count; i++)
         {
@@ -458,7 +518,7 @@ public sealed class SelectionState(TimelineState timeline)
                 break;
             }
 
-            if (i == 0)
+            if (i == 0 && checkLimit)
             {
                 // Now it is known how many of the newest month are in the range: stop before loading thousands for nothing.
                 var before = month.Items.TakeWhile(item => !here.Contains(item.Id)).Count();
@@ -562,6 +622,30 @@ public sealed class SelectionState(TimelineState timeline)
         {
             _last = null;
             IsOn = false; // the last one is taken out: selection mode ends
+        }
+
+        Apply([], removed);
+    }
+
+    // Takes every selected photo of these out at once (one paint). The last one out ends selection mode.
+    private void RemoveMany(IReadOnlyList<(string Month, Guid Id)> items)
+    {
+        var removed = new List<Guid>();
+        foreach (var group in items.GroupBy(item => item.Month))
+        {
+            if (_byMonth.TryGetValue(group.Key, out var ids))
+            {
+                List<Guid> here = [.. group.Select(item => item.Id).Where(ids.Contains)];
+                TakeOut(group.Key, here);
+                removed.AddRange(here);
+            }
+        }
+
+        Note = null;
+        if (Count == 0)
+        {
+            _last = null;
+            IsOn = false;
         }
 
         Apply([], removed);

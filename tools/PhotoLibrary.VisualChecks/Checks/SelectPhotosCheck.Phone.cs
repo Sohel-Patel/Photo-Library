@@ -221,6 +221,27 @@ public sealed partial class SelectPhotosCheck
         B(log is { Clicks: 0, Cancelled: 0, Dragged: 0, Menus: 0 }, $"5 no click, no picture dragged, no menu ({log})");
         await d.BackAsync();
 
+        // ---- 5b: the photo where the drag starts decides: a selected one takes the range out (the owner's change after task 5.1) ----
+        await DownAsync(dec[1]);
+        await MoveToAsync(dec[6]);
+        await LiftAsync();
+        await PhoneCountAsync(6, "5b a first drag selects six");
+        await DownAsync(dec[3]); // selected
+        await PhoneCountAsync(5, "5b a long press on a selected photo takes it out");
+        await MoveToAsync(dec[5]);
+        await PhoneCountAsync(3, "5b dragging on takes the range out; the photos before it stay");
+        await MoveToAsync(dec[4]);
+        await PhoneCountAsync(4, "5b back and forth in one drag: the photo the finger left is selected again");
+        await LiftAsync();
+        await PhoneCountAsync(4, "5b the finger goes up: it stays so");
+        await MarkedAsync([dec[1], dec[2], dec[5], dec[6]], "5b exactly these keep their marks");
+        await DownAsync(dec[1]); // selected
+        await MoveToAsync(dec[6]);
+        await PhoneCountAsync(0, "5b a drag over all of them: \"0 selected\" while the finger is down");
+        await LiftAsync();
+        B(await d.WaitConditionAsync("!document.querySelector('[data-testid=selection-bar]')", TimeSpan.FromSeconds(8)), "5b the last one taken out: selection mode ends when the finger goes up");
+        await MarkedAsync([], "5b no photo keeps a mark");
+
         await EdgesAsync(all);
         await DeleteAndUndoAsync(dec, nov);
         await InterruptedAsync(dec);
@@ -287,6 +308,31 @@ public sealed partial class SelectPhotosCheck
         await LiftAsync();
         await d.BackAsync();
         B(!await d.ExistsAsync("selection-bar"), "6 Back ends the selection");
+
+        // ---- 6b: a drag that starts on a SELECTED photo takes out, also while the page scrolls by itself (the owner's change after task 5.1) ----
+        await ScrollToTopAsync();
+        await Task.Delay(1500, _token);
+        bar = await BoxAsync(".bottom-bar");
+        await DownAsync(all[0]);
+        await FingerAsync("MOVE", x, bar.Top - 3);
+        await d.WaitConditionAsync("document.querySelector('[data-testid=selection-note]').textContent.startsWith('You can select up to')", TimeSpan.FromSeconds(60));
+        await LiftAsync();
+        await PhoneCountAsync(PhoneLimit, "6b first drag: the first ones of the grid up to the limit");
+        await ScrollToTopAsync();
+        await DownAsync(all[0]); // selected: this drag takes out
+        await PhoneCountAsync(PhoneLimit - 1, "6b a long press on a selected photo takes it out");
+        await FingerAsync("MOVE", x, bar.Top - 3);
+        var allOut = await d.WaitConditionAsync("document.querySelector('[data-testid=selection-count]').textContent === '0 selected'", TimeSpan.FromSeconds(60));
+        B(allOut && await d.ScrollYAsync() > 0, "6b at the bottom edge the page scrolls by itself and the range goes OUT (\"0 selected\")");
+        await d.ShotAsync("6b-deselect-at-the-edge");
+        var top2 = await BoxAsync("[data-testid=selection-bar]");
+        await FingerAsync("MOVE", x, top2.Bottom + 3);
+        B(await d.WaitConditionAsync("scrollY < 1", TimeSpan.FromSeconds(20)), "6b near the top edge it scrolls back to the top");
+        await PhoneWaitAsync($"Number(document.querySelector('[data-testid=selection-count]').textContent.split(' ')[0]) > {PhoneLimit - 12}", "6b what the finger left is selected again");
+        await LiftAsync();
+        B(await d.ExistsAsync("selection-bar"), "6b photos are still selected: selection mode stays");
+        await d.BackAsync();
+        B(!await d.ExistsAsync("selection-bar"), "6b Back ends the selection");
     }
 
     // ---- 7: more than 50: the question, Back, Delete, Undo ----
