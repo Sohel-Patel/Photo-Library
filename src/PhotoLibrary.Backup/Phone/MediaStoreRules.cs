@@ -47,8 +47,9 @@ public static class MediaStoreRules
     /// <summary>
     /// One row of the photo list as a <see cref="PhoneItem"/>. MediaStore gives the modified date in SECONDS and the date taken in
     /// milliseconds (or nothing, or 0, when it does not know it). <paramref name="isPending"/> is the IS_PENDING column (1 = still being written).
+    /// <paramref name="folder"/> is RELATIVE_PATH and <paramref name="bucket"/> is BUCKET_DISPLAY_NAME (task 5.2).
     /// </summary>
-    public static PhoneItem ToItem(string volume, long id, string? displayName, string? mimeType, long sizeBytes, long modifiedSeconds, long? dateTakenMs, long? generation, bool isPending) =>
+    public static PhoneItem ToItem(string volume, long id, string? displayName, string? mimeType, long sizeBytes, long modifiedSeconds, long? dateTakenMs, long? generation, bool isPending, string? folder = null, string? bucket = null) =>
         new(
             Id: ItemId(volume, id),
             FileName: string.IsNullOrWhiteSpace(displayName) ? $"item-{id}" : displayName,
@@ -57,12 +58,14 @@ public static class MediaStoreRules
             ModifiedUnixMs: modifiedSeconds * 1000,
             Generation: generation,
             IsPending: isPending,
-            TakenUnixMs: dateTakenMs is > 0 ? dateTakenMs : null);
+            TakenUnixMs: dateTakenMs is > 0 ? dateTakenMs : null,
+            Folder: folder,
+            Bucket: bucket);
 
     /// <summary>The columns to ask MediaStore for. GENERATION_MODIFIED does not exist before Android 11, and asking for it would fail the whole query.</summary>
     public static IReadOnlyList<string> Columns(int apiLevel)
     {
-        List<string> columns = ["_id", "_display_name", "mime_type", "_size", "date_modified", "datetaken", "is_pending"];
+        List<string> columns = ["_id", "_display_name", "mime_type", "_size", "date_modified", "datetaken", "is_pending", "relative_path", "bucket_display_name"];
         if (apiLevel >= FirstApiWithGeneration)
         {
             columns.Add("generation_modified");

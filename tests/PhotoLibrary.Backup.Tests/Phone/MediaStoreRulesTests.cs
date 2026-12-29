@@ -88,4 +88,23 @@ public sealed class MediaStoreRulesTests
         Assert.Contains("is_pending", MediaStoreRules.Columns(29));
         Assert.Contains("datetaken", MediaStoreRules.Columns(29));
     }
+
+    [Theory]
+    [InlineData(29)]
+    [InlineData(30)]
+    [InlineData(36)]
+    public void Columns_HaveTheFolder_OnEveryAndroidVersion(int apiLevel)
+    {
+        Assert.Contains("relative_path", MediaStoreRules.Columns(apiLevel));
+        Assert.Contains("bucket_display_name", MediaStoreRules.Columns(apiLevel));
+    }
+
+    [Fact]
+    public void Row_KeepsFolderAndAlbum()
+    {
+        var item = MediaStoreRules.ToItem("v", 1, "a.jpg", "image/jpeg", 1, 1, null, null, false, "DCIM/Camera/", "Camera");
+
+        Assert.Equal("DCIM/Camera/", item.Folder);
+        Assert.Equal("Camera", item.Bucket);
+    }
 }

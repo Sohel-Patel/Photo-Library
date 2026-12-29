@@ -214,6 +214,7 @@ public sealed partial class PhoneBackupAccessCheck
                 run.Check(found.Number("size") == file.Size && found["id"].StartsWith("external_primary/", StringComparison.Ordinal) && found["pending"] == "false",
                     $"A4. {file.Name}: id {found["id"]}, size {found.Number("size"):N0} = the real size, not pending, {found["mime"]}");
                 run.Check(found["mime"] == (file.IsVideo ? "video/mp4" : "image/jpeg"), $"A4. {file.Name}: the type is {found["mime"]}");
+                run.Check(found["folder"] == "DCIM/PL-check-3-8/" && found["camera"] == "false", $"A4. {file.Name}: the list says its folder is {found["folder"]}, which is not a camera folder");
                 run.Check(_api < 30 || found["gen"] != "none", $"A4. {file.Name}: Android gives a generation number ({found["gen"]})");
                 var modified = DateTimeOffset.FromUnixTimeMilliseconds(found.Number("modified"));
                 run.Check(Math.Abs((DateTimeOffset.UtcNow - modified).TotalHours) < 24, $"A4. {file.Name}: the modified date is today's ({modified:u})");

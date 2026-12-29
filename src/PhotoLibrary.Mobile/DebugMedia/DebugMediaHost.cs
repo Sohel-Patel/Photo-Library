@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using Android.Content;
 using Android.Media;
 using Android.Provider;
+using PhotoLibrary.Backup.App;
 using PhotoLibrary.Backup.Phone;
 using PhotoLibrary.Mobile.Media;
 using PhotoLibrary.Mobile.PhoneAccess;
@@ -177,12 +178,14 @@ public sealed class DebugMediaHost(Context context, AndroidBackupPermissions per
             }
         }
 
+        var camera = counts.Where(c => CameraFolderRules.IsCameraFolder(c.Key.Path)).Select(c => c.Value).ToList();
+        var other = counts.Where(c => !CameraFolderRules.IsCameraFolder(c.Key.Path)).Select(c => c.Value).ToList();
         var head = string.Create(
             CultureInfo.InvariantCulture,
-            $"folders total={counts.Values.Sum(c => c.Images + c.Videos)} groups={counts.Count} owner-column={(ownerReadable ? "readable" : "cannot-read")} volumes={string.Join(',', _media.Volumes())}");
+            $"folders total={counts.Values.Sum(c => c.Images + c.Videos)} camera-images={camera.Sum(c => c.Images)} camera-videos={camera.Sum(c => c.Videos)} other-images={other.Sum(c => c.Images)} other-videos={other.Sum(c => c.Videos)} groups={counts.Count} owner-column={(ownerReadable ? "readable" : "cannot-read")} volumes={string.Join(',', _media.Volumes())}");
         var lines = counts.Select(c => string.Create(
             CultureInfo.InvariantCulture,
-            $"folder volume={c.Key.Volume} images={c.Value.Images} videos={c.Value.Videos} path=\"{c.Key.Path}\" album=\"{c.Key.Album}\" owner={c.Key.Owner}"));
+            $"folder volume={c.Key.Volume} images={c.Value.Images} videos={c.Value.Videos} path=\"{c.Key.Path}\" album=\"{c.Key.Album}\" owner={c.Key.Owner} camera={CameraFolderRules.IsCameraFolder(c.Key.Path).ToString().ToLowerInvariant()}"));
         return string.Join('\n', lines.Prepend(head));
     }
 
@@ -205,7 +208,7 @@ public sealed class DebugMediaHost(Context context, AndroidBackupPermissions per
         var items = await ListAllAsync();
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"scan total={items.Count} images={items.Count(i => i.MimeType.StartsWith("image/", StringComparison.Ordinal))} videos={items.Count(i => i.MimeType.StartsWith("video/", StringComparison.Ordinal))} pending={items.Count(i => i.IsPending)} withTaken={items.Count(i => i.TakenUnixMs is not null)} withGeneration={items.Count(i => i.Generation is not null)} volumes={string.Join(',', _media.Volumes())} reads-originals={_media.ReadsOriginals.ToString().ToLowerInvariant()} ms={watch.ElapsedMilliseconds}");
+            $"scan total={items.Count} images={items.Count(i => i.MimeType.StartsWith("image/", StringComparison.Ordinal))} videos={items.Count(i => i.MimeType.StartsWith("video/", StringComparison.Ordinal))} pending={items.Count(i => i.IsPending)} camera={items.Count(i => CameraFolderRules.IsInChoice(BackupChoice.CameraOnly, i))} withTaken={items.Count(i => i.TakenUnixMs is not null)} withGeneration={items.Count(i => i.Generation is not null)} volumes={string.Join(',', _media.Volumes())} reads-originals={_media.ReadsOriginals.ToString().ToLowerInvariant()} ms={watch.ElapsedMilliseconds}");
     }
 
     private async Task<string> FindAsync(string name)
@@ -219,7 +222,7 @@ public sealed class DebugMediaHost(Context context, AndroidBackupPermissions per
         var item = found[0];
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"found name={item.FileName} id={item.Id} size={item.SizeBytes} mime={item.MimeType} modified={item.ModifiedUnixMs} taken={item.TakenUnixMs?.ToString(CultureInfo.InvariantCulture) ?? "none"} gen={item.Generation?.ToString(CultureInfo.InvariantCulture) ?? "none"} pending={item.IsPending.ToString().ToLowerInvariant()} count={found.Count}");
+            $"found name={item.FileName} id={item.Id} size={item.SizeBytes} mime={item.MimeType} modified={item.ModifiedUnixMs} taken={item.TakenUnixMs?.ToString(CultureInfo.InvariantCulture) ?? "none"} gen={item.Generation?.ToString(CultureInfo.InvariantCulture) ?? "none"} pending={item.IsPending.ToString().ToLowerInvariant()} count={found.Count} camera={CameraFolderRules.IsCameraFolder(item.Folder).ToString().ToLowerInvariant()} folder={item.Folder}");
     }
 
     // ---------------------------------------------------------------- files pushed from the PC (adb push) become items after a scan of their path

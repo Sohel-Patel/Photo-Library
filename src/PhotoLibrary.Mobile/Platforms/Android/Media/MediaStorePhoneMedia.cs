@@ -100,6 +100,8 @@ public sealed class MediaStorePhoneMedia(Context context, IBackupPermissions per
             var modified = cursor.GetColumnIndexOrThrow("date_modified");
             var taken = cursor.GetColumnIndexOrThrow("datetaken");
             var pending = cursor.GetColumnIndexOrThrow("is_pending");
+            var folder = cursor.GetColumnIndexOrThrow("relative_path");
+            var bucket = cursor.GetColumnIndexOrThrow("bucket_display_name");
             var generation = api >= MediaStoreRules.FirstApiWithGeneration ? cursor.GetColumnIndexOrThrow("generation_modified") : -1;
 
             var items = new List<PhoneItem>(cursor.Count);
@@ -115,7 +117,9 @@ public sealed class MediaStorePhoneMedia(Context context, IBackupPermissions per
                     cursor.IsNull(modified) ? 0 : cursor.GetLong(modified),
                     cursor.IsNull(taken) ? null : cursor.GetLong(taken),
                     generation >= 0 && !cursor.IsNull(generation) ? cursor.GetLong(generation) : null,
-                    !cursor.IsNull(pending) && cursor.GetInt(pending) != 0));
+                    !cursor.IsNull(pending) && cursor.GetInt(pending) != 0,
+                    cursor.GetString(folder),
+                    cursor.GetString(bucket)));
             }
 
             return items;
