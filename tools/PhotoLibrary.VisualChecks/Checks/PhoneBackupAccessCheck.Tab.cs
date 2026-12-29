@@ -301,6 +301,24 @@ public sealed partial class PhoneBackupAccessCheck
         run.Check(await WaitStartEnabledAsync(90), "B7. \"Backup now\" can be tapped when the server is back (the chip noticed)");
         await d.TapAsync("[data-testid=backup-start]");
         run.Check(await WaitRunCompleteAsync(300, FinishedOneNotAccepted), $"B7. The backup ends as \"{FinishedOneNotAccepted}\" (gate 3.9c: not only \"Backup complete\" when an item is not sent)");
+
+        // The owner's hand test (2026-12-29): after exactly this ending the progress notification with its Stop button stayed for 10 minutes.
+        var shade = "";
+        for (var i = 0; i < 10; i++)
+        {
+            shade = await _adb.RunAsync(["shell", "dumpsys", "notification", "--noredact"], _token);
+            if (BackupServiceProbe.NotificationBlock(shade, PhoneApp.PackageId, 3801) is null)
+            {
+                break;
+            }
+
+            await Task.Delay(1000, _token);
+        }
+
+        run.Check(BackupServiceProbe.NotificationBlock(shade, PhoneApp.PackageId, 3801) is null, "B7. The progress notification (id 3801, with its Stop button) is gone after the run");
+        var answer = BackupServiceProbe.NotificationBlock(shade, PhoneApp.PackageId, 3802);
+        run.Check(answer is not null && answer.Contains("Backup finished", StringComparison.Ordinal) && !answer.Contains("\"Stop\"", StringComparison.Ordinal),
+            "B7. The answer (id 3802) says \"Backup finished\" and has no Stop button");
         await _d.WaitConditionAsync("document.querySelector('[data-testid=count-not-accepted]')?.getAttribute('data-count') === '1'", TimeSpan.FromSeconds(20));
         run.Check(await CountOfAsync("not-accepted") == 1, $"B7. \"Not accepted\" counts 1 ({await CountOfAsync("not-accepted")})");
         run.Check(await CountOfAsync("too-big") == 1, $"B7. \"Too big\" counts 1 ({await CountOfAsync("too-big")})");

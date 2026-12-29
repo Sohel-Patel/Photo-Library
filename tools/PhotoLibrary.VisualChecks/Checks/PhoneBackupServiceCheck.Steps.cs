@@ -124,8 +124,9 @@ public sealed partial class PhoneBackupAccessCheck
         }
 
         var ended = await WaitEndedAsync("B1", "Complete");
-        var final = await NotificationAsync();
-        run.Check(final is not null && final.Contains("Backup complete", StringComparison.Ordinal), "B1. The notification now says \"Backup complete\"");
+        var final = await NotificationAsync(EndedNotificationId);
+        run.Check(final is not null && final.Contains("Backup complete", StringComparison.Ordinal), "B1. The answer (id 3802) says \"Backup complete\"");
+        run.Check(await NotificationAsync() is null, "B1. The progress notification (id 3801, with its Stop button) is gone");
         run.Check(final is not null && !NotificationFlags(final).Ongoing, "B1. The finished notification is no longer ongoing (it can be swiped away)");
         CheckServerHas("B1", [.. small, big]);
         await AssertNothingHeldAsync("B1 (Complete)");

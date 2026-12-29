@@ -19,6 +19,9 @@ public sealed partial class PhoneBackupAccessCheck
     private const string BackupReceiver = "com.suhel.photos/com.suhel.photos.DebugBackupReceiver";
     private const string ServiceName = "BackupForegroundService";
     private const int NotificationId = 3801;
+
+    /// <summary>The answer after a run has its own id (owner's hand test 2026-12-29: an update of 3801 to the answer could be dropped by Android).</summary>
+    private const int EndedNotificationId = 3802;
     private int _backupCommandId = 1000;
     private bool _touchedBattery;
     private bool _touchedDoze;
@@ -122,8 +125,8 @@ public sealed partial class PhoneBackupAccessCheck
         return text.Contains(ServiceName, StringComparison.Ordinal) && !text.Contains("(nothing)", StringComparison.Ordinal);
     }
 
-    private async Task<string?> NotificationAsync() =>
-        BackupServiceProbe.NotificationBlock(await _adb.RunAsync(["shell", "dumpsys", "notification", "--noredact"], _token), PhoneApp.PackageId, NotificationId);
+    private async Task<string?> NotificationAsync(int id = NotificationId) =>
+        BackupServiceProbe.NotificationBlock(await _adb.RunAsync(["shell", "dumpsys", "notification", "--noredact"], _token), PhoneApp.PackageId, id);
 
     /// <summary>After EVERY ending: no wake lock and no Wi-Fi lock is held (the system's view), the service is gone, and the app agrees.</summary>
     private async Task AssertNothingHeldAsync(string label, bool askTheApp = true)

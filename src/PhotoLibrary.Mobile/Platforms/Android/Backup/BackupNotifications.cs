@@ -13,7 +13,11 @@ namespace PhotoLibrary.Mobile.PhoneBackup;
 public sealed class BackupNotifications
 {
     public const string ChannelId = "backup";
-    public const int NotificationId = 3801;
+    /// <summary>The progress notification of a running backup (the foreground service's own).</summary>
+    public const int NotificationId = BackupNotificationFlow.RunningId;
+
+    /// <summary>The answer after a run: its own id, so it is a new notification and never a dropped update (see <see cref="BackupNotificationFlow"/>).</summary>
+    public const int EndedNotificationId = BackupNotificationFlow.EndedId;
 
     private readonly Context _context = Android.App.Application.Context;
 
@@ -33,15 +37,27 @@ public sealed class BackupNotifications
     /// <summary>The notification after the run: no bar, no Stop, can be swiped away.</summary>
     public Notification BuildEnded(BackupNotice notice) => Build(notice, running: false);
 
-    public void Show(Notification notification)
+    public void Show(int id, Notification notification)
     {
         try
         {
-            (_context.GetSystemService(Context.NotificationService) as NotificationManager)?.Notify(NotificationId, notification);
+            (_context.GetSystemService(Context.NotificationService) as NotificationManager)?.Notify(id, notification);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             Android.Util.Log.Warn("PhotoLibrary", $"notification not shown: {exception.Message}");
+        }
+    }
+
+    public void Cancel(int id)
+    {
+        try
+        {
+            (_context.GetSystemService(Context.NotificationService) as NotificationManager)?.Cancel(id);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            Android.Util.Log.Warn("PhotoLibrary", $"notification not removed: {exception.Message}");
         }
     }
 

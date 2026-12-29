@@ -47,7 +47,26 @@ public sealed class BackupServiceTests
         Assert.Contains("StartCommandResult.NotSticky", code);
         Assert.DoesNotContain("StartCommandResult.Sticky", code.Replace("NotSticky", ""));
         Assert.DoesNotContain("RedeliverIntent", code);
-        Assert.Contains("StartForeground(BackupNotifications.NotificationId, _notifications.BuildRunning(first), ForegroundService.TypeDataSync)", code);
+        Assert.Contains("service.StartForeground(id, notifications.BuildRunning(notice), ForegroundService.TypeDataSync)", code);
+        Assert.Contains("flow.Started(first);", code); // at once, before anything slow
+    }
+
+    [Fact]
+    public void TheService_EndsThroughTheNotificationFlow_AndAlwaysStops()
+    {
+        // The owner's hand test (2026-12-29): the progress notification with its Stop button stayed after "Backup finished". The order of the calls
+        // is in BackupNotificationFlow (plain C#, tested in Backup.Tests); the service must use it for every redraw and for the end.
+        var code = Code("BackupForegroundService.cs");
+
+        Assert.Contains("_flow?.Ended(BackupNotice.ForEnd(result));", code);
+        Assert.Contains("flow.Progress(BackupNotice.ForRun(controller.Status))", code);
+        Assert.DoesNotContain("_notifications.Show(", code); // nothing posts past the flow
+        Assert.DoesNotContain("StopForegroundFlags.Detach);\n        _notifications", code);
+        var end = code[code.IndexOf("_flow?.Ended(", StringComparison.Ordinal)..];
+        Assert.Contains("finally", end[..end.IndexOf("StopSelf()", StringComparison.Ordinal)]); // StopSelf also when the notification fails
+        var flow = File.ReadAllText(Path.Combine(MobileProjectFiles.Folder, "..", "PhotoLibrary.Backup", "App", "BackupNotificationFlow.cs"));
+        Assert.Contains("public const int RunningId = 3801;", flow); // the checks read these ids
+        Assert.Contains("public const int EndedId = 3802;", flow);
     }
 
     [Fact]

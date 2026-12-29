@@ -30,11 +30,10 @@ public sealed class BackupForegroundService : Service
 
     private readonly BackupNotifications _notifications = new();
     private readonly Lock _lock = new();
+    private BackupNotificationFlow? _flow;
     private CancellationTokenSource? _serviceStop;
     private Task? _run;
     private Timer? _updater;
-    private string _lastWords = "";
-    private bool _ended;
 
     public override IBinder? OnBind(Intent? intent) => null;
 
@@ -65,19 +64,21 @@ public sealed class BackupForegroundService : Service
         _notifications.EnsureChannel();
         var first = BackupNotice.ForRun(controller?.Status ?? new BackupStatus(BackupPhase.Starting, null, null, null, null));
 
-        // Must happen at once (Android gives about 5 seconds). The type is given on purpose: Android 14+ insists on it.
-        StartForeground(BackupNotifications.NotificationId, _notifications.BuildRunning(first), ForegroundService.TypeDataSync);
+        // Must happen at once (Android gives about 5 seconds): the flow calls StartForeground (see Shade).
+        var flow = new BackupNotificationFlow(new Shade(this, _notifications), TimeProvider.System);
+        flow.Started(first);
+        _flow = flow;
 
         if (controller is null)
         {
-            StopForeground(StopForegroundFlags.Remove);
+            flow.EndedSilently();
             StopSelf();
             return StartCommandResult.NotSticky;
         }
 
         _serviceStop = new CancellationTokenSource();
         var token = _serviceStop.Token;
-        _updater = new Timer(_ => UpdateNotification(controller), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+        _updater = new Timer(_ => flow.Progress(BackupNotice.ForRun(controller.Status)), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
         lock (_lock)
         {
             _run = Task.Run(() => RunAsync(controller, token));
@@ -141,52 +142,37 @@ public sealed class BackupForegroundService : Service
         _updater?.Dispose();
         _updater = null;
 
-        // The service ends; its notification stays as the answer ("Backup complete", "Backup ended") and can be swiped away.
-        lock (_lock)
+        // The service ends: the progress notification goes away with it and the answer ("Backup complete", "Backup finished · …", "Backup ended") comes as
+        // a NEW notification that can be swiped away (BackupNotificationFlow: an update of the progress one could be dropped by Android).
+        try
         {
-            _ended = true;
+            _flow?.Ended(BackupNotice.ForEnd(result));
         }
-
-        StopForeground(StopForegroundFlags.Detach);
-        _notifications.Show(_notifications.BuildEnded(BackupNotice.ForEnd(result)));
-        StopSelf();
-    }
-
-    // Redraws the notification when its words changed, at most once a second (the timer's own rhythm).
-    private void UpdateNotification(BackupController controller)
-    {
-        lock (_lock)
+        finally
         {
-            if (_ended)
-            {
-                return;
-            }
-
-            var notice = BackupNotice.ForRun(controller.Status);
-            var words = $"{notice.Title}|{notice.Text}|{(notice.Percent is { } p ? (int)Math.Round(p) : -1)}";
-            if (!DeviceConditionRules.ShouldUpdateNotification(TimeSpan.FromSeconds(1), words == _lastWords, force: false))
-            {
-                return;
-            }
-
-            _lastWords = words;
-            _notifications.Show(_notifications.BuildRunning(notice));
+            StopSelf(); // also when the notification could not be made
         }
     }
 
     private void EndService()
     {
-        lock (_lock)
-        {
-            if (_ended)
-            {
-                return;
-            }
-
-            _ended = true;
-        }
-
-        StopForeground(StopForegroundFlags.Remove);
+        _flow?.EndedSilently(); // does nothing when the run already ended and showed its answer
         StopSelf();
+    }
+
+    /// <summary>What <see cref="BackupNotificationFlow"/> does, on Android: the service's foreground calls and the NotificationManager.</summary>
+    private sealed class Shade(BackupForegroundService service, BackupNotifications notifications) : IBackupNotificationShade
+    {
+        // The type is given on purpose: Android 14+ insists on it.
+        public void StartForeground(int id, BackupNotice notice) =>
+            service.StartForeground(id, notifications.BuildRunning(notice), ForegroundService.TypeDataSync);
+
+        public void Show(int id, BackupNotice notice, bool running) =>
+            notifications.Show(id, running ? notifications.BuildRunning(notice) : notifications.BuildEnded(notice));
+
+        public void StopForeground(bool removeNotification) =>
+            service.StopForeground(removeNotification ? StopForegroundFlags.Remove : StopForegroundFlags.Detach);
+
+        public void Cancel(int id) => notifications.Cancel(id);
     }
 }

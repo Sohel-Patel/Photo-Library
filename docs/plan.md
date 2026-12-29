@@ -554,6 +554,9 @@ app talk to the server over plain `http` at home, so someone who can listen to t
 app should use `https` and accept only the server whose key it saved (the key pair of task 4.9, `docs/tasks/4.9-find-the-server.md`).
 Open question for its plan: browsers show a warning for a home server's own certificate.
 
+**From the owner's backup hand test (2026-12-29):**
+- **"Don't show again" for files the server does not accept** (for example `.psd`): today every run counts them again as "Not accepted" and ends with "Backup finished · N item(s) could not be backed up". A choice on the "Not accepted" list to stop counting (and showing) a file, or a kind of file, from then on; it should be possible to undo it.
+
 **From task 5.1, select many photos (owner's answers Q1 and Q7, 2026-12-28):**
 - **Day headers in the photo grid**, like Google Photos; a tap on one selects that day. What it needs: `docs/tasks/5.1-select-many-photos.md`, section 3.
 - **Long press in the web app on a phone's browser** (owner, 2026-12-28): today only the phone app has the long press and the drag; the browser has the Select button. The code is shared (`LongPressSelects` of `TimelineGrid`); what is missing is a check in real phone browsers (their own picture menu at a long press).

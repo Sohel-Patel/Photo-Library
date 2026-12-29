@@ -905,6 +905,10 @@ runs all pretend phones. The full detail of every step of every check is in `CLA
 **Check 3.3 needs `.devdata` next to `CLAUDE.md`.** In a git worktree make a folder link:
 `cmd /c mklink /J .devdata <path to the real .devdata>` (it is git-ignored).
 
+**Check 3.8, the backup notification after a run (since 2026-12-29):** the progress notification (id 3801, with its Stop button) goes away with the
+foreground service, and the answer ("Backup complete", "Backup finished · …", "Backup ended") is a NEW notification, id 3802. Step B1 reads the answer under
+3802 and checks that 3801 is gone; step B7 (the run that ends with one "Not accepted" item, the owner's hand-test case) checks the same.
+
 **Check 3.8, step B3 (Stop in the notification):** before B3 the check clears the app's own old notifications. On an **emulator** it also
 hides Android's old "Download complete" notices (left by check 3.3) for one hour with `cmd notification snooze`; they come back by
 themselves, nothing is deleted. On a real phone your own notices are left alone. While it looks for the Stop button the upload is slowed to
