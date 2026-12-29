@@ -67,6 +67,7 @@ If you change the project structure, update the map.
 ## Working from two PCs
 The owner develops on two PCs. One of them is also the family's real server (see the protection rules under Rules); the other has no family server. **GitHub (`origin`, branch `main`) is the only link between them.** Details and the variable table: developer guide, section 0.
 - **Start every session with `git pull --ff-only`.** If it refuses, stop and tell the owner; never force.
+- **On the new PC (the one WITHOUT the family server), at the start of every session, remind the owner of the open items in "Pending on the new PC" at the top of `docs/plan.md`.** Find out which PC it is with the family-server test under Rules. On the old PC (the family server) never run those items.
 - **End every session with commit and push**, so that `git status` is clean and `main` equals `origin/main`. Say in the commit message when the work is unfinished or a test fails.
 - Per PC, never in git: `.devdata`, the release signing key, `.local`, the environment variables (also installed tools, virtual phones, adb's key, firewall rules).
 - Variables: every PC needs `ANDROID_HOME` and `JAVA_HOME`; `ANDROID_AVD_HOME` for emulators; `PL_DEV_USER` and `PL_DEV_PASSWORD` for checks that log in; `PL_ANDROID_KEYSTORE` and `PL_ANDROID_KEYSTORE_PASSWORD` only on a PC that builds releases.
