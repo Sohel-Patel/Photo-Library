@@ -98,19 +98,41 @@ internal sealed class PretendDiscovery : IServerDiscovery
 {
     public List<IFoundAnnouncement> Announcements { get; } = [];
 
-    public int Searches { get; private set; }
+    private volatile int _searches;
+    private volatile bool _listening;
+
+    // Read by the test thread while the search runs on another one (SettleAsync): volatile, so it always sees the newest value.
+    public int Searches => _searches;
 
     public int Given { get; private set; }
 
-    public bool IsListening { get; private set; }
+    public bool IsListening => _listening;
+
+    private volatile bool _parked;
+    private CancellationToken _parkedToken;
+
+    /// <summary>
+    /// The search has taken every announcement and now waits for more, and its listening time is not over: nothing will happen until the fake clock
+    /// moves. The token is read too: when the clock ends the listening, the token says so AT ONCE (on the thread that moved the clock), while the
+    /// rest of the search ends a moment later on another thread.
+    /// </summary>
+    public bool IsWaitingForTheClock => _parked && !_parkedToken.IsCancellationRequested;
 
     /// <summary>Called when the listening starts (the test can change the world in the middle of a search).</summary>
     public Action? OnListen { get; set; }
 
+    /// <summary>Real time before the listening starts: plays a busy phone, where the search's thread starts late.</summary>
+    public TimeSpan SlowStart { get; set; }
+
     public async IAsyncEnumerable<IFoundAnnouncement> ListenAsync([EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        Searches++;
-        IsListening = true;
+        if (SlowStart > TimeSpan.Zero)
+        {
+            await Task.Delay(SlowStart, CancellationToken.None);
+        }
+
+        _searches++;
+        _listening = true;
         OnListen?.Invoke();
         try
         {
@@ -120,11 +142,14 @@ internal sealed class PretendDiscovery : IServerDiscovery
                 yield return announcement;
             }
 
+            _parkedToken = cancellationToken;
+            _parked = true; // after the token: a reader that sees "parked" also sees its token
             await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
         }
         finally
         {
-            IsListening = false;
+            _parked = false;
+            _listening = false;
         }
     }
 }
@@ -243,12 +268,44 @@ internal sealed class FinderTestApp : IDisposable
         throw new TimeoutException("The search did not end.");
     }
 
+    /// <summary>
+    /// Moves the clock on, half a second at a time. After every step it waits until the app has finished what that step started (see
+    /// <see cref="SettleAsync"/>), so the result never depends on how fast or busy the PC is. (Before 2026-12-29 it waited a fixed 2 ms of real time,
+    /// and under load a search could start after the assert: <c>SearchesAtMostOncePerMinute</c> failed once in a full test run.)
+    /// </summary>
     public async Task PassAsync(TimeSpan time)
     {
         for (var passed = TimeSpan.Zero; passed < time; passed += Step)
         {
             App.Clock.Advance(Step);
-            await Task.Delay(2);
+            await SettleAsync();
+        }
+    }
+
+    /// <summary>
+    /// Waits until nothing the fake clock started is still running on other threads: the status watch's question is answered (and with it the
+    /// finder's decision to start a search, which happens while that answer is handled), and a search that started is either waiting for more
+    /// announcements with listening time left (only the fake clock can move it on now) or over. It waits for these CONDITIONS, never for a fixed time;
+    /// the limit only turns a mistake into a clear failure.
+    /// </summary>
+    public async Task SettleAsync()
+    {
+        await UntilAsync(() => !Watch.IsChecking, "the status watch's question is answered");
+        await UntilAsync(() => Finder.LastSearch.IsCompleted || Discovery.IsWaitingForTheClock, "the search waits for the clock or is over");
+    }
+
+    private static async Task UntilAsync(Func<bool> done, string what)
+    {
+        var limit = System.Diagnostics.Stopwatch.StartNew();
+        while (!done())
+        {
+            if (limit.Elapsed > TimeSpan.FromSeconds(60))
+            {
+                throw new TimeoutException($"Waited 60 s for: {what}.");
+            }
+
+            await Task.Yield();
+            await Task.Delay(1);
         }
     }
 

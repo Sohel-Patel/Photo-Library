@@ -559,6 +559,7 @@ Open question for its plan: browsers show a warning for a home server's own cert
 - **Long press in the web app on a phone's browser** (owner, 2026-12-28): today only the phone app has the long press and the drag; the browser has the Select button. The code is shared (`LongPressSelects` of `TimelineGrid`); what is missing is a check in real phone browsers (their own picture menu at a long press).
 - **Selection bar at 200 % text** (owner, 2026-12-28, found in gate 5.1h): the sentence "You can select up to…" makes the bar so tall that it covers the first month's checkbox at the top of the page, until the next change of the selection.
 - **Select many in the Trash page** (restore many, delete many forever). The server's "restore many" comes with task 5.1.
+- **Check 5.1 Part A: the keyboard-focus step failed once (focus after Cancel)** (owner, 2026-12-29). Step 6 "after Cancel the focus is back on the photo that had it" failed in 1 of 3 runs on 2026-12-29 and passed in the other two; the code it tests was not changed. The step now prints which element had the focus when it fails: look at that the next time, then decide whether the page or the check waits too little.
 
 **Clean-up (owner, 2026-12-20):**
 - **Every test cleans up its temp folders.** Unit tests may keep using `%TEMP%` (the only place outside the repo they may

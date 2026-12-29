@@ -266,6 +266,25 @@ public sealed class ServerFinderTests
     }
 
     [Fact]
+    public async Task SearchesAtMostOncePerMinute_AlsoWhenThePhoneIsBusy()
+    {
+        // The test above failed once in a full test run: its helper waited a fixed 2 ms of real time after each clock step, and on a busy PC the
+        // search had not started yet when the test counted. Here every search starts 50 ms late on purpose; the helper waits for the search itself.
+        using var phone = await FinderTestApp.StartAsync();
+        phone.Discovery.SlowStart = TimeSpan.FromMilliseconds(50);
+        phone.HomeServerIsOff();
+
+        await phone.PassAsync(TimeSpan.FromSeconds(31));
+        Assert.Equal(1, phone.Discovery.Searches);
+
+        await phone.PassAsync(TimeSpan.FromSeconds(50));
+        Assert.Equal(1, phone.Discovery.Searches);
+
+        await phone.PassAsync(TimeSpan.FromSeconds(12));
+        Assert.Equal(2, phone.Discovery.Searches);
+    }
+
+    [Fact]
     public async Task CheckNow_SearchesAtOnce_ButNeverTwoAtTheSameTime()
     {
         using var phone = await FinderTestApp.StartAsync();
