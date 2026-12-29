@@ -22,8 +22,8 @@ namespace PhotoLibrary.Mobile.DebugMedia;
 
 /// <summary>
 /// The Debug media test commands (typed by the check): <c>scan</c>, <c>find NAME</c>, <c>index PATH</c>, <c>pending-create NAME KB</c>,
-/// <c>pending-done NAME</c>, <c>delete-owned NAME</c>, <c>read ID original|plain</c>, <c>audit [MAX]</c>, <c>permissions</c>. Every answer is one line of
-/// <c>word key=value key=value</c>, so the check can read it without guessing.
+/// <c>pending-done NAME</c>, <c>delete-owned NAME</c>, <c>read ID original|plain</c>, <c>audit [MAX]</c>, <c>permissions</c>, <c>folders</c>. Every answer is one line of
+/// <c>word key=value key=value</c>, so the check can read it without guessing. Only <c>folders</c> (task 5.2a) answers several lines: a head line and one line per folder.
 /// </summary>
 public sealed class DebugMediaHost(Context context, AndroidBackupPermissions permissions) : IDisposable
 {
@@ -95,6 +95,9 @@ public sealed class DebugMediaHost(Context context, AndroidBackupPermissions per
             case "permissions" when words.Length == 1:
                 return $"permissions {Permissions}";
 
+            case "folders" when words.Length == 1:
+                return await Task.Run(CountFolders);
+
             case "scan" when words.Length == 1:
                 return await ScanAsync();
 
@@ -122,6 +125,65 @@ public sealed class DebugMediaHost(Context context, AndroidBackupPermissions per
             default:
                 return $"unknown command: {line}";
         }
+    }
+
+    // ---------------------------------------------------------------- where the pictures are (task 5.2a): counts only
+
+    /// <summary>
+    /// How many photos and videos are in each place: volume, RELATIVE_PATH, album (BUCKET_DISPLAY_NAME) and the app that made them
+    /// (OWNER_PACKAGE_NAME). It never asks Android for a file name or a full path, so an answer can hold none. An owner of <c>none</c> means
+    /// Android gave nothing: the file has no owner, or this Android version hides it from this app. <c>cannot-read</c> means the column itself
+    /// was refused.
+    /// </summary>
+    private string CountFolders()
+    {
+        string[] columns = ["relative_path", "bucket_display_name", "media_type"];
+        const string selection = "media_type IN (1, 3)";
+        var counts = new SortedDictionary<(string Volume, string Path, string Album, string Owner), (int Images, int Videos)>();
+        var ownerReadable = true;
+
+        foreach (var volume in _media.Volumes())
+        {
+            var collection = MediaStore.Files.GetContentUri(volume) ?? throw new IOException($"The volume {volume} has no media list.");
+
+            Android.Database.ICursor? cursor;
+            try
+            {
+                cursor = context.ContentResolver!.Query(collection, [.. columns, "owner_package_name"], selection, null, null);
+            }
+            catch (Exception exception) when (exception is Java.Lang.IllegalArgumentException or Java.Lang.SecurityException or Android.Database.Sqlite.SQLiteException)
+            {
+                ownerReadable = false;
+                Note($"owner_package_name was refused: {exception.GetType().Name}");
+                cursor = context.ContentResolver!.Query(collection, columns, selection, null, null);
+            }
+
+            using (cursor ?? throw new IOException("Android did not answer the photo list."))
+            {
+                var path = cursor.GetColumnIndexOrThrow("relative_path");
+                var album = cursor.GetColumnIndexOrThrow("bucket_display_name");
+                var type = cursor.GetColumnIndexOrThrow("media_type");
+                var owner = cursor.GetColumnIndex("owner_package_name");
+                while (cursor.MoveToNext())
+                {
+                    var key = (
+                        volume,
+                        cursor.GetString(path) ?? "",
+                        cursor.GetString(album) ?? "",
+                        owner < 0 ? "cannot-read" : cursor.GetString(owner) ?? "none");
+                    var (images, videos) = counts.GetValueOrDefault(key);
+                    counts[key] = cursor.GetInt(type) == MediaStoreRules.MediaTypeVideo ? (images, videos + 1) : (images + 1, videos);
+                }
+            }
+        }
+
+        var head = string.Create(
+            CultureInfo.InvariantCulture,
+            $"folders total={counts.Values.Sum(c => c.Images + c.Videos)} groups={counts.Count} owner-column={(ownerReadable ? "readable" : "cannot-read")} volumes={string.Join(',', _media.Volumes())}");
+        var lines = counts.Select(c => string.Create(
+            CultureInfo.InvariantCulture,
+            $"folder volume={c.Key.Volume} images={c.Value.Images} videos={c.Value.Videos} path=\"{c.Key.Path}\" album=\"{c.Key.Album}\" owner={c.Key.Owner}"));
+        return string.Join('\n', lines.Prepend(head));
     }
 
     // ---------------------------------------------------------------- the list

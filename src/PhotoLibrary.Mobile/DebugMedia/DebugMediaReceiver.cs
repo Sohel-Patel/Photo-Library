@@ -36,7 +36,13 @@ public sealed class DebugMediaReceiver : BroadcastReceiver
                 }
 
                 await host.RunCommandAsync(command);
-                Log.Info(LogTag, $"#{id} {host.CommandResult.ReplaceLineEndings(" ")}");
+
+                // "folders" answers one line per folder, and the log cuts a long line short: every line is written on its own.
+                string[] lines = command == "folders" ? host.CommandResult.Split('\n') : [host.CommandResult.ReplaceLineEndings(" ")];
+                foreach (var line in lines)
+                {
+                    Log.Info(LogTag, $"#{id} {line}");
+                }
             }
             catch (Exception exception)
             {

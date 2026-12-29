@@ -85,6 +85,28 @@ public sealed class DebugMediaTests
         Assert.DoesNotContain("OpenOutputStream", realMedia);
     }
 
+    [Fact]
+    public void FoldersCommand_GivesCountsAndNoFileNames()
+    {
+        // Task 5.2a: the owner runs it on a phone with their own photos, so the answer must never hold a file name.
+        var host = MobileProjectFiles.Read("DebugMedia", "DebugMediaHost.cs");
+        var start = host.IndexOf("private string CountFolders()", StringComparison.Ordinal);
+        var end = host.IndexOf("// ---------------------------------------------------------------- the list", StringComparison.Ordinal);
+        Assert.True(start > 0 && end > start, "CountFolders was not found where this test looks for it.");
+        var command = host[start..end];
+
+        Assert.Contains("case \"folders\"", host);
+        Assert.Contains("\"relative_path\"", command);
+        Assert.Contains("\"bucket_display_name\"", command);
+        Assert.Contains("\"owner_package_name\"", command);
+        Assert.Contains("images={c.Value.Images} videos={c.Value.Videos}", command);
+        foreach (var fileNameSource in new[] { "_display_name\"", "\"_data\"", "\"title\"", "FileName", "ListAllAsync" })
+        {
+            // "bucket_display_name" is the folder's name: it is removed before looking for the file's "_display_name".
+            Assert.DoesNotContain(fileNameSource, command.Replace("\"bucket_display_name\"", "", StringComparison.Ordinal), StringComparison.Ordinal);
+        }
+    }
+
     private static IEnumerable<string> AppSourceFiles() =>
         Directory.EnumerateFiles(MobileProjectFiles.Folder, "*.*", SearchOption.AllDirectories)
             .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
