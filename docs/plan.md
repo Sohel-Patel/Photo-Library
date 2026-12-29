@@ -555,6 +555,7 @@ app should use `https` and accept only the server whose key it saved (the key pa
 Open question for its plan: browsers show a warning for a home server's own certificate.
 
 **From the owner's backup hand test (2026-12-29):**
+- **Phone app: say "You're not on your home Wi-Fi" instead of "Server is off"** (owner, 2026-12-29): when the phone is not on the home Wi-Fi (for example on mobile data), show a clear message like "You're not on your home Wi-Fi" instead of "Server is off". Not built yet.
 - **"Don't show again" for files the server does not accept** (for example `.psd`): today every run counts them again as "Not accepted" and ends with "Backup finished · N item(s) could not be backed up". A choice on the "Not accepted" list to stop counting (and showing) a file, or a kind of file, from then on; it should be possible to undo it.
 
 **From task 5.1, select many photos (owner's answers Q1 and Q7, 2026-12-28):**
