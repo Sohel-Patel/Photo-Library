@@ -560,6 +560,11 @@ app talk to the server over plain `http` at home, so someone who can listen to t
 app should use `https` and accept only the server whose key it saved (the key pair of task 4.9, `docs/tasks/4.9-find-the-server.md`).
 Open question for its plan: browsers show a warning for a home server's own certificate.
 
+**The server's key file on another drive** (owner, 2026-12-29): a key file (`data/server-identity.key`) that is copied to another drive can keep
+rights that are too wide (other accounts can open it), and the server only writes a warning in its log, which nobody sees. The likely reason, NOT
+proven: the drive gives accounts only "Modify" rights, which do not let the server change the file's rights. To do: prove the reason, then
+decide what the server should do (`Core/Auth/PrivateFile`, `ServerKeyStore`).
+
 **From the owner's backup hand test (2026-12-29):**
 - **Phone app: say "You're not on your home Wi-Fi" instead of "Server is off"** (owner, 2026-12-29): when the phone is not on the home Wi-Fi (for example on mobile data), show a clear message like "You're not on your home Wi-Fi" instead of "Server is off". Not built yet.
 - **"Don't show again" for files the server does not accept** (for example `.psd`): today every run counts them again as "Not accepted" and ends with "Backup finished · N item(s) could not be backed up". A choice on the "Not accepted" list to stop counting (and showing) a file, or a kind of file, from then on; it should be possible to undo it.
