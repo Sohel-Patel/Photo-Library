@@ -57,6 +57,51 @@ public sealed class ServerKeyStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task KeyFile_LockedForAShortTime_IsStillLoaded()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return; // the short lock comes from how Windows renames a file
+        }
+
+        var before = await LoadAsync();
+
+        Task<(byte[] PublicKey, PrivateFileRights Rights)> load;
+        using (new FileStream(_keyFile, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            load = LoadAsync(); // the first try happens while the file is locked
+            await Task.Delay(200);
+        }
+
+        var after = await load;
+        Assert.Equal(before.PublicKey, after.PublicKey);
+        Assert.Equal(PrivateFileRights.Private, after.Rights);
+        AssertOnlyThisAccount(_keyFile);
+    }
+
+    [Fact]
+    public async Task KeyFile_LockedTooLong_GivesTheError_AndIsNotChanged()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        await LoadAsync();
+        var before = await File.ReadAllBytesAsync(_keyFile);
+
+        using (new FileStream(_keyFile, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            var error = await Assert.ThrowsAsync<IOException>(LoadAsync);
+            Assert.Equal(unchecked((int)0x80070020), error.HResult); // Windows' own "used by another process"
+        }
+
+        Assert.Equal(before, await File.ReadAllBytesAsync(_keyFile));
+        Assert.Equal([_keyFile], Directory.GetFiles(_folder.Path)); // no second key and no temp file
+        AssertOnlyThisAccount(_keyFile);
+    }
+
+    [Fact]
     public async Task KeyFile_IsReadableOnlyByTheServerAccount()
     {
         var loaded = await LoadAsync();

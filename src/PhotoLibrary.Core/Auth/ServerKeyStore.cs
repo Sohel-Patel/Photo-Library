@@ -16,6 +16,8 @@ public sealed record LoadedServerKey(ECDsa Key, PrivateFileRights Rights);
 public static class ServerKeyStore
 {
     private const int KeySizeBits = 256;
+    private const int MaxReadAttempts = 40;
+    private static readonly TimeSpan WaitBetweenReads = TimeSpan.FromMilliseconds(50);
 
     /// <exception cref="InvalidOperationException">The file is damaged. It is left as it is.</exception>
     /// <exception cref="IOException">The file cannot be read or made.</exception>
@@ -28,7 +30,7 @@ public static class ServerKeyStore
         }
 
         var rights = PrivateFile.CheckAndPutRight(keyFile);
-        var text = await File.ReadAllTextAsync(keyFile, cancellationToken);
+        var text = await ReadAsync(keyFile, cancellationToken);
 
         var key = ECDsa.Create();
         try
@@ -47,6 +49,30 @@ public static class ServerKeyStore
             throw new InvalidOperationException($"The server key file '{keyFile}' is damaged.", ex);
         }
     }
+
+    /// <summary>
+    /// Reads the key file. On Windows a file that is renamed stays open with the right to delete it for a moment after its new name is
+    /// visible. When another start has just made the key, opening it can fail in that moment with "used by another process". So ONLY that
+    /// error is tried again, for about 2 seconds; the last try gives Windows' own error. Nothing is ever written here.
+    /// </summary>
+    private static async Task<string> ReadAsync(string keyFile, CancellationToken cancellationToken)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return await File.ReadAllTextAsync(keyFile, cancellationToken);
+            }
+            catch (IOException ex) when (attempt < MaxReadAttempts && IsInUse(ex))
+            {
+                await Task.Delay(WaitBetweenReads, cancellationToken);
+            }
+        }
+    }
+
+    /// <summary>Windows' ERROR_SHARING_VIOLATION (32) and ERROR_LOCK_VIOLATION (33). "Access denied" is another error and is not one of them.</summary>
+    private static bool IsInUse(IOException exception) =>
+        OperatingSystem.IsWindows() && (exception.HResult is unchecked((int)0x80070020) or unchecked((int)0x80070021));
 
     private static async Task CreateAsync(string keyFile, CancellationToken cancellationToken)
     {
