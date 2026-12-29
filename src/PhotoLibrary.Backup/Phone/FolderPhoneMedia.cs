@@ -7,6 +7,7 @@ namespace PhotoLibrary.Backup.Phone;
 /// It can fake everything the Android version reports: the item id, file name, type, modified date, generation, the pending flag,
 /// a changed or removed file, a slow or failing read, and "the original files are not readable" (<see cref="ReadsOriginals"/>).
 /// The faking methods take the file's path inside the folder (with <c>/</c>), which is also the item's id unless you change it.
+/// The sub-folder a file is in is its <see cref="PhoneItem.Folder"/> (<c>DCIM/Camera/</c>), so a test phone has a camera folder too.
 /// </para>
 /// </summary>
 public sealed class FolderPhoneMedia : IPhoneMedia
@@ -38,6 +39,9 @@ public sealed class FolderPhoneMedia : IPhoneMedia
 
     /// <summary>Pretends the phone knows a "date taken" for this file (MediaStore DATE_TAKEN); null = it does not.</summary>
     public void SetTaken(string path, long? unixMs) => Change(path, p => p.TakenMs = unixMs);
+
+    /// <summary>Pretends the photo was moved to another folder of the phone (<c>Pictures/Holiday/</c>): the same item id, name and bytes, as Android does it.</summary>
+    public void MoveTo(string path, string folder) => Change(path, p => p.Folder = folder);
 
     /// <summary>MediaStore's "generation modified" (null = Android 10, which has none).</summary>
     public void SetGeneration(string path, long? generation) => Change(path, p => p.Generation = generation);
@@ -103,6 +107,7 @@ public sealed class FolderPhoneMedia : IPhoneMedia
                 _pretend.TryGetValue(path, out p);
             }
 
+            var folder = p?.Folder ?? (path.Contains('/', StringComparison.Ordinal) ? path[..(path.LastIndexOf('/') + 1)] : null);
             yield return new PhoneItem(
                 Id: p?.Id ?? path,
                 FileName: p?.FileName ?? info.Name,
@@ -111,7 +116,9 @@ public sealed class FolderPhoneMedia : IPhoneMedia
                 ModifiedUnixMs: p?.ModifiedMs ?? new DateTimeOffset(info.LastWriteTimeUtc).ToUnixTimeMilliseconds(),
                 Generation: p?.Generation,
                 IsPending: p?.IsPending ?? false,
-                TakenUnixMs: p?.TakenMs);
+                TakenUnixMs: p?.TakenMs,
+                Folder: folder,
+                Bucket: folder is null ? null : PhoneFolders.Album(folder));
         }
     }
 
@@ -160,6 +167,8 @@ public sealed class FolderPhoneMedia : IPhoneMedia
         public string? FileName { get; set; }
 
         public string? MimeType { get; set; }
+
+        public string? Folder { get; set; }
 
         public long? ModifiedMs { get; set; }
 

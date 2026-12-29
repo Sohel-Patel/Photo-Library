@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 
+using PhotoLibrary.Backup.App;
 using PhotoLibrary.Backup.Fingerprints;
 using PhotoLibrary.Backup.Phone;
 using PhotoLibrary.Backup.Scanning;
@@ -17,7 +18,7 @@ public class FingerprinterTests
 
     private static async Task ScanListAsync(BackupTestKit kit, IPhoneMedia media)
     {
-        await PhoneScanner.ScanAsync(media, kit.Store, CancellationToken.None);
+        await PhoneScanner.ScanAsync(media, kit.Store, BackupChoice.Everything, CancellationToken.None);
     }
 
     [Fact]

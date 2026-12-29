@@ -27,7 +27,7 @@ internal enum UploadOutcome
     /// <summary>The file changed on the phone while it was sent. The scan made it New again; it gets a new fingerprint (not a try).</summary>
     FileChanged,
 
-    /// <summary>The row is not what the run expected any more (gone, changed). Nothing to do.</summary>
+    /// <summary>The row is not what the run expected any more (gone, changed, moved out of the backup choice). Nothing to do.</summary>
     Skipped,
 }
 
@@ -72,7 +72,7 @@ public sealed partial class BackupEngine
             }
 
             var item = await _store.GetAsync(itemId, ct);
-            if (item is null || item.IsGone || !item.HasValidFingerprint
+            if (item is null || item.IsGone || item.IsOutsideChoice || !item.HasValidFingerprint
                 || item.State is not (BackupItemState.Hashed or BackupItemState.Uploading))
             {
                 return UploadOutcome.Skipped;
@@ -502,11 +502,16 @@ public sealed partial class BackupEngine
     // Then the bytes do not match the fingerprint: it is new, not a try. Otherwise the server refused it (wrong type, ...): a try.
     private async Task<Attempt> MissingAfterUploadAsync(RunState run, BackupItemInfo item, CancellationToken ct)
     {
-        var scan = await PhoneScanner.ScanAsync(_media, _store, ct);
-        run.PendingIds = scan.PendingItemIds;
+        var scan = await PhoneScanner.ScanAsync(_media, _store, run.Choice, ct);
+        run.Scan = scan;
         await DropAbandonedUploadsAsync(run, scan.AbandonedUploads, ct);
 
         var now = await _store.GetAsync(item.ItemId, ct);
+        if (now is { IsOutsideChoice: true })
+        {
+            return Attempt.Done(UploadOutcome.Skipped); // moved out of the camera folder while it was sent: not a try
+        }
+
         if (now is null || now.IsGone || !now.HasValidFingerprint)
         {
             return Attempt.Done(UploadOutcome.FileChanged);

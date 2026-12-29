@@ -230,7 +230,7 @@ public sealed partial class BackupEngine
         foreach (var id in ids)
         {
             var item = await _store.GetAsync(id, ct);
-            if (item is { IsGone: false } && !IsBlocked(item))
+            if (item is { IsGone: false, IsOutsideChoice: false } && !IsBlocked(item))
             {
                 list.Add(item);
             }

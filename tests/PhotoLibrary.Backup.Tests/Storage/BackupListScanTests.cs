@@ -1,3 +1,4 @@
+using PhotoLibrary.Backup.App;
 using PhotoLibrary.Backup.Phone;
 using PhotoLibrary.Backup.Scanning;
 using PhotoLibrary.Backup.Storage;
@@ -269,7 +270,7 @@ public class BackupListScanTests
         await kit.ScanAsync();
 
         var brokenList = new BrokenListMedia(kit.Media, itemsBeforeTheBreak: 1);
-        await Assert.ThrowsAsync<IOException>(() => PhoneScanner.ScanAsync(brokenList, kit.Store, CancellationToken.None));
+        await Assert.ThrowsAsync<IOException>(() => PhoneScanner.ScanAsync(brokenList, kit.Store, BackupChoice.Everything, CancellationToken.None));
 
         // Two items were not reached, but they must not look "gone".
         Assert.All(await kit.Store.ListAsync(null, includeGone: true, CancellationToken.None), i => Assert.False(i.IsGone));
@@ -283,7 +284,7 @@ public class BackupListScanTests
         using var cancel = new CancellationTokenSource();
         await cancel.CancelAsync();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => PhoneScanner.ScanAsync(kit.Media, kit.Store, cancel.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => PhoneScanner.ScanAsync(kit.Media, kit.Store, BackupChoice.Everything, cancel.Token));
 
         Assert.Empty(await kit.Store.ListAsync(null, includeGone: true, CancellationToken.None));
     }
@@ -295,6 +296,7 @@ public class BackupListScanTests
 
         var scan = await kit.Store.ApplyScanAsync(
             [new PhoneItem("1", "a.jpg", "image/jpeg", 10, 1, null, false), new PhoneItem("1", "a.jpg", "image/jpeg", 20, 2, null, false)],
+            BackupChoice.Everything,
             CancellationToken.None);
 
         Assert.Equal(1, scan.NewItems);

@@ -25,15 +25,13 @@ public sealed partial class BackupStore
     /// Drops a half upload the server no longer has (or that was abandoned) but keeps the tries: an Uploading item is Hashed again
     /// and its address and offset are forgotten.
     /// </summary>
-    public Task DropUploadAsync(string itemId, CancellationToken cancellationToken)
-    {
-        return UpdateOneAsync(
-            $@"UPDATE Items SET
-                   State = CASE WHEN State = 'Uploading' THEN (CASE WHEN {FingerprintIsValid} THEN 'Hashed' ELSE 'New' END) ELSE State END,
-                   UploadPath = NULL, UploadStartedUtc = NULL, LastOffset = 0
-               WHERE ItemId = $id",
-            itemId, cancellationToken, null);
-    }
+    public Task DropUploadAsync(string itemId, CancellationToken cancellationToken) =>
+        UpdateOneAsync($"UPDATE Items SET {ForgetUpload} WHERE ItemId = $id", itemId, cancellationToken, null);
+
+    // A half upload is forgotten: an Uploading item goes back to Hashed (or New), every other state stays.
+    private const string ForgetUpload =
+        $@"State = CASE WHEN State = 'Uploading' THEN (CASE WHEN {FingerprintIsValid} THEN 'Hashed' ELSE 'New' END) ELSE State END,
+           UploadPath = NULL, UploadStartedUtc = NULL, LastOffset = 0";
 
     /// <summary>One more try went wrong. Writes the sentence for the person and returns how many tries the item has now.</summary>
     public async Task<int> AddTryAsync(string itemId, string problem, CancellationToken cancellationToken)

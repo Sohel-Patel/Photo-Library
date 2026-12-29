@@ -1,3 +1,5 @@
+using PhotoLibrary.Backup.App;
+using PhotoLibrary.Backup.Phone;
 using PhotoLibrary.Backup.Remote;
 using PhotoLibrary.Backup.Storage;
 
@@ -17,6 +19,8 @@ public sealed partial class BackupEngine
     {
         var counts = await _store.CountByStateAsync(cancellationToken);
         var notAccepted = await _store.ListAsync(BackupItemState.NotAccepted, includeGone: false, cancellationToken);
+        var choice = await _store.CountChoiceAsync(cancellationToken);
+        var stillWriting = await _store.GetPendingSkippedAsync(cancellationToken);
         var runs = await _store.ListRunsAsync(1, cancellationToken);
         var lastRun = runs.Count > 0 ? runs[0] : null;
 
@@ -31,18 +35,24 @@ public sealed partial class BackupEngine
             NotAcceptedRefused: notAccepted.Count(i => i.NotAcceptedReason == NotAcceptedReason.Refused),
             TooBig: counts[BackupItemState.TooBig],
             DeletedOnServer: counts[BackupItemState.DeletedOnServer],
-            SkippedStillWriting: await _store.GetPendingSkippedAsync(cancellationToken),
+            SkippedStillWriting: stillWriting,
             LastRun: lastRun,
             WaitingBytes: await _store.SumWaitingBytesAsync(cancellationToken),
-            LastRunInterrupted: interrupted);
+            LastRunInterrupted: interrupted,
+            OutsideChoiceCount: choice.Outside,
+            NothingInChoice: choice is { Inside: 0, Outside: > 0 } && stillWriting == 0) // a first camera photo that is still being written is one
+        {
+            NotBackedUpAlbums = choice.NotBackedUpAlbums,
+        };
     }
 
     /// <summary>
     /// <see cref="GetSummaryAsync"/> plus the photos the phone has taken since the last scan: they count as "Waiting" now, not only after the next
     /// "Backup now". The phone's list is only READ here; the backup list is not changed (a scan can end uploads, so only a run does it).
     /// While a run goes on, or when the phone does not give the photos yet, it is the same as <see cref="GetSummaryAsync"/>.
+    /// <paramref name="choice"/> sorts the new photos; the items the list knows already are counted as the last scan marked them.
     /// </summary>
-    public async Task<BackupSummary> GetSummaryWithPhoneAsync(CancellationToken cancellationToken)
+    public async Task<BackupSummary> GetSummaryWithPhoneAsync(BackupChoice choice, CancellationToken cancellationToken)
     {
         var summary = await GetSummaryAsync(cancellationToken);
         if (IsRunning || !_media.ReadsOriginals)
@@ -51,21 +61,42 @@ public sealed partial class BackupEngine
         }
 
         var known = (await _store.ListAsync(null, includeGone: true, cancellationToken)).Select(i => i.ItemId).ToHashSet(StringComparer.Ordinal);
-        int newItems = 0;
+        int newItems = 0, inside = 0, outside = 0;
         long newBytes = 0;
+        var newAlbums = new List<string>();
         await foreach (var item in _media.ListAsync(cancellationToken).WithCancellation(cancellationToken))
         {
-            if (!item.IsPending && !known.Contains(item.Id))
+            var isNew = !item.IsPending && !known.Contains(item.Id);
+            if (CameraFolderRules.IsInChoice(choice, item))
             {
-                newItems++;
-                newBytes += item.SizeBytes;
+                inside++;
+                if (isNew)
+                {
+                    newItems++;
+                    newBytes += item.SizeBytes;
+                }
+            }
+            else
+            {
+                outside++;
+                if (isNew)
+                {
+                    newAlbums.Add(PhoneFolders.Album(PhoneFolders.Saved(item)));
+                }
             }
         }
 
-        return summary with { Waiting = summary.Waiting + newItems, WaitingBytes = summary.WaitingBytes + newBytes };
+        return summary with
+        {
+            Waiting = summary.Waiting + newItems,
+            WaitingBytes = summary.WaitingBytes + newBytes,
+            OutsideChoiceCount = summary.OutsideChoiceCount + newAlbums.Count,
+            NothingInChoice = inside == 0 && outside > 0,
+            NotBackedUpAlbums = AlbumCount.Of(summary.NotBackedUpAlbums.SelectMany(a => Enumerable.Repeat(a.Name, a.Count)).Concat(newAlbums)),
+        };
     }
 
-    /// <summary>The items of one state, newest first (items gone from the phone are not listed).</summary>
+    /// <summary>The items of one state, newest first (items gone from the phone, or outside the backup choice, are not listed).</summary>
     public Task<IReadOnlyList<BackupItemInfo>> ListAsync(BackupItemState state, CancellationToken cancellationToken) =>
         _store.ListAsync(state, includeGone: false, cancellationToken);
 

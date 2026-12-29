@@ -11,13 +11,17 @@ public sealed partial class PhoneBackupEngineCheck
 
     // PL_CHECK_37_STEPS=4,5 runs only those steps (for hunting a failure; a formal run has no such variable).
     private static bool Wants(int step) =>
-        Environment.GetEnvironmentVariable("PL_CHECK_37_STEPS") is not { Length: > 0 } list || list.Split(',').Contains(step.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Environment.GetEnvironmentVariable("PL_CHECK_37_STEPS") is not { Length: > 0 } || AsksFor(step);
+
+    // The step is named in PL_CHECK_37_STEPS. An emulator runs step 9 only then (task 5.2c): it makes a 1.1 GB file.
+    private static bool AsksFor(int step) =>
+        Environment.GetEnvironmentVariable("PL_CHECK_37_STEPS") is { Length: > 0 } list && list.Split(',').Contains(step.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
     private async Task FlowAsync()
     {
         var run = _run;
         run.Note(_isEmulator
-            ? "the emulator runs steps 1, 4, 5 and 6 (timings are printed, not judged)"
+            ? "the emulator runs steps 1, 4, 5 and 6, and step 9 when PL_CHECK_37_STEPS names it (timings are printed, not judged)"
             : "the phone runs steps 1 to 9 (the Debug app: timings are printed, not judged)");
 
         await LogInAsync();
@@ -29,14 +33,24 @@ public sealed partial class PhoneBackupEngineCheck
             if (Wants(3)) await Step3GridWhileHashingAsync();
         }
 
-        if (Wants(4)) await Step4BackUpAsync();
+        if (Wants(4))
+        {
+            await Step4BackUpAsync();
+            await Step4ChoiceAsync();
+        }
+
         if (Wants(5)) await Step5ServerStoppedAsync();
         if (Wants(6)) await Step6AppKilledAsync();
         if (!_isEmulator)
         {
             if (Wants(7)) await Step7LinkCutAsync();
             if (Wants(8)) await Step8PauseAsync();
-            if (Wants(9)) await Step9LimitsAsync();
+        }
+
+        if (_isEmulator ? AsksFor(9) : Wants(9))
+        {
+            await Step9LimitsAsync();
+            await Step9ChoiceAsync();
         }
 
         run.Note("---- 10. clean end: see the closing checks below ----");

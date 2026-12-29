@@ -118,7 +118,10 @@ public sealed class DebugEnginePage : ComponentBase, IDisposable
             ("data-not-accepted-refused", Num(s?.NotAcceptedRefused)),
             ("data-too-big", Num(s?.TooBig)),
             ("data-deleted-on-server", Num(s?.DeletedOnServer)),
-            ("data-skipped", Num(s?.SkippedStillWriting)));
+            ("data-skipped", Num(s?.SkippedStillWriting)),
+            ("data-outside", Num(s?.OutsideChoiceCount)),
+            ("data-nothing-in-choice", s is { NothingInChoice: true } ? "true" : "false"),
+            ("data-albums", string.Join("|", s?.NotBackedUpAlbums.Select(a => $"{a.Name}={a.Count}") ?? [])));
 
         Line(b, ref seq, "engine-io", $"files opened {Host.FilesOpened}, bytes read {Host.BytesRead}, list calls {Host.ListCalls}",
             ("data-files-opened", Host.FilesOpened.ToString(CultureInfo.InvariantCulture)),

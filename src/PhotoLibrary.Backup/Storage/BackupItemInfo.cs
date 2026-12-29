@@ -24,7 +24,9 @@ public sealed record BackupItemInfo(
     DateTimeOffset? ConfirmedUtc,
     bool SentByThisPhone,
     DateTimeOffset? GoneFromPhoneUtc,
-    long? TakenMs = null)
+    long? TakenMs = null,
+    string? Folder = null,
+    DateTimeOffset? OutsideChoiceUtc = null)
 {
     /// <summary>The date sent with the upload: the phone's "date taken" when it knows one, else the modified date (task 3.8).</summary>
     public long UploadDateMs => TakenMs ?? ModifiedMs;
@@ -41,4 +43,10 @@ public sealed record BackupItemInfo(
 
     /// <summary>True when the item is no longer on the phone (the row stays as history).</summary>
     public bool IsGone => GoneFromPhoneUtc is not null;
+
+    /// <summary>
+    /// True when the item is on the phone but the person's choice does not take it (task 5.2: a WhatsApp picture with "Camera only"). It is not
+    /// uploaded and not "waiting"; its state and fingerprint stay. <see cref="Folder"/> is where it is (<see cref="Phone.PhoneFolders"/>).
+    /// </summary>
+    public bool IsOutsideChoice => OutsideChoiceUtc is not null;
 }

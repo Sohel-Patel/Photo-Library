@@ -2,7 +2,7 @@ namespace PhotoLibrary.Backup.App;
 
 /// <summary>
 /// What the phone backs up (task 5.2, plan <c>docs/tasks/5.2-what-to-back-up.md</c>). The choice is a setting of each phone.
-/// Nothing uses it yet: the backup still takes everything (the list and the engine follow the choice in step 5.2c).
+/// The scan and the engine follow it (5.2c). There is no setting for it yet: until 5.2d the app always gives <see cref="Everything"/>.
 /// </summary>
 public enum BackupChoice
 {

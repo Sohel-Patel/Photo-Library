@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Time.Testing;
 
+using PhotoLibrary.Backup.App;
 using PhotoLibrary.Backup.Fingerprints;
 using PhotoLibrary.Backup.Phone;
 using PhotoLibrary.Backup.Scanning;
@@ -87,7 +88,7 @@ internal sealed class BackupTestKit : IAsyncDisposable
         return bytes;
     }
 
-    public Task<ScanResult> ScanAsync() => PhoneScanner.ScanAsync(Media, Store, CancellationToken.None);
+    public Task<ScanResult> ScanAsync(BackupChoice choice = BackupChoice.Everything) => PhoneScanner.ScanAsync(Media, Store, choice, CancellationToken.None);
 
     public async Task<BackupItemInfo> ItemAsync(string id)
     {

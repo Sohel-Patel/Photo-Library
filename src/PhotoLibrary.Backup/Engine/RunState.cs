@@ -1,6 +1,8 @@
 using System.Globalization;
 
+using PhotoLibrary.Backup.App;
 using PhotoLibrary.Backup.Fingerprints;
+using PhotoLibrary.Backup.Scanning;
 using PhotoLibrary.Contracts.Server;
 
 namespace PhotoLibrary.Backup.Engine;
@@ -14,13 +16,17 @@ internal sealed class RunEndedException(BackupRunResult result) : Exception(resu
 /// <summary>Everything one run knows and counts. One object per <c>RunAsync</c>; fields (not properties) where several threads add to them.</summary>
 internal sealed class RunState
 {
-    public RunState(BackupTarget target, ProgressReporter progress)
+    public RunState(BackupTarget target, BackupChoice choice, ProgressReporter progress)
     {
         Target = target;
+        Choice = choice;
         Progress = progress;
     }
 
     public BackupTarget Target { get; }
+
+    /// <summary>What the person wants backed up. Read once, at the start: every scan of this run uses the same choice.</summary>
+    public BackupChoice Choice { get; }
 
     public ProgressReporter Progress { get; }
 
@@ -31,8 +37,11 @@ internal sealed class RunState
 
     public HashSet<string> AcceptedTypes { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>The newest scan of the phone in this run.</summary>
+    public ScanResult Scan { get; set; } = null!;
+
     /// <summary>Items the phone says are still being written: left alone in this run.</summary>
-    public IReadOnlySet<string> PendingIds { get; set; } = new HashSet<string>();
+    public IReadOnlySet<string> PendingIds => Scan.PendingItemIds;
 
     public Fingerprinter Fingerprinter { get; set; } = null!;
 

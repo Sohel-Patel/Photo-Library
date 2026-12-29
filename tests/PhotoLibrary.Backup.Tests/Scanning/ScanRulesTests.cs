@@ -29,6 +29,17 @@ public class ScanRulesTests
     }
 
     [Fact]
+    public void BackedUpPhoto_WithOnlyANewGeneration_KeepsItsState_OnlyOutsideTheChoice()
+    {
+        var backedUp = Row(generation: 6) with { State = BackupItemState.Confirmed }; // Android gives a new generation when a photo is moved
+
+        Assert.Equal(ScanChange.Renamed, ScanRules.Compare(backedUp, Listed, inChoice: false));
+        Assert.Equal(ScanChange.Changed, ScanRules.Compare(backedUp, Listed, inChoice: true)); // as always: read again, ask the server
+        Assert.Equal(ScanChange.Changed, ScanRules.Compare(backedUp with { SizeBytes = 99 }, Listed, inChoice: false)); // really another file
+        Assert.Equal(ScanChange.Changed, ScanRules.Compare(backedUp with { State = BackupItemState.Hashed }, Listed, inChoice: false));
+    }
+
+    [Fact]
     public void OnlyANewNameOrType_IsRenamed()
     {
         Assert.Equal(ScanChange.Renamed, ScanRules.Compare(Row(name: "old.jpg"), Listed));

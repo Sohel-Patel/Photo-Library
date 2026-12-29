@@ -2,6 +2,7 @@ using System.Globalization;
 
 using Microsoft.Data.Sqlite;
 
+using PhotoLibrary.Backup.App;
 using PhotoLibrary.Backup.Phone;
 using PhotoLibrary.Backup.Scanning;
 
@@ -23,7 +24,7 @@ public sealed record TargetBinding(bool WasReset, int ItemsReset);
 public sealed partial class BackupStore : IAsyncDisposable
 {
     /// <summary>The newest layout of the file this code can read and write.</summary>
-    public const int SchemaVersion = 2;
+    public const int SchemaVersion = 3;
 
     private const string ServerIdKey = "ServerId";
     private const string UserNameKey = "UserName";
@@ -35,7 +36,10 @@ public sealed partial class BackupStore : IAsyncDisposable
         "Sha256, HashedSizeBytes, HashedModifiedMs, HashedGeneration, " +
         "State, NotAcceptedReason, NotAcceptedAtUtc, " +
         "UploadPath, UploadStartedUtc, LastOffset, Tries, LastProblem, " +
-        "FirstSeenUtc, ConfirmedUtc, SentByThisPhone, GoneFromPhoneUtc, TakenMs";
+        "FirstSeenUtc, ConfirmedUtc, SentByThisPhone, GoneFromPhoneUtc, TakenMs, Folder, OutsideChoiceUtc";
+
+    // The items the backup works on: still on the phone, and taken by the person's choice (task 5.2).
+    private const string InTheBackup = "GoneFromPhoneUtc IS NULL AND OutsideChoiceUtc IS NULL";
 
     // The fingerprint belongs to the file as it is now. "IS" compares NULL with NULL as equal (Android 10 has no generation).
     private const string FingerprintIsValid =
@@ -52,7 +56,11 @@ public sealed partial class BackupStore : IAsyncDisposable
     }
 
     /// <summary>Opens (and, the first time, creates) the list at <paramref name="databasePath"/>.</summary>
-    public static async Task<BackupStore> OpenAsync(string databasePath, TimeProvider? timeProvider, CancellationToken cancellationToken)
+    public static Task<BackupStore> OpenAsync(string databasePath, TimeProvider? timeProvider, CancellationToken cancellationToken) =>
+        OpenAsync(databasePath, timeProvider, afterUpgradeStep: null, cancellationToken);
+
+    /// <param name="afterUpgradeStep">Only for tests: called after every step of the upgrade of an old list, before anything is final.</param>
+    internal static async Task<BackupStore> OpenAsync(string databasePath, TimeProvider? timeProvider, Action? afterUpgradeStep, CancellationToken cancellationToken)
     {
         var directory = Path.GetDirectoryName(Path.GetFullPath(databasePath));
         if (!string.IsNullOrEmpty(directory))
@@ -74,7 +82,7 @@ public sealed partial class BackupStore : IAsyncDisposable
             // WAL: a cut in the middle of a write cannot damage the file. NORMAL is safe with WAL (a power cut may lose the
             // last step, never corrupt the list; a lost step is found again by the next run).
             await ExecuteAsync(connection, "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;", cancellationToken);
-            await CreateOrCheckSchemaAsync(connection, cancellationToken);
+            await CreateOrCheckSchemaAsync(connection, afterUpgradeStep, cancellationToken);
         }
         catch
         {
@@ -91,7 +99,8 @@ public sealed partial class BackupStore : IAsyncDisposable
     /// Says which server and account this run is for. The first time it only remembers them. When they differ from the
     /// saved ones, every state goes back to Hashed (the fingerprint is still valid) or New, and upload addresses, tries,
     /// confirmations and "not accepted" marks are dropped. <b>The fingerprints are kept</b>: they do not depend on the server,
-    /// so nothing is read again. Rows of items gone from the phone are kept as history.
+    /// so nothing is read again. Rows of items gone from the phone are kept as history, and so are the marks of the backup choice
+    /// (it is a setting of the phone, not of the server).
     /// </summary>
     public async Task<TargetBinding> BindTargetAsync(BackupTarget target, CancellationToken cancellationToken)
     {
@@ -159,9 +168,11 @@ public sealed partial class BackupStore : IAsyncDisposable
     /// <item>Items no longer listed get <c>GoneFromPhoneUtc</c> (the row stays as history). Call this ONLY with a complete list: a list that
     /// stopped half way would make everything after it look gone.</item>
     /// <item>Pending items are skipped: no row is made, an existing row is left as it is (not changed, not gone).</item>
+    /// <item>Every row gets its folder and the mark "outside the choice" (or loses it) for <paramref name="choice"/>. An item that is now
+    /// outside keeps its state and fingerprint; only a half upload is abandoned.</item>
     /// </list>
     /// </summary>
-    public async Task<ScanResult> ApplyScanAsync(IEnumerable<PhoneItem> listed, CancellationToken cancellationToken)
+    public async Task<ScanResult> ApplyScanAsync(IEnumerable<PhoneItem> listed, BackupChoice choice, CancellationToken cancellationToken)
     {
         // The last entry wins when the phone lists one id twice.
         var byId = new Dictionary<string, PhoneItem>(StringComparer.Ordinal);
@@ -176,7 +187,7 @@ public sealed partial class BackupStore : IAsyncDisposable
             var existing = (await ReadItemsAsync(null, includeGone: true, cancellationToken))
                 .ToDictionary(i => i.ItemId, StringComparer.Ordinal);
 
-            int added = 0, changed = 0, renamed = 0, unchanged = 0, gone = 0, returned = 0;
+            int added = 0, changed = 0, renamed = 0, unchanged = 0, gone = 0, returned = 0, inside = 0, outside = 0;
             var pending = new HashSet<string>(StringComparer.Ordinal);
             var abandoned = new List<AbandonedUpload>();
 
@@ -186,9 +197,33 @@ public sealed partial class BackupStore : IAsyncDisposable
             {
                 existing.TryGetValue(item.Id, out var row);
 
+                var inChoice = CameraFolderRules.IsInChoice(choice, item);
+                if (inChoice)
+                {
+                    inside++;
+                }
+                else
+                {
+                    outside++;
+                }
+
                 if (item.IsPending)
                 {
-                    pending.Add(item.Id);
+                    if (inChoice)
+                    {
+                        pending.Add(item.Id);
+                    }
+
+                    if (row is not null)
+                    {
+                        if (!inChoice && row.UploadPath is not null)
+                        {
+                            abandoned.Add(new AbandonedUpload(row.ItemId, row.UploadPath));
+                        }
+
+                        await UpdatePlaceAsync(row, item, inChoice, now, cancellationToken);
+                    }
+
                     if (row?.IsGone == true)
                     {
                         await ClearGoneAsync(item.Id, cancellationToken);
@@ -203,10 +238,11 @@ public sealed partial class BackupStore : IAsyncDisposable
                     returned++;
                 }
 
-                switch (ScanRules.Compare(row, item))
+                var change = ScanRules.Compare(row, item, inChoice);
+                switch (change)
                 {
                     case ScanChange.New:
-                        await InsertNewAsync(item, now, cancellationToken);
+                        await InsertNewAsync(item, inChoice, now, cancellationToken);
                         added++;
                         break;
 
@@ -234,6 +270,16 @@ public sealed partial class BackupStore : IAsyncDisposable
                         unchanged++;
                         break;
                 }
+
+                if (row is not null)
+                {
+                    if (!inChoice && row.UploadPath is not null && change != ScanChange.Changed) // a changed file's upload is in the list already
+                    {
+                        abandoned.Add(new AbandonedUpload(row.ItemId, row.UploadPath));
+                    }
+
+                    await UpdatePlaceAsync(row, item, inChoice, now, cancellationToken);
+                }
             }
 
             foreach (var row in existing.Values)
@@ -253,13 +299,16 @@ public sealed partial class BackupStore : IAsyncDisposable
             }
 
             await transaction.CommitAsync(cancellationToken);
-            return new ScanResult(added, changed, renamed, unchanged, gone, returned, pending, abandoned);
+            return new ScanResult(added, changed, renamed, unchanged, gone, returned, pending, abandoned, inside, outside);
         }, cancellationToken);
     }
 
     // ---------------------------------------------------------------- reading
 
-    /// <summary>The items of one state (or all), newest first (modified date, then id). Items gone from the phone only with <paramref name="includeGone"/>.</summary>
+    /// <summary>
+    /// The items of one state (or all), newest first (modified date, then id). <paramref name="includeGone"/> false: only the items the backup
+    /// works on, that is, still on the phone and inside the backup choice. True: every row of the list.
+    /// </summary>
     public async Task<IReadOnlyList<BackupItemInfo>> ListAsync(BackupItemState? state, bool includeGone, CancellationToken cancellationToken)
     {
         return await InGateAsync(() => ReadItemsAsync(state, includeGone, cancellationToken), cancellationToken);
@@ -277,14 +326,14 @@ public sealed partial class BackupStore : IAsyncDisposable
         }, cancellationToken);
     }
 
-    /// <summary>How many items are in each state. Only items still on the phone count (history rows do not).</summary>
+    /// <summary>How many items are in each state. Only items still on the phone and inside the backup choice count (history rows do not).</summary>
     public async Task<IReadOnlyDictionary<BackupItemState, int>> CountByStateAsync(CancellationToken cancellationToken)
     {
         return await InGateAsync(async () =>
         {
             var counts = Enum.GetValues<BackupItemState>().ToDictionary(s => s, _ => 0);
             await using var command = _connection.CreateCommand();
-            command.CommandText = "SELECT State, COUNT(*) FROM Items WHERE GoneFromPhoneUtc IS NULL GROUP BY State";
+            command.CommandText = $"SELECT State, COUNT(*) FROM Items WHERE {InTheBackup} GROUP BY State";
             await using var reader = await command.ExecuteReaderAsync(cancellationToken);
             while (await reader.ReadAsync(cancellationToken))
             {
@@ -299,6 +348,7 @@ public sealed partial class BackupStore : IAsyncDisposable
     /// How many DIFFERENT photos and videos of the phone the server has (T20, finding 2): backed-up items still on the phone, counted once per
     /// fingerprint. Two copies of one photo (a download from the app, a copy in another folder, the same picture saved twice) are one photo,
     /// so they do not make "Backed up" go up. An item without a fingerprint (never expected for a confirmed item) counts on its own.
+    /// Items outside the backup choice count too: the server has them, so they are safe (task 5.2).
     /// </summary>
     public Task<long> CountBackedUpPhotosAsync(CancellationToken cancellationToken) =>
         InGateAsync(() => ScalarLongAsync(
@@ -308,13 +358,44 @@ public sealed partial class BackupStore : IAsyncDisposable
 
     /// <summary>
     /// About how many bytes the waiting items still have to send (New, Hashed, Uploading; for a half-sent file only the part after its
-    /// saved offset). Only items still on the phone count. For the Backup screen's "About 3.2 GB to send" (task 3.8).
+    /// saved offset). Only items still on the phone and inside the choice count. For the Backup screen's "About 3.2 GB to send" (task 3.8).
     /// </summary>
     public Task<long> SumWaitingBytesAsync(CancellationToken cancellationToken) =>
         InGateAsync(() => ScalarLongAsync(
-            @"SELECT COALESCE(SUM(MAX(SizeBytes - LastOffset, 0)), 0) FROM Items
-              WHERE GoneFromPhoneUtc IS NULL AND State IN ('New', 'Hashed', 'Uploading')",
+            $@"SELECT COALESCE(SUM(MAX(SizeBytes - LastOffset, 0)), 0) FROM Items
+              WHERE {InTheBackup} AND State IN ('New', 'Hashed', 'Uploading')",
             cancellationToken), cancellationToken);
+
+    /// <summary>
+    /// The items on the phone inside and outside the backup choice, and the albums of those outside that the server does not have
+    /// (album name and count, no file names; the biggest first). As the last scan marked them.
+    /// </summary>
+    public async Task<ChoiceCounts> CountChoiceAsync(CancellationToken cancellationToken)
+    {
+        return await InGateAsync(async () =>
+        {
+            int inside = 0, outside = 0;
+            var albums = new List<string>(); // one entry per item: the folder's album
+            await using var command = _connection.CreateCommand();
+            command.CommandText =
+                @"SELECT Folder, OutsideChoiceUtc IS NOT NULL, COUNT(*), SUM(State <> 'Confirmed') FROM Items
+                  WHERE GoneFromPhoneUtc IS NULL GROUP BY 1, 2";
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                if (reader.GetInt64(1) == 0)
+                {
+                    inside += reader.GetInt32(2);
+                    continue;
+                }
+
+                outside += reader.GetInt32(2);
+                albums.AddRange(Enumerable.Repeat(PhoneFolders.Album(NullableString(reader, 0)), reader.GetInt32(3)));
+            }
+
+            return new ChoiceCounts(inside, outside, AlbumCount.Of(albums));
+        }, cancellationToken);
+    }
 
     // ---------------------------------------------------------------- changes of one item
 
@@ -428,13 +509,15 @@ public sealed partial class BackupStore : IAsyncDisposable
 
     // ---------------------------------------------------------------- private: the scan's writes
 
-    private async Task InsertNewAsync(PhoneItem item, DateTimeOffset now, CancellationToken cancellationToken)
+    private async Task InsertNewAsync(PhoneItem item, bool inChoice, DateTimeOffset now, CancellationToken cancellationToken)
     {
         await using var command = _connection.CreateCommand();
         command.CommandText =
-            @"INSERT INTO Items (ItemId, FileName, MimeType, SizeBytes, ModifiedMs, Generation, TakenMs, State, FirstSeenUtc)
-              VALUES ($id, $name, $mime, $size, $mod, $gen, $taken, 'New', $now)";
+            @"INSERT INTO Items (ItemId, FileName, MimeType, SizeBytes, ModifiedMs, Generation, TakenMs, State, FirstSeenUtc, Folder, OutsideChoiceUtc)
+              VALUES ($id, $name, $mime, $size, $mod, $gen, $taken, 'New', $now, $folder, $outside)";
         BindFacts(command, item);
+        command.Parameters.AddWithValue("$folder", (object?)PhoneFolders.Saved(item) ?? DBNull.Value);
+        command.Parameters.AddWithValue("$outside", inChoice ? DBNull.Value : Utc(now));
         command.Parameters.AddWithValue("$now", Utc(now));
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
@@ -456,13 +539,41 @@ public sealed partial class BackupStore : IAsyncDisposable
     private async Task UpdateNamesAsync(PhoneItem item, bool wasGone, CancellationToken cancellationToken)
     {
         await using var command = _connection.CreateCommand();
+        // The generation differs only for a backed-up item outside the choice (ScanRules); the fingerprint's own generation stays the old one.
         command.CommandText = wasGone
-            ? "UPDATE Items SET FileName = $name, MimeType = $mime, TakenMs = $taken, GoneFromPhoneUtc = NULL WHERE ItemId = $id"
-            : "UPDATE Items SET FileName = $name, MimeType = $mime, TakenMs = $taken WHERE ItemId = $id";
+            ? "UPDATE Items SET FileName = $name, MimeType = $mime, TakenMs = $taken, Generation = $gen, GoneFromPhoneUtc = NULL WHERE ItemId = $id"
+            : "UPDATE Items SET FileName = $name, MimeType = $mime, TakenMs = $taken, Generation = $gen WHERE ItemId = $id";
         command.Parameters.AddWithValue("$id", item.Id);
+        command.Parameters.AddWithValue("$gen", (object?)item.Generation ?? DBNull.Value);
         command.Parameters.AddWithValue("$name", item.FileName);
         command.Parameters.AddWithValue("$mime", item.MimeType);
         command.Parameters.AddWithValue("$taken", (object?)item.TakenUnixMs ?? DBNull.Value);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Writes down where the item is now and whether the choice takes it (task 5.2c). Nothing is written when both are as before. An item
+    /// that is now outside forgets its half upload, exactly like an item that is gone; its state (Confirmed too) and its fingerprint stay.
+    /// </summary>
+    private async Task UpdatePlaceAsync(BackupItemInfo row, PhoneItem item, bool inChoice, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var folder = PhoneFolders.Saved(item);
+        if (row.Folder == folder && row.IsOutsideChoice == !inChoice)
+        {
+            return;
+        }
+
+        await using var command = _connection.CreateCommand();
+        command.CommandText = inChoice
+            ? "UPDATE Items SET Folder = $folder, OutsideChoiceUtc = NULL WHERE ItemId = $id"
+            : $"UPDATE Items SET Folder = $folder, OutsideChoiceUtc = COALESCE(OutsideChoiceUtc, $now), {ForgetUpload} WHERE ItemId = $id";
+        command.Parameters.AddWithValue("$folder", (object?)folder ?? DBNull.Value);
+        command.Parameters.AddWithValue("$id", row.ItemId);
+        if (!inChoice)
+        {
+            command.Parameters.AddWithValue("$now", Utc(now));
+        }
+
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
@@ -511,7 +622,7 @@ public sealed partial class BackupStore : IAsyncDisposable
 
         if (!includeGone)
         {
-            where.Add("GoneFromPhoneUtc IS NULL");
+            where.Add(InTheBackup);
         }
 
         await using var command = _connection.CreateCommand();
@@ -558,7 +669,9 @@ public sealed partial class BackupStore : IAsyncDisposable
             ConfirmedUtc: NullableDate(r, 19),
             SentByThisPhone: r.GetInt64(20) != 0,
             GoneFromPhoneUtc: NullableDate(r, 21),
-            TakenMs: NullableLong(r, 22));
+            TakenMs: NullableLong(r, 22),
+            Folder: NullableString(r, 23),
+            OutsideChoiceUtc: NullableDate(r, 24));
     }
 
     private static long? NullableLong(SqliteDataReader r, int i) => r.IsDBNull(i) ? null : r.GetInt64(i);
@@ -632,7 +745,9 @@ public sealed partial class BackupStore : IAsyncDisposable
 
     // ---------------------------------------------------------------- schema
 
-    private static async Task CreateOrCheckSchemaAsync(SqliteConnection connection, CancellationToken cancellationToken)
+    // Everything here is ONE transaction. An upgrade that is interrupted (the app is killed, the battery dies, an error) leaves the file exactly
+    // as it was, still with its old layout number, and the next start does the whole upgrade again.
+    private static async Task CreateOrCheckSchemaAsync(SqliteConnection connection, Action? afterUpgradeStep, CancellationToken cancellationToken)
     {
         await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken);
 
@@ -658,15 +773,30 @@ public sealed partial class BackupStore : IAsyncDisposable
                 throw new InvalidOperationException(
                     $"The backup list was written by a newer version of the app (layout {saved}); this version reads layout {SchemaVersion}.");
             }
-            else if (int.Parse(saved, CultureInfo.InvariantCulture) == 1)
+            else if (int.Parse(saved, CultureInfo.InvariantCulture) is var layout && layout < SchemaVersion)
             {
-                // Layout 1 (task 3.7) had no "date taken". Nothing else changed: every row keeps its state and fingerprint.
-                await ExecuteAsync(connection, "ALTER TABLE Items ADD COLUMN TakenMs INTEGER NULL", cancellationToken);
+                // An older layout only lacks columns: every row keeps its state and fingerprint.
+                var steps = new List<string>();
+                if (layout < 2)
+                {
+                    steps.Add("ALTER TABLE Items ADD COLUMN TakenMs INTEGER NULL"); // layout 1 (task 3.7) had no "date taken"
+                }
+
+                // Layout 2 (task 3.8) had no folder and no backup choice: every row is inside the choice until the next scan.
+                steps.Add("ALTER TABLE Items ADD COLUMN Folder TEXT NULL");
+                steps.Add("ALTER TABLE Items ADD COLUMN OutsideChoiceUtc TEXT NULL");
+                foreach (var step in steps)
+                {
+                    await ExecuteAsync(connection, step, cancellationToken);
+                    afterUpgradeStep?.Invoke();
+                }
+
                 await using var write = connection.CreateCommand();
                 write.CommandText = "UPDATE Meta SET Value = $value WHERE Key = $key";
                 write.Parameters.AddWithValue("$key", SchemaVersionKey);
                 write.Parameters.AddWithValue("$value", SchemaVersion.ToString(CultureInfo.InvariantCulture));
                 await write.ExecuteNonQueryAsync(cancellationToken);
+                afterUpgradeStep?.Invoke();
             }
         }
 
@@ -697,7 +827,9 @@ CREATE TABLE Items (
     ConfirmedUtc      TEXT    NULL,
     SentByThisPhone   INTEGER NOT NULL DEFAULT 0,
     GoneFromPhoneUtc  TEXT    NULL,
-    TakenMs           INTEGER NULL
+    TakenMs           INTEGER NULL,
+    Folder            TEXT    NULL,
+    OutsideChoiceUtc  TEXT    NULL
 );
 CREATE INDEX IX_Items_State ON Items (State);
 CREATE INDEX IX_Items_Sha256 ON Items (Sha256);

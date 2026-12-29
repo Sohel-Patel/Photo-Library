@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Globalization;
 using Microsoft.Data.Sqlite;
 using PhotoLibrary.Backup;
+using PhotoLibrary.Backup.App;
 using PhotoLibrary.Backup.Engine;
 using PhotoLibrary.Backup.Fingerprints;
 using PhotoLibrary.Backup.Phone;
@@ -47,6 +48,9 @@ public sealed class DebugEngineHost(ServerConnection connection, ApiClient api, 
     public event Action? Changed;
 
     public BackupPause Pause { get; } = new();
+
+    /// <summary>What the next run backs up (command <c>choice camera|everything</c>, task 5.2c). "reset list" puts it back to everything, like the app.</summary>
+    public BackupChoice Choice { get; private set; } = BackupChoice.Everything;
 
     public string Folder { get; } = Path.Combine(FileSystem.AppDataDirectory, "engine-test");
 
@@ -166,15 +170,16 @@ public sealed class DebugEngineHost(ServerConnection connection, ApiClient api, 
         var target = new BackupTarget(server.ServerId.ToString("N"), user.UserName);
         _runStop = new CancellationTokenSource();
         var stop = _runStop.Token;
+        var choice = Choice;
         Volatile.Write(ref _result, null);
         Volatile.Write(ref _progress, null);
         RunsStarted++;
-        Note($"run started for {target.UserName}");
+        Note($"run started for {target.UserName}, {choice}");
         _running = Task.Run(async () =>
         {
             try
             {
-                var result = await _engine.RunAsync(target, new Progress<BackupProgress>(OnProgress), stop);
+                var result = await _engine.RunAsync(target, choice, new Progress<BackupProgress>(OnProgress), stop);
                 Volatile.Write(ref _result, result);
                 Note($"run ended: {result.Kind}: {result.Message}");
             }
@@ -255,7 +260,7 @@ public sealed class DebugEngineHost(ServerConnection connection, ApiClient api, 
             HashResult = $"hashing round {round} of {rounds}...";
             Raise();
 
-            await PhoneScanner.ScanAsync(media, store, CancellationToken.None);
+            await PhoneScanner.ScanAsync(media, store, BackupChoice.Everything, CancellationToken.None);
             var items = (await store.ListAsync(null, includeGone: false, CancellationToken.None)).Where(i => !i.HasValidFingerprint).ToList();
 
             using var thread = new FingerprintThread();
@@ -295,7 +300,8 @@ public sealed class DebugEngineHost(ServerConnection connection, ApiClient api, 
     /// <summary>
     /// One command line: <c>make NAME KB KIND</c> (KIND = <c>video</c>: starts like an MP4 file, anything else: no known type; the rest
     /// is made-up bytes, different for every name; real pictures are put into the folder by the check itself),
-    /// <c>delete NAME</c>, <c>pending NAME on|off</c>, <c>hash N</c>, <c>reset list</c>, <c>reset media</c>, <c>counters</c>.
+    /// <c>delete NAME</c>, <c>pending NAME on|off</c>, <c>hash N</c>, <c>reset list</c>, <c>reset media</c>, <c>counters</c>,
+    /// <c>choice camera|everything</c>. NAME may have folders (<c>DCIM/Camera/a.mp4</c>): the pretend phone's folder of the item.
     /// </summary>
     public async Task RunCommandAsync(string line)
     {
@@ -357,6 +363,10 @@ public sealed class DebugEngineHost(ServerConnection connection, ApiClient api, 
             case "hash" when words.Length == 2:
                 return await HashAsync(int.Parse(words[1], CultureInfo.InvariantCulture));
 
+            case "choice" when words.Length == 2 && words[1] is "camera" or "everything":
+                Choice = words[1] == "camera" ? BackupChoice.CameraOnly : BackupChoice.Everything;
+                return $"choice: {Choice}";
+
             case "counters":
                 _counting.Reset();
                 return "counters reset";
@@ -402,6 +412,7 @@ public sealed class DebugEngineHost(ServerConnection connection, ApiClient api, 
 
             Volatile.Write(ref _result, null);
             Volatile.Write(ref _progress, null);
+            Choice = BackupChoice.Everything;
             HashResult = "";
         }
         finally

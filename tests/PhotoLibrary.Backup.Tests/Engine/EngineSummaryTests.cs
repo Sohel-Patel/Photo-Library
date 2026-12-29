@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 
+using PhotoLibrary.Backup.App;
 using PhotoLibrary.Backup.Engine;
 using PhotoLibrary.Core.Tests;
 
@@ -54,7 +55,7 @@ public sealed class EngineSummaryTests
         h.AddPhoto("b.jpg", seed: 2, size: 5_000); // taken after the last backup; no run has met it yet
 
         var plain = await h.Engine.GetSummaryAsync(CancellationToken.None);
-        var withPhone = await h.Engine.GetSummaryWithPhoneAsync(CancellationToken.None);
+        var withPhone = await h.Engine.GetSummaryWithPhoneAsync(BackupChoice.Everything, CancellationToken.None);
 
         Assert.Equal(0, plain.Waiting);
         Assert.Equal(1, withPhone.Waiting);
@@ -74,7 +75,7 @@ public sealed class EngineSummaryTests
 
         Assert.Equal(BackupRunKind.Complete, (await h.RunAsync()).Kind);
 
-        var summary = await h.Engine.GetSummaryWithPhoneAsync(CancellationToken.None);
+        var summary = await h.Engine.GetSummaryWithPhoneAsync(BackupChoice.Everything, CancellationToken.None);
         Assert.Equal(0, summary.Waiting);
         Assert.Equal(2, summary.BackedUp);
     }
@@ -91,7 +92,7 @@ public sealed class EngineSummaryTests
 
         Assert.Equal(BackupRunKind.Complete, (await h.RunAsync()).Kind);
 
-        var summary = await h.Engine.GetSummaryWithPhoneAsync(CancellationToken.None);
+        var summary = await h.Engine.GetSummaryWithPhoneAsync(BackupChoice.Everything, CancellationToken.None);
         Assert.Equal(2, summary.BackedUp); // a.jpg and its copy are one photo
         Assert.Equal(0, summary.Waiting);
     }
@@ -103,14 +104,14 @@ public sealed class EngineSummaryTests
         h.AddPhoto("DCIM/a.jpg", seed: 1);
         h.AddPhoto("DCIM/b.jpg", seed: 2);
         Assert.Equal(BackupRunKind.Complete, (await h.RunAsync()).Kind);
-        Assert.Equal(2, (await h.Engine.GetSummaryWithPhoneAsync(CancellationToken.None)).BackedUp);
+        Assert.Equal(2, (await h.Engine.GetSummaryWithPhoneAsync(BackupChoice.Everything, CancellationToken.None)).BackedUp);
 
         h.AddPhoto("Download/a.jpg", seed: 1); // the person downloaded a.jpg from the app: the server already has it
 
         var second = await h.RunAsync();
         Assert.Equal(BackupRunKind.Complete, second.Kind);
         Assert.Equal(0, second.ItemsUploaded); // nothing is sent again
-        var summary = await h.Engine.GetSummaryWithPhoneAsync(CancellationToken.None);
+        var summary = await h.Engine.GetSummaryWithPhoneAsync(BackupChoice.Everything, CancellationToken.None);
         Assert.Equal(2, summary.BackedUp); // still 2 photos, not 3 files
         Assert.Equal(0, summary.Waiting);
     }
@@ -158,7 +159,7 @@ public sealed class EngineSummaryTests
         h.Folder.SlowReads("a.jpg", TimeSpan.FromMilliseconds(30));
 
         using var stop = new CancellationTokenSource();
-        var run = h.Engine.RunAsync(h.Target, h.Progress, stop.Token);
+        var run = h.Engine.RunAsync(h.Target, BackupChoice.Everything, h.Progress, stop.Token);
         await EngineHarness.WaitForAsync(() => h.Engine.IsRunning && h.Progress.Reports.Count > 0, "the run to start");
 
         var during = await h.Engine.GetSummaryAsync(CancellationToken.None);

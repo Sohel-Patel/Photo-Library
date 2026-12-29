@@ -1,3 +1,4 @@
+using PhotoLibrary.Backup.App;
 using PhotoLibrary.Backup.Engine;
 using PhotoLibrary.Backup.Remote;
 using PhotoLibrary.Backup.Storage;
@@ -33,7 +34,7 @@ public sealed class AddressChangeTests
                 phone.ServerIsAt = NewAddress;
             }
         };
-        var run = h.NewEngine(h.Kit.Store, phone.Http).RunAsync(h.Target, h.Progress, CancellationToken.None);
+        var run = h.NewEngine(h.Kit.Store, phone.Http).RunAsync(h.Target, BackupChoice.Everything, h.Progress, CancellationToken.None);
         await EngineHarness.WaitForAsync(() => h.Progress.Has(BackupStage.WaitingForServer), "the backup waits for the server");
 
         // The finder saves the new address (only the address: same id, same login).
@@ -55,12 +56,12 @@ public sealed class AddressChangeTests
         var ids = Enumerable.Range(1, 3).Select(seed => h.AddPhoto($"{seed}.jpg", seed)).ToList();
         var phone = await Phone.StartAsync(h);
         var engine = h.NewEngine(h.Kit.Store, phone.Http);
-        Assert.Equal(BackupRunKind.Complete, (await engine.RunAsync(h.Target, h.Progress, CancellationToken.None)).Kind);
+        Assert.Equal(BackupRunKind.Complete, (await engine.RunAsync(h.Target, BackupChoice.Everything, h.Progress, CancellationToken.None)).Kind);
         var started = h.UploadStarts;
 
         phone.ServerIsAt = NewAddress;
         Assert.True(await phone.Connection.MoveAsync(phone.Connection.Current!, NewAddress, CancellationToken.None));
-        var second = await engine.RunAsync(h.Target, h.Progress, CancellationToken.None);
+        var second = await engine.RunAsync(h.Target, BackupChoice.Everything, h.Progress, CancellationToken.None);
 
         Assert.Equal(BackupRunKind.Complete, second.Kind);
         Assert.Equal(3, started);

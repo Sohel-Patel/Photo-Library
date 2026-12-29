@@ -73,6 +73,13 @@ public sealed class EngineView(JsonElement root)
 
     public long Skipped => Long("summary", "skipped");
 
+    /// <summary>Items outside the backup choice (task 5.2c), and the albums of those the server does not have ("Name=count|...").</summary>
+    public long Outside => Long("summary", "outside");
+
+    public string Albums => Get("summary", "albums");
+
+    public bool NothingInChoice => Get("summary", "nothingInChoice") == "true";
+
     public long FilesOpened => Long("io", "filesOpened");
 
     public long BytesRead => Long("io", "bytesRead");

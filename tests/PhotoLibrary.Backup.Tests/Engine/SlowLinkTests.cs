@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using Microsoft.EntityFrameworkCore;
+using PhotoLibrary.Backup.App;
 using PhotoLibrary.Backup.Engine;
 using PhotoLibrary.Backup.Storage;
 using PhotoLibrary.Backup.Tests.Remote;
@@ -148,7 +149,7 @@ public sealed class SlowLinkTests
         h.AddPhoto("DCIM/big.jpg", seed: 7, size: BigFile);
         var engine = h.NewEngine(h.Kit.Store, Client(h, new SlowUploadHandler(SlowLink), TimeSpan.FromSeconds(1)));
 
-        var result = await engine.RunAsync(h.Target, h.Progress, CancellationToken.None);
+        var result = await engine.RunAsync(h.Target, BackupChoice.Everything, h.Progress, CancellationToken.None);
 
         Assert.Equal(BackupRunKind.Complete, result.Kind);
         var item = await ItemAsync(h);
@@ -167,7 +168,7 @@ public sealed class SlowLinkTests
         h.AddPhoto("DCIM/big.jpg", seed: 7, size: BigFile);
         var engine = h.NewEngine(h.Kit.Store, Client(h, new SlowUploadHandler(SlowLink), Timeout.InfiniteTimeSpan));
 
-        var result = await engine.RunAsync(h.Target, h.Progress, CancellationToken.None);
+        var result = await engine.RunAsync(h.Target, BackupChoice.Everything, h.Progress, CancellationToken.None);
 
         Assert.Equal(BackupRunKind.Complete, result.Kind);
         Assert.Equal("Backup complete.", result.Message);
@@ -189,7 +190,7 @@ public sealed class SlowLinkTests
         var cutter = new CutLastPieceHandler(BigFile, cuts: 12);
         var engine = h.NewEngine(h.Kit.Store, Client(h, cutter, Timeout.InfiniteTimeSpan));
 
-        var result = await engine.RunAsync(h.Target, h.Progress, CancellationToken.None);
+        var result = await engine.RunAsync(h.Target, BackupChoice.Everything, h.Progress, CancellationToken.None);
 
         Assert.Equal(12, cutter.CutsDone);
         Assert.Equal(BackupRunKind.Complete, result.Kind);
@@ -207,7 +208,7 @@ public sealed class SlowLinkTests
         h.AddPhoto("DCIM/big.jpg", seed: 7, size: BigFile);
         var engine = h.NewEngine(h.Kit.Store, Client(h, new DeadUploadHandler(), Timeout.InfiniteTimeSpan));
 
-        var result = await engine.RunAsync(h.Target, h.Progress, CancellationToken.None);
+        var result = await engine.RunAsync(h.Target, BackupChoice.Everything, h.Progress, CancellationToken.None);
 
         Assert.Equal(BackupRunKind.ServerOff, result.Kind);
         var item = await ItemAsync(h);

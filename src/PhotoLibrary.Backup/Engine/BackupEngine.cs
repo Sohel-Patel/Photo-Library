@@ -1,5 +1,6 @@
 using System.Globalization;
 
+using PhotoLibrary.Backup.App;
 using PhotoLibrary.Backup.Fingerprints;
 using PhotoLibrary.Backup.Phone;
 using PhotoLibrary.Backup.Remote;
@@ -55,7 +56,8 @@ public sealed partial class BackupEngine
     /// One "Backup now". Only one run at a time: a second call answers <see cref="BackupRunKind.AlreadyRunning"/> at once.
     /// Cancel <paramref name="cancellationToken"/> to Stop: the run ends as <see cref="BackupRunKind.Stopped"/> (it does not throw).
     /// </summary>
-    public async Task<BackupRunResult> RunAsync(BackupTarget target, IProgress<BackupProgress>? progress, CancellationToken cancellationToken)
+    /// <param name="choice">What is backed up (task 5.2). Items outside it are left alone: not read, not sent, and nothing is deleted anywhere.</param>
+    public async Task<BackupRunResult> RunAsync(BackupTarget target, BackupChoice choice, IProgress<BackupProgress>? progress, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(target);
 
@@ -66,7 +68,7 @@ public sealed partial class BackupEngine
 
         try
         {
-            return await RunOnceAsync(target, progress, cancellationToken);
+            return await RunOnceAsync(target, choice, progress, cancellationToken);
         }
         finally
         {
@@ -74,10 +76,10 @@ public sealed partial class BackupEngine
         }
     }
 
-    private async Task<BackupRunResult> RunOnceAsync(BackupTarget target, IProgress<BackupProgress>? progress, CancellationToken cancellationToken)
+    private async Task<BackupRunResult> RunOnceAsync(BackupTarget target, BackupChoice choice, IProgress<BackupProgress>? progress, CancellationToken cancellationToken)
     {
         using var reporter = new ProgressReporter(progress, _time, _options.ProgressInterval);
-        var run = new RunState(target, reporter);
+        var run = new RunState(target, choice, reporter);
 
         // Written down even when the person pressed Stop a moment ago: every run leaves a line in the record.
         run.RunId = await _store.BeginRunAsync(target, CancellationToken.None);
@@ -142,8 +144,8 @@ public sealed partial class BackupEngine
 
         // 3. Scan the phone.
         SetStage(run, BackupStage.Scanning);
-        var scan = await PhoneScanner.ScanAsync(_media, _store, ct);
-        run.PendingIds = scan.PendingItemIds;
+        var scan = await PhoneScanner.ScanAsync(_media, _store, run.Choice, ct);
+        run.Scan = scan;
         await _store.SetPendingSkippedAsync(scan.PendingSkipped, ct);
         await DropAbandonedUploadsAsync(run, scan.AbandonedUploads, ct);
         await PrepareItemsAsync(run, ct);
@@ -169,6 +171,12 @@ public sealed partial class BackupEngine
 
     private async Task<BackupRunResult> FinishAsync(RunState run, CancellationToken ct)
     {
+        if (run.Scan.NothingInChoice)
+        {
+            // "Backup complete" would hide that no camera photo is safe: maybe this phone's camera saves to a folder the rule does not know.
+            return End(BackupRunKind.NothingInChoice, BackupRunResult.NoCameraPhotos);
+        }
+
         var items = await _store.ListAsync(null, includeGone: false, ct);
         var waiting = items.Count(i =>
             !run.PendingIds.Contains(i.ItemId)

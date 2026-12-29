@@ -1,5 +1,6 @@
 using System.Net;
 
+using PhotoLibrary.Backup.App;
 using PhotoLibrary.Backup.Engine;
 using PhotoLibrary.Backup.Storage;
 using PhotoLibrary.Backup.Tests.Remote;
@@ -228,7 +229,7 @@ public sealed class EnginePauseAndServerOffTests
         h.AddPhoto("a.jpg", seed: 1);
         var engine = h.NewEngine(h.Kit.Store, h.Server.NewClient(accessToken: null)); // no token: every call but server/info answers 401
 
-        var result = await engine.RunAsync(h.Target, null, default);
+        var result = await engine.RunAsync(h.Target, BackupChoice.Everything, null, default);
 
         Assert.Equal(BackupRunKind.LoginEnded, result.Kind);
         Assert.Equal(0, h.UploadStarts);

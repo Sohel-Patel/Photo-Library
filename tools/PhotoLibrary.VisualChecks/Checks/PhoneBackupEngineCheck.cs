@@ -20,13 +20,14 @@ namespace PhotoLibrary.VisualChecks.Checks;
 /// is started again on a new port. Taps are real finger taps; the page is read through the WebView's debug link.
 /// </para>
 /// <para>
-/// Steps (the Oppo runs all of them, the emulator runs 1, 4, 5 and 6; timings are printed, not judged): 1 SQLite loads, the page opens with no
+/// Steps (the Oppo runs all of them, the emulator runs 1, 4, 5 and 6, and 9 when <c>PL_CHECK_37_STEPS</c> names it; timings are printed, not judged): 1 SQLite loads, the page opens with no
 /// console error; 2 the fingerprint speed of a 1 GB video (and, with <c>PL_CHECK_37_4GB=1</c>, of one just under the 4,096 MB limit, only
 /// if the phone has room), CPU, memory and battery temperature printed; 3 the photo grid is scrolled with real flings while fingerprints are
 /// made; 4 about 10 photos and 2 videos are backed up, a second run uploads 0 and reads no file; 5 the server is stopped in the middle of an
 /// upload and started again; 6 the app is killed in the middle of an upload; 7 the link is cut in the middle of an upload; 8 pause and
 /// resume; 9 the limits: too big, a type the server does not take, deleted forever on the server, a file still being written, and a server
 /// that is full. 10 clean end. The big files are made inside the app (a seeded generator), so nothing big crosses the cable.
+/// Steps 4 and 9 also check the backup choice (task 5.2c, <c>PhoneBackupEngineCheck.Choice.cs</c>): a pretend camera folder and WhatsApp folder.
 /// </para>
 /// </summary>
 public sealed partial class PhoneBackupEngineCheck : IVisualCheck

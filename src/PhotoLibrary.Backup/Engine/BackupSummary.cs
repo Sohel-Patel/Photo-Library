@@ -3,7 +3,8 @@ using PhotoLibrary.Backup.Storage;
 namespace PhotoLibrary.Backup.Engine;
 
 /// <summary>
-/// The numbers for the Backup screen. Only items still on the phone count (the history rows of items deleted from the phone do not).
+/// The numbers for the Backup screen. Only items still on the phone count (the history rows of items deleted from the phone do not), and
+/// only items inside the backup choice, except in <paramref name="BackedUp"/> and in the numbers about what is outside (task 5.2).
 /// Everything is read from the phone's own list: no request to the server.
 /// </summary>
 /// <param name="BackedUp">How many different photos and videos of the phone the server has (confirmed), counted once per fingerprint: copies and
@@ -18,6 +19,9 @@ namespace PhotoLibrary.Backup.Engine;
 /// <param name="WaitingBytes">About how many bytes the waiting items still have to send (task 3.8: "About 3.2 GB to send").</param>
 /// <param name="LastRunInterrupted">True when the newest run never ended and no run is going on now: the app was closed or killed during
 /// it (by the person, Android or the phone maker's battery manager). Task 3.8 shows "The backup ... was stopped before it ended".</param>
+/// <param name="OutsideChoiceCount">Items on the phone that the backup choice does not take (also those the server already has).</param>
+/// <param name="NothingInChoice">The choice takes nothing, but the phone has other photos or videos: "Camera only" found no camera photos.
+/// The screen must warn and never say "Backup complete". False for a phone with no photos at all.</param>
 public sealed record BackupSummary(
     int BackedUp,
     int Waiting,
@@ -28,8 +32,13 @@ public sealed record BackupSummary(
     int SkippedStillWriting,
     BackupRunInfo? LastRun,
     long WaitingBytes = 0,
-    bool LastRunInterrupted = false)
+    bool LastRunInterrupted = false,
+    int OutsideChoiceCount = 0,
+    bool NothingInChoice = false)
 {
+    /// <summary>What the choice leaves out and the server does not have: album names and counts, the biggest first ("WhatsApp Images", 1,203).</summary>
+    public IReadOnlyList<AlbumCount> NotBackedUpAlbums { get; init; } = [];
+
     public int NotAccepted => NotAcceptedType + NotAcceptedRefused;
 
     /// <summary>The name a run gets in the record when the app was closed during it (written by <c>BackupStore.BeginRunAsync</c>).</summary>

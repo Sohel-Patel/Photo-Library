@@ -187,6 +187,9 @@ public sealed class BackupController : IDisposable
         return null;
     }
 
+    // The app backs up everything until the setting of task 5.2d exists.
+    private const BackupChoice Choice = BackupChoice.Everything;
+
     /// <summary>
     /// Runs the engine once. Called by the foreground service (on Android) after <see cref="Start"/>; the service ends itself when it
     /// returns. <paramref name="serviceToken"/> is cancelled when Android ends the service. Never throws for a run that went wrong:
@@ -245,7 +248,7 @@ public sealed class BackupController : IDisposable
             {
                 var engine = await GetEngineAsync(stop.Token);
                 ApplyPauseRules();
-                result = await engine.RunAsync(target, new ProgressSink(this), stop.Token);
+                result = await engine.RunAsync(target, Choice, new ProgressSink(this), stop.Token);
             }
             catch (OperationCanceledException) when (stop.IsCancellationRequested)
             {
@@ -339,7 +342,7 @@ public sealed class BackupController : IDisposable
     public async Task<BackupSummary> RefreshFromPhoneAsync(CancellationToken cancellationToken)
     {
         var engine = await GetEngineAsync(cancellationToken);
-        var summary = await engine.GetSummaryWithPhoneAsync(cancellationToken);
+        var summary = await engine.GetSummaryWithPhoneAsync(Choice, cancellationToken);
         lock (_lock)
         {
             _status = _status with { Summary = summary };

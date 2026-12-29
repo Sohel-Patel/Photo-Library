@@ -37,6 +37,9 @@ public enum BackupRunKind
 
     /// <summary>The server answered something the app did not expect, so the run stopped.</summary>
     Failed,
+
+    /// <summary>"Camera only" is chosen and the phone has photos or videos, but none in the camera folder (task 5.2). Never called "complete".</summary>
+    NothingInChoice,
 }
 
 /// <summary>The end of one run: what happened, a plain sentence for the screen, and what was done.</summary>
@@ -60,6 +63,10 @@ public sealed record BackupRunResult(
     int ItemsNotAccepted = 0)
 {
     public bool IsComplete => Kind == BackupRunKind.Complete;
+
+    /// <summary>The sentence of <see cref="BackupRunKind.NothingInChoice"/>.</summary>
+    public const string NoCameraPhotos =
+        "No camera photos were found on this phone, so there was nothing to back up. The phone has other photos or videos, but only the camera folder is backed up.";
 
     /// <summary>"Backup finished · 1 item could not be backed up" (no full stop: the tab's headline; the run's message adds one).</summary>
     public static string FinishedWithNotAccepted(int count) =>

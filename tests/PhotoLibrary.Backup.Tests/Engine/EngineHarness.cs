@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
+using PhotoLibrary.Backup.App;
 using PhotoLibrary.Backup.Engine;
 using PhotoLibrary.Backup.Phone;
 using PhotoLibrary.Backup.Remote;
@@ -88,6 +89,9 @@ internal sealed class EngineHarness : IAsyncDisposable
 
     public BackupTarget Target { get; set; }
 
+    /// <summary>What <see cref="RunAsync"/> backs up (task 5.2). Everything, like the app.</summary>
+    public BackupChoice Choice { get; set; } = BackupChoice.Everything;
+
     public HarnessSettings Settings { get; }
 
     public CountingPhoneMedia Phone { get; }
@@ -132,7 +136,7 @@ internal sealed class EngineHarness : IAsyncDisposable
     }
 
     public Task<BackupRunResult> RunAsync(CancellationToken cancellationToken = default) =>
-        Engine.RunAsync(Target, Progress, cancellationToken);
+        Engine.RunAsync(Target, Choice, Progress, cancellationToken);
 
     /// <summary>Makes a made-up photo (a small valid JPEG) on the pretend phone. Returns its id (the path).</summary>
     public string AddPhoto(string path, int seed, int size = 3_000, DateTimeOffset? modified = null)
