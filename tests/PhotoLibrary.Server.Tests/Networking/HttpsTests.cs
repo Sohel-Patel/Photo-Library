@@ -273,6 +273,55 @@ public sealed class HttpsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task NewKeyWarning_StaysClosed_UntilTheKeyChangesAgain()
+    {
+        // Task 5.4g. The admin closes it once; a restart does not bring it back, another new key does.
+        var server = await Server().StartAsync();
+        await SetUpAsync(server);
+        await ReplaceKeyAsync(server);
+        Assert.NotEmpty(await WarningsAsync(server));
+
+        using (var admin = await AdminClientAsync(server))
+        {
+            using var closed = await admin.PostAsync("api/v1/admin/new-key-warning/close", null);
+            closed.EnsureSuccessStatusCode();
+        }
+
+        Assert.Empty(await WarningsAsync(server));
+        await server.KillAsync();
+        await server.StartAsync();
+        Assert.Empty(await WarningsAsync(server));
+
+        await ReplaceKeyAsync(server);
+        Assert.NotEmpty(await WarningsAsync(server));
+    }
+
+    private static async Task ReplaceKeyAsync(HttpsServer server)
+    {
+        await server.KillAsync();
+        File.Delete(server.KeyFile);
+        await server.StartAsync();
+    }
+
+    [Fact]
+    public async Task SwitchCanBeTurnedOn_OnTheServerPc_WhileHttpsRuns()
+    {
+        var server = await Server().StartAsync();
+        await SetUpAsync(server);
+        using var admin = await AdminClientAsync(server);
+
+        using var on = await admin.PutAsJsonAsync("api/v1/admin/encryption", new { onlyEncrypted = true });
+        on.EnsureSuccessStatusCode();
+        await server.KillAsync();
+        await server.StartAsync();
+
+        // This computer: plain HTTP still works, and the choice survived the restart.
+        var now = await admin.GetFromJsonAsync<PhotoLibrary.Contracts.Admin.EncryptionResponse>("api/v1/admin/encryption");
+        Assert.True(now!.OnlyEncrypted);
+        Assert.True(now.IsRunning);
+    }
+
+    [Fact]
     public async Task PrivateKey_IsNeverInTheLogOrAnAnswer()
     {
         var server = await Server().StartAsync();

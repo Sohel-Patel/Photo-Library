@@ -32,6 +32,12 @@ public sealed class ServerIdentityKey : IDisposable
     /// <summary>True when this library had another key before: every phone that connected encrypted will refuse this one.</summary>
     public bool IsReplaced { get; internal set; }
 
+    /// <summary>The admin closed the warning about this new key: they know that the phones must be connected again (task 5.4g).</summary>
+    public bool NewKeyIsKnown { get; internal set; }
+
+    /// <summary>SHA-256 of the public half, or null without a key.</summary>
+    public string? Fingerprint => PublicKey is { } key ? Convert.ToHexStringLower(SHA256.HashData(key)) : null;
+
     /// <summary>The HTTPS certificate of this key. The private half stays in the server: it goes only into the certificate.</summary>
     internal ServerCertificate? CreateCertificate(string libraryFolder) =>
         _key is { } key ? ServerCertificate.TryCreate(key, libraryFolder) : null;
@@ -116,14 +122,13 @@ internal sealed class ServerKeyHistoryHostedService(
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
-        if (identityKey.PublicKey is not { } publicKey)
+        if (identityKey.Fingerprint is not { } current)
         {
             return;
         }
 
         await using var scope = scopeFactory.CreateAsyncScope();
         var settings = scope.ServiceProvider.GetRequiredService<ServerSettingsService>();
-        var current = Convert.ToHexStringLower(SHA256.HashData(publicKey));
         var stored = await settings.GetKeyFingerprintAsync(cancellationToken);
         var before = stored;
 
@@ -141,8 +146,16 @@ internal sealed class ServerKeyHistoryHostedService(
             await settings.SetKeyFingerprintAsync(stored, cancellationToken);
         }
 
+        // Closed for one key only. Any other key at a start forgets that, so the warning is there again after every further change.
+        var closedFor = await settings.GetNewKeyWarningClosedForAsync(cancellationToken);
+        if (closedFor is { Length: > 0 } && closedFor != current)
+        {
+            await settings.SetNewKeyWarningClosedForAsync("", cancellationToken);
+        }
+
         identityKey.IsReplaced = stored != current;
-        if (identityKey.IsReplaced)
+        identityKey.NewKeyIsKnown = closedFor == current;
+        if (identityKey is { IsReplaced: true, NewKeyIsKnown: false })
         {
             logger.LogWarning(
                 "This server has a new security key. Copy the old key file back (data/server-identity.key), or connect every phone again");

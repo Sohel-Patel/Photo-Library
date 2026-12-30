@@ -38,6 +38,7 @@ public sealed class PairingService(
     ServerSettingsService settings,
     IOptions<AuthOptions> authOptions,
     HttpsEndpoint https,
+    RequestConnection connection,
     TimeProvider time,
     ILogger<PairingService> logger)
 {
@@ -173,6 +174,7 @@ public sealed class PairingService(
             Name = request.DeviceName.Trim(),
             CreatedAtUtc = now,
             LastSeenUtc = now,
+            LastEncryptedUtc = connection.EncryptedAt(now),
         };
         db.Devices.Add(device);
         var tokens = tokenIssuer.Issue(user, await users.GetRoleAsync(user), device.Id);

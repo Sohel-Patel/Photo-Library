@@ -19,6 +19,20 @@ public sealed class AdminClient(HttpClient http)
     public Task<ApiOutcome<AdminOverviewResponse>> GetOverviewAsync(CancellationToken cancellationToken) =>
         ApiOutcome.SendAsync<AdminOverviewResponse>(() => http.GetAsync("api/v1/admin/overview", cancellationToken), cancellationToken);
 
+    /// <summary>Which phones are encrypted, and the switch (task 5.4g).</summary>
+    public Task<ApiOutcome<EncryptionResponse>> GetEncryptionAsync(CancellationToken cancellationToken) =>
+        ApiOutcome.SendAsync<EncryptionResponse>(() => http.GetAsync("api/v1/admin/encryption", cancellationToken), cancellationToken);
+
+    /// <summary>409: it cannot be turned on now (the title says why).</summary>
+    public Task<ApiOutcome<Unit>> SetOnlyEncryptedAsync(bool onlyEncrypted, CancellationToken cancellationToken) =>
+        ApiOutcome.SendAsync<Unit>(
+            () => http.PutAsJsonAsync("api/v1/admin/encryption", new SetEncryptedOnlyRequest { OnlyEncrypted = onlyEncrypted }, cancellationToken),
+            cancellationToken);
+
+    /// <summary>The admin knows about the new security key; the warning comes back only when the key changes again (task 5.4g).</summary>
+    public Task<ApiOutcome<Unit>> CloseNewKeyWarningAsync(CancellationToken cancellationToken) =>
+        ApiOutcome.SendAsync<Unit>(() => http.PostAsync("api/v1/admin/new-key-warning/close", content: null, cancellationToken), cancellationToken);
+
     /// <summary>Is there a recovery code for the admin, and since when (task 4.10). Never the code.</summary>
     public Task<ApiOutcome<RecoveryCodeStatusResponse>> GetRecoveryCodeStatusAsync(CancellationToken cancellationToken) =>
         ApiOutcome.SendAsync<RecoveryCodeStatusResponse>(() => http.GetAsync("api/v1/admin/recovery-code", cancellationToken), cancellationToken);

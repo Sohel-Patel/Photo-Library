@@ -38,6 +38,7 @@ public sealed partial class FamilyAccountsCheck
         await ResetPasswordAsync(admin);
         await DeleteRulesAsync(admin);
         await ReportAsync(admin);
+        await ConnectionsAsync(admin, token); // task 5.4g
         await AdminHasNoPhotosAsync(admin);
         await MemberSidesAsync(memberPage);
         await AdminPasswordPageAsync(admin);

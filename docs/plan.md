@@ -145,7 +145,7 @@ public class Asset
 | Entity | Key fields | Purpose |
 | --- | --- | --- |
 | User (Identity) | UserName, Role (`Admin` or `User`), QuotaBytes, DisabledAtUtc (null = on), SignedOutAtUtc, CreatedAtUtc | Accounts and per-user limits. One admin (made by the setup wizard, no library); every other account is a member made from an invite (task 4.6a) |
-| Device | Id, UserId, Name, LastSyncUtc (unused), LastSeenUtc | Which phone uploaded what; `LastSeenUtc` is written at login, pairing, invite accept and refresh (the "last seen" of the users page) |
+| Device | Id, UserId, Name, LastSyncUtc (unused), LastSeenUtc, LastEncryptedUtc | Which phone uploaded what; `LastSeenUtc` is written at login, pairing, invite accept and refresh (the "last seen" of the users page); `LastEncryptedUtc` with it when that request was encrypted (task 5.4g) |
 | Invite | Id, CodeHash (unique), CreatedByUserId, Label (up to 40 characters), CreatedAtUtc, ExpiresAtUtc, UsedAtUtc, CancelledAtUtc, UsedByUserId | An invite for a new member (task 4.6a, `Auth:InviteMinutes` default 60). Only the SHA-256 of the code is stored; no foreign keys on purpose |
 | RefreshToken | TokenHash, DeviceId, ExpiresUtc, RevokedUtc | Phone sessions; revoke a lost phone |
 | Album | Id, OwnerId, Name, CoverAssetId | Phase 5 |
@@ -198,6 +198,8 @@ public class Asset
 | GET, POST | `/api/v1/albums` | Albums (Phase 5) |
 | GET | `/api/v1/admin/library-report` | Admin only: counts per status, duplicates, DB vs disk, how many deleted-forever fingerprints are remembered, and (task 4.6d, C5) `PerUser`: user name, photos, videos, in trash, bytes, thumbnails pending / failed, fingerprints. NUMBERS ONLY: the old `Failed` list with file names and paths is gone (the reasons stay in the server log on the PC) |
 | GET | `/api/v1/admin/overview` | Admin only (task 4.6e). Numbers for the users page: disk free, total used by all accounts, server limit, minimum free space, account count |
+| GET, PUT | `/api/v1/admin/encryption` | Admin only (task 5.4g). The phones that are logged in and if they are encrypted; the switch "Only encrypted connections for phones". 409 with the reason when it cannot be turned on |
+| POST | `/api/v1/admin/new-key-warning/close` | Admin only (task 5.4g). Closes the warning "This server has a new security key" until the key changes again. 204 |
 | GET | `/api/v1/admin/users` | Admin only. Every account (the admin first, with zeros): name, role, on / off, photos, videos, in trash, bytes used (trash counts), quota, last seen, phones, `canDelete` + `cannotDeleteReason`. Numbers only |
 | PUT | `/api/v1/admin/users/{id}/quota` | Admin only. Body `{ quotaBytes }`, `null` = no limit. A limit below what is used is allowed (nothing is deleted). 204; admin or unknown id 404 |
 | POST | `/api/v1/admin/users/{id}/disable` and `/enable` | Admin only. Turn a member off or on (`AccountStateService`; open tokens stop at once). 204 |

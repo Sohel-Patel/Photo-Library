@@ -376,6 +376,9 @@ namespace PhotoLibrary.Data.Migrations
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTime?>("LastEncryptedUtc")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime?>("LastSeenUtc")
                         .HasColumnType("TEXT");
 

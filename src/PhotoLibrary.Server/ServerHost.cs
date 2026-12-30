@@ -110,6 +110,7 @@ public static class ServerHost
         }
         else
         {
+            app.UseEncryptedOnly(); // before the login check: a refused old app must never get a 401 (task 5.4g)
             app.UseAuthentication(); // reads the access token, if there is one
             app.UseAuthorization();  // refuses requests that need a login but have no valid token
             app.UseRateLimiter(); // only the endpoints that need no login and are named in AuthRateLimits have a limit (RequireRateLimiting)

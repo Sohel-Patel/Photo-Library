@@ -92,10 +92,8 @@ public static class PageProbeScript
 
             // Not on the screen at all (a neighbour slide, a box scrolled out of a scroll area): not measured.
             const scroller = scrollerParent(el);
-            if (scroller) {
-              const sr = scroller.getBoundingClientRect();
-              if (rect.bottom <= sr.top || rect.top >= sr.bottom) continue;
-            }
+            const sr = scroller ? scroller.getBoundingClientRect() : null;
+            if (sr && (rect.bottom <= sr.top || rect.top >= sr.bottom)) continue;
             const clip = clipOf(el);
             if (rect.right <= clip.l || rect.left >= clip.r || rect.bottom <= clip.t || rect.top >= clip.b) continue;
 
@@ -123,8 +121,11 @@ public static class PageProbeScript
                 // the text range is then compared with the parents only as far as the element's box reaches. Before 3.Rc-1 a viewer title
                 // that ends in "..." on purpose was reported as cut by the viewer.
                 const tl = hideX ? Math.max(tr.left, rect.left) : tr.left, trr = hideX ? Math.min(tr.right, rect.right) : tr.right;
+                // Up and down, a box that scrolls on purpose is no cut: the person scrolls to the rest (task 5.4g). Sideways it still is.
+                const scrollBox = cs.overflowY === 'auto' || cs.overflowY === 'scroll' ? rect : sr;
                 const tt = hideY ? Math.max(tr.top, rect.top) : tr.top, tb = hideY ? Math.min(tr.bottom, rect.bottom) : tr.bottom;
-                if (trr > clip.r + 1 || tl < clip.l - 1 || tb > clip.b + 1 || tt < clip.t - 1) {
+                const shownTop = scrollBox ? Math.max(tt, scrollBox.top) : tt, shownBottom = scrollBox ? Math.min(tb, scrollBox.bottom) : tb;
+                if (trr > clip.r + 1 || tl < clip.l - 1 || shownBottom > clip.b + 1 || shownTop < clip.t - 1) {
                   cut = true; how = 'the text reaches ' + Math.round(tl) + '-' + Math.round(trr) + ' x ' + Math.round(tt) + '-' + Math.round(tb) + ' but ' + (clip.who || 'a parent') + ' only shows ' + Math.round(clip.l) + '-' + Math.round(clip.r) + ' x ' + Math.round(clip.t) + '-' + Math.round(clip.b);
                 }
                 if (cs.textOverflow === 'ellipsis' && el.scrollWidth > el.clientWidth + 1) { ellipsis = true; }
@@ -160,9 +161,11 @@ public static class PageProbeScript
             if (target !== el && !idOf.has(target)) idOf.set(target, id);
             let ancestors = [];
             for (let e = el.parentElement; e; e = e.parentElement) { if (idOf.has(e)) ancestors.push(idOf.get(e)); }
+            // A line that is half scrolled out of its scroll box is only as high as the part that is drawn. Buttons keep their full size (rule R7).
+            const drawn = sr && kind === 'Text' ? { top: Math.max(rect.top, sr.top), bottom: Math.min(rect.bottom, sr.bottom) } : rect;
             const rawText = (el.innerText || el.value || el.getAttribute('aria-label') || '').trim().replace(/\s+/g, ' ');
             items.push({ id, kind, name: nameOf(el), text: rawText.slice(0, 80),
-              left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, ancestors,
+              left: rect.left, top: drawn.top, right: rect.right, bottom: drawn.bottom, ancestors,
               own: !(el.matches('video')), cut, how, ellipsis, coveredBy, fixed: isFixed,
               focused: el === focusedField, submitOfFocused: el === submitOfFocused });
           }

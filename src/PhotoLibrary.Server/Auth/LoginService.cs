@@ -4,6 +4,7 @@ using PhotoLibrary.Contracts.Auth;
 using PhotoLibrary.Core.Auth;
 using PhotoLibrary.Data;
 using PhotoLibrary.Data.Entities;
+using PhotoLibrary.Server.Networking;
 
 namespace PhotoLibrary.Server.Auth;
 
@@ -37,6 +38,7 @@ public sealed class LoginService(
     UserManager<AppUser> userManager,
     PhotoLibraryDbContext db,
     TokenIssuer tokenIssuer,
+    RequestConnection connection,
     TimeProvider time,
     ILogger<LoginService> logger)
 {
@@ -85,13 +87,15 @@ public sealed class LoginService(
         }
 
         // Every login is a new device with its own refresh token, so one device can be logged out alone.
+        var now = time.GetUtcNow().UtcDateTime;
         var device = new Device
         {
             Id = Guid.NewGuid(),
             UserId = user.Id,
             Name = request.DeviceName.Trim(),
-            CreatedAtUtc = time.GetUtcNow().UtcDateTime,
-            LastSeenUtc = time.GetUtcNow().UtcDateTime,
+            CreatedAtUtc = now,
+            LastSeenUtc = now,
+            LastEncryptedUtc = connection.EncryptedAt(now),
         };
         db.Devices.Add(device);
         var tokens = tokenIssuer.Issue(user, role, device.Id);
@@ -160,9 +164,12 @@ public sealed class LoginService(
         }
 
         var tokens = tokenIssuer.Issue(user, await userManager.GetRoleAsync(user), device.Id);
+        var encryptedAt = connection.EncryptedAt(now);
         await db.Devices
             .Where(d => d.Id == device.Id)
-            .ExecuteUpdateAsync(s => s.SetProperty(d => d.LastSeenUtc, now), cancellationToken); // "last seen"
+            .ExecuteUpdateAsync(
+                s => s.SetProperty(d => d.LastSeenUtc, now).SetProperty(d => d.LastEncryptedUtc, d => encryptedAt ?? d.LastEncryptedUtc),
+                cancellationToken); // "last seen", and how
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return new AuthResult(tokens, AuthRefusal.None);

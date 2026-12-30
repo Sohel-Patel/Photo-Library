@@ -23,6 +23,7 @@ public static class ApiRoutes
         services.AddScoped<DeviceService>();
         services.AddScoped<InviteService>();
         services.AddScoped<UserAdminService>();
+        services.AddScoped<EncryptionAdminService>();
         services.AddHostedService<AdminLibraryWarning>(); // after the database: it counts what the admin account owns
         services.TryAddSingleton<IHostNameResolver, DnsHostNameResolver>(); // tests replace it with a made-up one
         services.AddSingleton<PairingAddressPicker>();

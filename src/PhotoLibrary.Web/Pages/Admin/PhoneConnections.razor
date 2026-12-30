@@ -1,0 +1,99 @@
+@implements IDisposable
+@using PhotoLibrary.UI.Admin
+@inject AdminClient Client
+@inject TimeProvider Time
+
+@* "Phone connections" on the Users page (task 5.4g): every phone with "Encrypted" or not, and the switch. *@
+@if (_state?.Current is { } now)
+{
+    <section class="connections" aria-labelledby="connections-title" data-testid="connections">
+        <h2 id="connections-title">Phone connections</h2>
+        @if (now.Phones.Count == 0)
+        {
+            <p class="hint" data-testid="connections-none">No phone is connected yet.</p>
+        }
+        else
+        {
+            <ul class="connection-list" data-testid="connection-list">
+                @foreach (var phone in now.Phones)
+                {
+                    <li data-testid="connection" data-user="@phone.UserName" data-encrypted="@(phone.IsEncrypted ? "yes" : "no")">
+                        <strong>@phone.UserName</strong>
+                        <span>@phone.PhoneName</span>
+                        <span class="state-badge @(phone.IsEncrypted ? "state-on" : "state-off")" data-testid="connection-status">@PhoneConnectionTexts.Status(phone)</span>
+                        <span class="hint">Last seen: @AdminTexts.LastSeen(phone.LastSeenUtc, Time.GetUtcNow())</span>
+                    </li>
+                }
+            </ul>
+        }
+
+        <h3>@PhoneConnectionTexts.Title</h3>
+        <p>
+            <span class="state-badge @(now.OnlyEncrypted ? "state-on" : "state-off")" data-testid="only-encrypted-state">@(now.OnlyEncrypted ? "On" : "Off")</span>
+        </p>
+        @if (!now.OnlyEncrypted)
+        {
+            <p class="hint">@(now.IsRunning ? PhoneConnectionTexts.Hint : PhoneConnectionTexts.NotRunning)</p>
+        }
+        @if (_state.Error is not null)
+        {
+            <div class="error-box" role="alert" data-testid="only-encrypted-error">@_state.Error</div>
+        }
+        <button type="button" class="button-secondary" disabled="@(!_state.CanChange)" data-testid="only-encrypted-button" @onclick="AskAsync">@(now.OnlyEncrypted ? "Turn off" : "Turn on")</button>
+    </section>
+
+    @if (_state.IsAsking)
+    {
+        @if (now.OnlyEncrypted)
+        {
+            <ConfirmDialog Title="@PhoneConnectionTexts.TurnOffTitle" Message="@PhoneConnectionTexts.TurnOffMessage"
+                           ConfirmText="Turn off" OnConfirm="ConfirmAsync" OnCancel="_state.Cancel" />
+        }
+        else
+        {
+            <ConfirmDialog Title="@PhoneConnectionTexts.TurnOnTitle" Message="@PhoneConnectionTexts.TurnOnMessage(_state.NotEncrypted, now.HttpPort)"
+                           ConfirmText="Turn on" Danger="@(_state.NotEncrypted.Count > 0)" OnConfirm="ConfirmAsync" OnCancel="_state.Cancel">
+                <MoreMessage>
+                    @if (_state.NotEncrypted.Count > 0)
+                    {
+                        <ul class="connection-names" data-testid="not-encrypted-names">
+                            @foreach (var phone in _state.NotEncrypted)
+                            {
+                                <li>@phone.UserName: @phone.PhoneName</li>
+                            }
+                        </ul>
+                    }
+                </MoreMessage>
+            </ConfirmDialog>
+        }
+    }
+}
+
+@code {
+    private readonly CancellationTokenSource _closed = new();
+    private PhoneConnectionsState? _state;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _state = new PhoneConnectionsState(Client);
+        _state.Changed += OnChanged;
+        await _state.LoadAsync(_closed.Token);
+    }
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private Task AskAsync() => _state!.AskAsync(_closed.Token);
+
+    private Task ConfirmAsync() => _state!.ConfirmAsync(_closed.Token);
+
+    public void Dispose()
+    {
+        if (_state is not null)
+        {
+            _state.Changed -= OnChanged;
+        }
+
+        _closed.Cancel();
+        _closed.Dispose();
+    }
+}

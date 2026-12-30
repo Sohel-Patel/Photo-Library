@@ -14,4 +14,10 @@ public class Device
     /// while the app is open, so this is "last seen". (<see cref="LastSyncUtc"/> stays unused.)
     /// </summary>
     public DateTime? LastSeenUtc { get; set; }
+
+    /// <summary>
+    /// Set together with <see cref="LastSeenUtc"/> when that request came over an encrypted connection (task 5.4g). Older than
+    /// <see cref="LastSeenUtc"/>, or null: the phone's last login or renewal was not encrypted.
+    /// </summary>
+    public DateTime? LastEncryptedUtc { get; set; }
 }

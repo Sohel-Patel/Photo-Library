@@ -61,10 +61,12 @@ public sealed record SignOutResponse(int PhonesSignedOut);
 /// <param name="MinFreeSpaceGb">The server stops taking uploads when less than this is free.</param>
 /// <param name="Warnings">Things the admin must know now, in plain words (task 5.4b: encrypted connections are off, or the server has a new key).</param>
 /// <param name="AccountCount">All accounts, the admin included.</param>
+/// <param name="NewKeyWarning">The one of <paramref name="Warnings"/> that the admin can close (the server has a new key), or null (task 5.4g).</param>
 public sealed record AdminOverviewResponse(
     long DiskFreeBytes,
     long TotalUsedBytes,
     int? ServerLimitGb,
     int MinFreeSpaceGb,
     int AccountCount,
-    IReadOnlyList<string>? Warnings = null);
+    IReadOnlyList<string>? Warnings = null,
+    string? NewKeyWarning = null);

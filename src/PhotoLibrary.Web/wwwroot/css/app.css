@@ -550,6 +550,31 @@ input[type=checkbox] {
 
 /* ---- The admin's pages and "Change password" (task 4.6e) ---- */
 
+/* "Phone connections" and the security warnings of the admin's pages (task 5.4g). */
+.security-warning p {
+    margin: 0 0 0.75rem;
+}
+
+.connection-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.connection-list li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.75rem;
+    padding: 0.6rem 0;
+    overflow-wrap: anywhere;
+}
+
+.connection-names {
+    margin: 0.75rem 0 0;
+    overflow-wrap: anywhere;
+}
+
 /* A calm good-news box (the opposite of .error-box). */
 .notice-box {
     margin: 12px 0;

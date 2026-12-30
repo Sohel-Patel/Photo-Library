@@ -21,6 +21,9 @@ internal static class AdminEndpoints
         // Only admins: the users page (task 4.6e).
         AdminUserEndpoints.Map(admin);
 
+        // Only admins: which phones are encrypted, and the switch (task 5.4g).
+        AdminEncryptionEndpoints.Map(admin);
+
         // Only admins: the admin's own recovery code (task 4.10).
         AdminRecoveryEndpoints.Map(admin);
     }

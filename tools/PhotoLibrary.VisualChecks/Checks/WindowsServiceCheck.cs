@@ -155,7 +155,7 @@ public sealed class WindowsServiceCheck : IVisualCheck
         }
         finally
         {
-            DeleteSavedWindowsKey(temp.StorageRoot); // the servers are ended, not asked to stop, so Windows' copy of the key stays
+            CopyServer.DeleteSavedWindowsKey(temp.StorageRoot); // the servers are ended, not asked to stop, so Windows' copy of the key stays
             run.Check(temp.Delete(), "A5 the temp folder is deleted");
         }
     }
@@ -197,15 +197,6 @@ public sealed class WindowsServiceCheck : IVisualCheck
         return config.RootElement.GetProperty("HttpsPort").GetInt32();
     }
 
-    private static void DeleteSavedWindowsKey(string storageRoot)
-    {
-        var name = ServerCertificate.WindowsKeyName(storageRoot);
-        if (OperatingSystem.IsWindows() && CngKey.Exists(name, CngProvider.MicrosoftSoftwareKeyStorageProvider))
-        {
-            using var key = CngKey.Open(name, CngProvider.MicrosoftSoftwareKeyStorageProvider);
-            key.Delete();
-        }
-    }
 
     /// <summary>
     /// A6 (task 4.8c): the server's PATH has no FFmpeg, so only the <c>ffmpeg</c> folder next to the exe can make the picture.

@@ -73,14 +73,14 @@ public sealed class ScreenFitLibrary : IAsyncDisposable
 
     /// <summary>Makes the empty server and the library. <paramref name="member"/> is set up as the first (member) user.</summary>
     public static async Task<ScreenFitLibrary> CreateAsync(
-        CheckRun run, string repoRoot, DevCredentials member, string serverName, FfmpegTools? ffmpeg, CancellationToken token)
+        CheckRun run, string repoRoot, DevCredentials member, string serverName, FfmpegTools? ffmpeg, CancellationToken token, params string[] extraArguments)
     {
         var copy = StorageCopy.CreateEmpty(StorageCopy.DefaultParent, StorageCopy.PrefixOfCheck3R);
         CopyServer? server = null;
         CheckAccounts? accounts = null;
         try
         {
-            server = await CopyServer.StartAsync(repoRoot, copy, LongLogin, token);
+            server = await CopyServer.StartAsync(repoRoot, copy, [.. LongLogin, .. extraArguments], token);
             using (var setupHttp = new HttpClient { BaseAddress = server.Address })
             {
                 accounts = await CheckAccounts.SetUpAsync(setupHttp, member, serverName, token);

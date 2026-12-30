@@ -100,7 +100,8 @@ public sealed class ScreenFitWebCheck : IVisualCheck
 
         try
         {
-            _library = await ScreenFitLibrary.CreateAsync(run, _repoRoot, _credentials, ServerName, ffmpeg, cancellationToken);
+            _library = await ScreenFitLibrary.CreateAsync(run, _repoRoot, _credentials, ServerName, ffmpeg, cancellationToken,
+                "--HttpsPort", PublishedServer.FindFreePort().ToString(System.Globalization.CultureInfo.InvariantCulture)); // the Users page: the switch can be used
             await _library.FillTrashAsync();
             _fontsWork = await BrowserTextSizeWorksAsync();
             if (!_fontsWork)
@@ -591,6 +592,18 @@ public sealed class ScreenFitWebCheck : IVisualCheck
         await MeasureAsync(page, "admin-users");
         await PageProbeScript.ScrollToEndAsync(page);
         await MeasureAsync(page, "admin-users-end");
+
+        // Task 5.4g: the question with the names of the phones that are not encrypted yet (the check's own logins).
+        if (await TryAsync("admin-only-encrypted-dialog", async () =>
+        {
+            await page.GetByTestId("only-encrypted-button").ClickAsync();
+            await page.GetByTestId("confirm-dialog").WaitForAsync(Opts);
+        }))
+        {
+            await MeasureAsync(page, "admin-only-encrypted-dialog");
+            await page.GetByTestId("confirm-cancel").ClickAsync();
+            await page.GetByTestId("confirm-dialog").WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Detached, Timeout = Wait });
+        }
 
         // A question dialog of the page (the quota one), judged by rule R9 like the other dialogs.
         if (await TryAsync("admin-quota-dialog", async () =>

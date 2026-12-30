@@ -49,6 +49,7 @@ public sealed class InviteService(
     ServerSettingsService settings,
     IOptions<AuthOptions> authOptions,
     HttpsEndpoint https,
+    RequestConnection connection,
     TimeProvider time,
     ILogger<InviteService> logger)
 {
@@ -232,6 +233,7 @@ public sealed class InviteService(
             Name = request.DeviceName.Trim(),
             CreatedAtUtc = now,
             LastSeenUtc = now,
+            LastEncryptedUtc = connection.EncryptedAt(now),
         };
         db.Devices.Add(device);
         var tokens = tokenIssuer.Issue(user, Roles.User, device.Id);

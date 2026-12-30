@@ -101,7 +101,7 @@ public sealed partial class FamilyAccountsCheck : IVisualCheck
             // A long login (2 hours), so a slow run never meets an access token that ended; many logins a minute from this computer.
             server = await CopyServer.StartAsync(
                 repoRoot, copy,
-                ["--Auth:AccessTokenMinutes", "120", "--Auth:LoginAttemptsPerMinute", "1000", "--PairingAddresses:0", FixedInviteAddress], cancellationToken);
+                ["--Auth:AccessTokenMinutes", "120", "--Auth:LoginAttemptsPerMinute", "1000", "--PairingAddresses:0", FixedInviteAddress, .. HttpsArguments], cancellationToken);
             _server = server.Address;
             _anonymous = new HttpClient { BaseAddress = server.Address };
             await SetUpFamilyAsync(copy, cancellationToken);

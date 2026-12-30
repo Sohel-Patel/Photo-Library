@@ -144,6 +144,10 @@ public static class HttpsSetup
     {
         services.AddSingleton<HttpsEndpoint>();
         services.AddSingleton<AdminWarnings>();
+        services.AddSingleton<EncryptedOnlySwitch>();
+        services.AddHostedService<EncryptedOnlyHostedService>(); // after the database
+        services.AddHttpContextAccessor();
+        services.AddScoped<RequestConnection>();
         services.AddOptions<KestrelServerOptions>()
             .Configure<IOptions<PhotoLibraryOptions>, HttpsEndpoint>((kestrel, options, https) =>
             {
@@ -172,10 +176,13 @@ public static class HttpsSetup
     }
 }
 
-/// <summary>What the admin must be told about the security of this server (task 5.4b). The web page shows it with task 5.4g.</summary>
+/// <summary>What the admin must be told about the security of this server (task 5.4b). The Users and Report pages show it (task 5.4g).</summary>
 public sealed class AdminWarnings(HttpsEndpoint https, ServerIdentityKey identityKey)
 {
     public const string NewKey = "This server has a new security key. Copy the old key file back, or connect every phone again.";
+
+    /// <summary><see cref="NewKey"/> while it must be shown, else null. The admin can close it (<see cref="ServerIdentityKey.NewKeyIsKnown"/>).</summary>
+    public string? NewKeyWarning => identityKey is { IsReplaced: true, NewKeyIsKnown: false } ? NewKey : null;
 
     public IReadOnlyList<string> Read()
     {
@@ -185,9 +192,9 @@ public sealed class AdminWarnings(HttpsEndpoint https, ServerIdentityKey identit
             warnings.Add(problem);
         }
 
-        if (identityKey.IsReplaced)
+        if (NewKeyWarning is { } newKey)
         {
-            warnings.Add(NewKey);
+            warnings.Add(newKey);
         }
 
         return warnings;

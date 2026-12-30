@@ -38,6 +38,14 @@ internal sealed class AdminStub : HttpMessageHandler
     /// <summary>What <c>GET admin/recovery-code</c> answers (task 4.10).</summary>
     public bool HasRecoveryCode { get; set; } = true;
 
+    /// <summary>What <c>GET admin/encryption</c> answers (task 5.4g).</summary>
+    public PhotoLibrary.Contracts.Admin.EncryptionResponse Encryption { get; set; } = new(
+        true, false, [new("Ben", "Ben's phone", false, null), new("Anna", "Anna's phone", true, null)], 5090);
+
+    public List<string> Warnings { get; set; } = [];
+
+    public string? NewKeyWarning { get; set; }
+
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         if (IsDown)
@@ -59,7 +67,12 @@ internal sealed class AdminStub : HttpMessageHandler
 
         if (request.Method == HttpMethod.Get && path == "/api/v1/admin/overview")
         {
-            return Json(new AdminOverviewResponse(100L * 1024 * 1024 * 1024, 12L * 1024 * 1024 * 1024, 500, 5, Users.Count));
+            return Json(new AdminOverviewResponse(100L * 1024 * 1024 * 1024, 12L * 1024 * 1024 * 1024, 500, 5, Users.Count, Warnings, NewKeyWarning));
+        }
+
+        if (request.Method == HttpMethod.Get && path == "/api/v1/admin/encryption")
+        {
+            return Json(Encryption);
         }
 
         if (request.Method == HttpMethod.Get && path == "/api/v1/admin/recovery-code")
@@ -80,6 +93,19 @@ internal sealed class AdminStub : HttpMessageHandler
             {
                 Content = JsonContent.Create(new { title = "One or more validation errors occurred.", status = 400, errors = new Dictionary<string, string[]> { [field.Field] = [field.Message] } }),
             };
+        }
+
+        if (request.Method == HttpMethod.Put && path == "/api/v1/admin/encryption")
+        {
+            Encryption = Encryption with { OnlyEncrypted = JsonDocument.Parse(LastBody!).RootElement.GetProperty("onlyEncrypted").GetBoolean() };
+            return new HttpResponseMessage(HttpStatusCode.NoContent);
+        }
+
+        if (request.Method == HttpMethod.Post && path == "/api/v1/admin/new-key-warning/close")
+        {
+            Warnings = [.. Warnings.Where(w => w != NewKeyWarning)];
+            NewKeyWarning = null;
+            return new HttpResponseMessage(HttpStatusCode.NoContent);
         }
 
         if (path == "/api/v1/auth/password")

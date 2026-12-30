@@ -922,6 +922,7 @@
     flex: 0 1 auto;
     min-height: 0;
     overflow-y: auto; /* a long message (big text, a phone on its side) scrolls here, so the buttons are always in sight */
+    overflow-wrap: anywhere; /* a web address in very big text breaks into two lines instead of sticking out */
     margin: 0 0 20px;
     color: var(--muted);
 }

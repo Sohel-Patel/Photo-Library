@@ -127,7 +127,8 @@ public sealed class UserAdminService(
             ServerLimitGb: await serverSettings.GetEffectiveMaxStorageGbAsync(cancellationToken),
             MinFreeSpaceGb: options.Value.MinFreeSpaceGb,
             AccountCount: await db.Users.CountAsync(cancellationToken),
-            Warnings: warnings.Read());
+            Warnings: warnings.Read(),
+            NewKeyWarning: warnings.NewKeyWarning);
     }
 
     /// <summary>

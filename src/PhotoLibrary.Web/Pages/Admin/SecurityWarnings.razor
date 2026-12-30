@@ -1,0 +1,42 @@
+@implements IDisposable
+@using PhotoLibrary.UI.Admin
+@inject AdminClient Client
+
+@* The server's security warnings, on the Users and the Report page (task 5.4g). Nothing is drawn when all is well. *@
+@if (_state is { } state)
+{
+    @foreach (var warning in state.Warnings)
+    {
+        <div class="error-box security-warning" role="alert" data-testid="security-warning">
+            <p>@warning</p>
+            @if (warning == state.NewKeyWarning)
+            {
+                <button type="button" class="button-secondary" disabled="@state.Busy" data-testid="close-new-key-warning" @onclick="CloseAsync">@SecurityWarningsState.CloseText</button>
+            }
+        </div>
+    }
+
+    @if (state.Error is not null)
+    {
+        <div class="error-box" role="alert" data-testid="security-warning-error">@state.Error</div>
+    }
+}
+
+@code {
+    private readonly CancellationTokenSource _closed = new();
+    private SecurityWarningsState? _state;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _state = new SecurityWarningsState(Client);
+        await _state.LoadAsync(_closed.Token);
+    }
+
+    private Task CloseAsync() => _state!.CloseNewKeyWarningAsync(_closed.Token);
+
+    public void Dispose()
+    {
+        _closed.Cancel();
+        _closed.Dispose();
+    }
+}

@@ -28,6 +28,8 @@ else
         </p>
     }
 
+    <SecurityWarnings />
+
     @if (_state.NoRecoveryCode)
     {
         @* Task 4.10, Q7: until the admin has a recovery code. *@
@@ -128,6 +130,8 @@ else
             </li>
         }
     </ul>
+
+    <PhoneConnections />
 }
 
 @if (_state is { Action: not UserAction.None, Target: { } target })

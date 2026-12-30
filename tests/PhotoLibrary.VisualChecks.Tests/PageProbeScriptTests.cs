@@ -62,6 +62,42 @@ public sealed class PageProbeScriptTests : IAsyncLifetime
         Assert.False(box.Cut);
     }
 
+    // A question whose message scrolls above its button, like the app's ConfirmDialog. The second name is half scrolled out.
+    private static string Question(string names, string scroll = "overflow-y:auto") => $"""
+        <dialog open style="width:200px;height:200px;padding:0;margin:0;overflow:hidden">
+            <div data-testid="message" style="height:100px;{scroll}"><p style="margin:0;height:60px">Text</p>{names}</div>
+            <button type="button" style="width:200px;height:60px">Turn on</button>
+        </dialog>
+        """;
+
+    private const string TwoNames = "<p style=\"margin:0;height:30px\">Anna</p><p style=\"margin:0;height:30px\">Ben</p><p style=\"margin:0;height:200px\">Eva</p>";
+
+    [Fact]
+    public async Task ANameHalfScrolledOut_IsNoProblem()
+    {
+        var probe = await MeasureAsync(Question(TwoNames));
+
+        Assert.Contains(probe.Boxes, box => box.Text == "Ben");
+        Assert.Empty(LayoutRules.Overlaps(probe));
+        Assert.Empty(LayoutRules.CutOff(probe));
+    }
+
+    [Fact]
+    public async Task ANameUnderTheButton_IsStillAProblem_WhenTheMessageDoesNotScroll()
+    {
+        var probe = await MeasureAsync(Question(TwoNames, scroll: ""));
+
+        Assert.NotEmpty(LayoutRules.Overlaps(probe));
+    }
+
+    [Fact]
+    public async Task AWordTooWideForAScrollingMessage_IsStillCut()
+    {
+        var probe = await MeasureAsync(Question("<p style=\"margin:0;height:30px\">http://localhost:5080/a-very-long-address-without-spaces</p>"));
+
+        Assert.NotEmpty(LayoutRules.CutOff(probe));
+    }
+
     [Fact]
     public async Task CheckboxWhoseLabelHasItsOwnText_IsMeasured_WithoutTheScriptCrashing()
     {

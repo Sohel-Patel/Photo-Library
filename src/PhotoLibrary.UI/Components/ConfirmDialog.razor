@@ -9,7 +9,7 @@
    In the phone app (it has a BackController) the Android Back button means Cancel while a question is open. *@
 <dialog class="confirm-dialog" @ref="_dialog" aria-labelledby="@_titleId" aria-describedby="@_messageId" data-testid="confirm-dialog">
     <h2 id="@_titleId" class="confirm-title" data-testid="confirm-title">@Title</h2>
-    <p id="@_messageId" class="confirm-message" data-testid="confirm-message">@Message</p>
+    <div id="@_messageId" class="confirm-message" data-testid="confirm-message">@Message@MoreMessage</div>
     @ChildContent
     <div class="confirm-buttons">
         <button type="button" class="button-secondary" data-cancel data-testid="confirm-cancel" @onclick="CancelAsync">@CancelText</button>
@@ -35,6 +35,10 @@
     /// <summary>The explanation under it.</summary>
     [Parameter]
     public string Message { get; set; } = "";
+
+    /// <summary>More of the explanation, for example a list of names. It scrolls together with <see cref="Message"/> when there is little room.</summary>
+    [Parameter]
+    public RenderFragment? MoreMessage { get; set; }
 
     /// <summary>The text of the action button, for example "Delete forever".</summary>
     [Parameter]

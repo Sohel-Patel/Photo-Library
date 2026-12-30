@@ -106,6 +106,16 @@ The server has its own secret key. The phone uses it to know your server again. 
 2. On the phone, tap **Type the address**. The page that opens also has the button **Scan QR code**: tap it and scan the code.
 3. The app asks **Use the new security key?** Tap **Use the new key**. You are logged in again. Your photos and the backup list stay.
 
+### Encrypted connections
+
+New versions of the app talk to the server over an encrypted connection by themselves. In the app, **Settings** shows **Connection: encrypted**.
+
+On the PC, the admin sees every phone on the **Users** page, under **Phone connections**: **Encrypted**, or **Not encrypted: update the app**. When every phone has been encrypted for 14 days, turn on **Only encrypted connections for phones**:
+
+- A phone with an old app can then not connect until its app is updated. Its login and its photos stay.
+- The web page opens only on the server PC (`http://localhost:5080`, with your port). Other computers at home get a short message.
+- You can turn it off again at any time on the server PC.
+
 ## 4. Add your family (and yourself)
 
 Nobody can make an account without an invite. The admin makes one invite for each person, on the PC. Do this for every family member, and for yourself.

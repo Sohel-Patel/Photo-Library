@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Diagnostics;
 using System.Net.Http.Json;
 using System.Net.Sockets;
@@ -270,7 +271,19 @@ public sealed class CopyServer : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await StopKeepingCopyAsync();
+        DeleteSavedWindowsKey(Copy.StorageRoot);
         FolderDeleted = Copy.Delete();
+    }
+
+    /// <summary>A server that is ended and not asked to stop leaves Windows' copy of its key (task 5.4b). Does nothing for a server without HTTPS.</summary>
+    internal static void DeleteSavedWindowsKey(string storageRoot)
+    {
+        var name = PhotoLibrary.Core.Auth.ServerCertificate.WindowsKeyName(storageRoot);
+        if (OperatingSystem.IsWindows() && CngKey.Exists(name, CngProvider.MicrosoftSoftwareKeyStorageProvider))
+        {
+            using var key = CngKey.Open(name, CngProvider.MicrosoftSoftwareKeyStorageProvider);
+            key.Delete();
+        }
     }
 
     /// <summary>
