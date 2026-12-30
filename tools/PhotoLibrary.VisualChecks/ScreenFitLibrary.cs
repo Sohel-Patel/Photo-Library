@@ -2,6 +2,7 @@ using System.Net.Http.Json;
 using ImageMagick;
 using ImageMagick.Drawing;
 using PhotoLibrary.Contracts.Assets;
+using PhotoLibrary.Contracts.Admin.Users;
 using PhotoLibrary.Contracts.Auth;
 using PhotoLibrary.VisualChecks.Phone;
 using PhotoLibrary.VisualChecks.Accounts;
@@ -104,6 +105,25 @@ public sealed class ScreenFitLibrary : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Gives the member a storage limit, worked out from what is stored now (null: no limit), so the check can see every state of
+    /// "Your storage" on the Settings tab (task 5.5). The admin of the check's own server does it, as on the Users page.
+    /// </summary>
+    public async Task SetMemberLimitAsync(Func<long, long?> limitFromUsed, CancellationToken token)
+    {
+        using var http = new HttpClient { BaseAddress = Server.Address };
+        using var login = await http.PostAsJsonAsync(
+            "api/v1/auth/login",
+            new LoginRequest { UserName = AdminCredentials.UserName, Password = AdminCredentials.Password, DeviceName = CheckAccounts.AdminDeviceName },
+            token);
+        var accessToken = (await login.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<TokenResponse>(token))!.AccessToken;
+        http.DefaultRequestHeaders.Authorization = new("Bearer", accessToken);
+        var users = await http.GetFromJsonAsync<List<AdminUserItem>>("api/v1/admin/users", token);
+        var member = users!.Single(user => user.UserName == _member.UserName);
+        using var answer = await http.PutAsJsonAsync($"api/v1/admin/users/{member.Id}/quota", new SetQuotaRequest { QuotaBytes = limitFromUsed(member.UsedBytes) }, token);
+        answer.EnsureSuccessStatusCode();
+    }
+
     /// <summary>A second, EMPTY server ("Other PC"): another ServerId, for the question "Connect to a different server?".</summary>
     public static async Task<(StorageCopy Copy, CopyServer Server)> CreateEmptyServerAsync(
         CheckRun run, string repoRoot, string serverName, CancellationToken token)
@@ -145,6 +165,10 @@ public sealed class ScreenFitLibrary : IAsyncDisposable
         for (var i = 0; i < TallMonthCount; i++)
         {
             files.Add((MakePicture(folder, $"Picture-{index:D3}.jpg", index++, 64, 48), new DateTime(TallMonth.Year, TallMonth.Month, 1 + i % 28, 8 + i / 28, i % 60, 0, DateTimeKind.Utc)));
+
+            // About 1 MB each (empty bytes after the end of the picture), so that "Your storage" (task 5.5) shows real numbers.
+            await using var padding = new FileStream(files[^1].Path, FileMode.Append);
+            await padding.WriteAsync(new byte[1024 * 1024], _token);
         }
 
         // A very long file name (the viewer's Download message shows it). Windows paths stop at 260 characters, so the name has 120.

@@ -523,3 +523,44 @@ button:disabled {
     min-height: 44px;
     margin-top: 4px;
 }
+
+/* "Your storage" on the Settings tab (task 5.5). The words say everything; the colour of the bar only repeats it. */
+.storage {
+    margin: 16px 0;
+    padding: 12px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+}
+
+.storage h2 {
+    margin: 0 0 0.5rem;
+    font-size: 1rem;
+}
+
+.storage p {
+    margin: 0.25rem 0 0;
+    overflow-wrap: anywhere;
+}
+
+.storage-bar {
+    height: 12px;
+    margin-bottom: 0.5rem;
+    overflow: hidden;
+    background: var(--border);
+    border-radius: 999px;
+}
+
+.storage-bar span {
+    display: block;
+    height: 100%;
+    background: var(--primary);
+}
+
+.storage-bar-warning span {
+    background: #b45309; /* dark amber */
+}
+
+.storage-warning {
+    font-weight: 600;
+}

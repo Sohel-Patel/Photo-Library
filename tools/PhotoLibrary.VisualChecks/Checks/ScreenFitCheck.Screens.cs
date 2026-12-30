@@ -485,7 +485,32 @@ public sealed partial class ScreenFitCheck
         }
 
         await _d.WaitAsync("home-user", 10);
-        await MeasureWithEndAsync("settings");
+        await StorageScreensAsync();
+    }
+
+    // "Your storage" (task 5.5) in each of its states. "settings" is the one with the most text that a person will see often.
+    private async Task StorageScreensAsync()
+    {
+        (string Screen, Func<long, long?> Limit, string Shown)[] states =
+        [
+            ("settings", used => (long)(used / 0.92), "document.querySelector('[data-testid=home-storage-warning]')?.textContent.includes('almost')"),
+            ("settings-storage-full", used => used, "document.querySelector('[data-testid=home-storage-warning]')?.textContent.includes('is full')"),
+            ("settings-storage-server", _ => 1L << 50, "document.querySelector('[data-testid=home-storage-server]') !== null"),
+            ("settings-storage-limit", used => used * 2, "document.querySelector('[data-testid=home-storage-bar]')?.getAttribute('aria-valuenow') === '50'"),
+            ("settings-storage-no-limit", _ => null, "document.querySelector('[data-testid=home-storage-no-limit]') !== null"),
+        ];
+        foreach (var (screen, limit, shown) in states)
+        {
+            await _library!.SetMemberLimitAsync(limit, _token);
+            if (await ReachAsync(screen, async () =>
+                {
+                    await _d.TapAsync("[data-testid=home-try-again]");
+                    return await _d.WaitConditionAsync(shown, TimeSpan.FromSeconds(15));
+                }))
+            {
+                await MeasureWithEndAsync(screen);
+            }
+        }
 
         await ReachAsync("connect-from-settings", async () =>
         {

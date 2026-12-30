@@ -21,7 +21,7 @@ namespace PhotoLibrary.VisualChecks.Checks;
 /// WebView's debug link (Playwright). The phone's Wi-Fi is not switched (decision Q6 of the plan).
 /// </para>
 /// <para>
-/// Steps: 1 connect and log in, chip "Server is on" on the three tabs, Settings' free space matches <c>server/status</c> called
+/// Steps: 1 connect and log in, chip "Server is on" on the three tabs, Settings' "Your storage" matches <c>server/status</c> called
 /// from this computer; 2 server stopped: chip off with the last-seen time within 35 s, the loaded grid stays, thumbnails that are
 /// asked for cannot load, a month that cannot load shows the calm text, no red box; 3 server back: chip on with no tap, the failed
 /// month and the empty thumbnails load by themselves; 4 silent server: off, and the app gives up after its 3 s limit; 5 fresh start
@@ -248,7 +248,7 @@ public sealed class PhoneOnlineStatusCheck : IVisualCheck
         await d.OpenTabAsync("settings");
         await d.WaitAsync("home-user");
         run.Check(await WaitChipAsync("on", 10) is not null, "1. Settings: the chip says \"Server is on\"");
-        await CheckFreeSpaceAsync();
+        await CheckStorageAsync();
         await d.ShotAsync("1-settings-on");
         await d.OpenTabAsync("photos");
         // Wait until the pictures at the top are really on the screen: step 2 must show that a LOADED grid stays when the server stops.
@@ -437,7 +437,7 @@ public sealed class PhoneOnlineStatusCheck : IVisualCheck
         await AssertNoRedAsync("7 trash");
         await d.ShotAsync("7-trash-off");
         await d.OpenTabAsync("settings");
-        run.Check(await d.ExistsAsync("home-offline") && !await d.ExistsAsync("home-free-space"), "7. Settings while off: calm text, no free space");
+        run.Check(await d.ExistsAsync("home-offline") && !await d.ExistsAsync("home-storage"), "7. Settings while off: calm text, no storage numbers");
         var settingsStatus = await TryTextAsync("home-status");
         run.Check(settingsStatus is not null && settingsStatus.StartsWith("Server is off", StringComparison.Ordinal), $"7. Settings says it: \"{settingsStatus}\"");
         await AssertNoRedAsync("7 settings");
@@ -567,21 +567,23 @@ public sealed class PhoneOnlineStatusCheck : IVisualCheck
     private Task<bool> OnConnectOrLoginAsync() =>
         Page.EvaluateAsync<bool>("() => document.querySelector('[data-testid=connect-title], [data-testid=login-notice], input[type=password]') !== null");
 
-    private async Task CheckFreeSpaceAsync()
+    private async Task CheckStorageAsync()
     {
         var run = _run;
-        var shown = await WaitTextAsync("home-free-space", 10);
+        var shown = await WaitTextAsync("home-storage-used", 10);
         using var http = new HttpClient { BaseAddress = _server!.Address };
         await DevApi.LoginAsync(http, _credentials, _token);
         var status = await http.GetFromJsonAsync<ServerStatusResponse>("api/v1/server/status", _token)
             ?? throw new VisualCheckException("server/status gave no answer.");
-        var roomGb = status.RoomBytes / 1073741824.0;
+        var usedGb = status.UserUsedBytes / 1073741824.0;
         var maxMb = status.MaxUploadSizeBytes / 1048576;
-        run.Note($"server/status from this computer: room {roomGb:0.0} GB, largest file {maxMb:N0} MB, uploads accepted {status.UploadsAccepted}, limited by {status.LimitedBy}");
-        var read = shown is null ? null : OnlineStatusRules.ReadRoom(shown);
-        run.Check(read is not null, $"1. Settings shows the free space: \"{shown}\"");
-        run.Check(read is not null && read.Value.LargestFileMb == maxMb, "1. Settings' largest file is the one server/status tells");
-        run.Check(read is not null && Math.Abs(read.Value.FreeGb - roomGb) <= Math.Max(1.0, roomGb * 0.05), "1. Settings' free space is what server/status tells (within the rounding)");
+        run.Note($"server/status from this computer: used {usedGb:0.000} GB, limit {status.UserQuotaBytes?.ToString() ?? "none"}, largest file {maxMb:N0} MB");
+        var used = shown is null ? null : OnlineStatusRules.ReadUsedGb(shown);
+        run.Check(used is not null && Math.Abs(used.Value - usedGb) <= Math.Max(0.001, usedGb * 0.05), $"1. Settings' \"Your storage\" shows what server/status tells: \"{shown}\"");
+        run.Check(status.UserQuotaBytes is null && await _d.ExistsAsync("home-storage-no-limit") && !await _d.ExistsAsync("home-storage-bar"),
+            "1. A person without a limit sees \"No limit\" and no bar");
+        var largest = OnlineStatusRules.ReadLargestFileMb(await WaitTextAsync("home-largest-file", 10) ?? "");
+        run.Check(largest == maxMb, "1. Settings' largest file is the one server/status tells");
     }
 
     // =====================================================================================================================

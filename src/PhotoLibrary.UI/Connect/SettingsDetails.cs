@@ -2,12 +2,12 @@ using PhotoLibrary.UI.Auth;
 
 namespace PhotoLibrary.UI.Connect;
 
-/// <summary>What the Settings tab shows for the two things that need the server: who is logged in, and the free space.</summary>
+/// <summary>What the Settings tab shows for the two things that need the server: who is logged in, and "Your storage" (task 5.5).</summary>
 /// <param name="UserName">"Logged in as <c>UserName</c>", or null when it is not known (yet).</param>
 /// <param name="UserChecking">True: show "Checking who is logged in…" (the answer is on its way and the server is not known to be off).</param>
-/// <param name="Room">"120 GB free for your photos · largest file 4,096 MB", or null. Only while the server is on.</param>
+/// <param name="Storage">The storage bar and its lines, or null. Only while the server is on.</param>
 /// <param name="RoomChecking">True: show "Checking free space…" (the server is on and the answer is on its way).</param>
-public sealed record SettingsView(string? UserName, bool UserChecking, string? Room, bool RoomChecking);
+public sealed record SettingsView(string? UserName, bool UserChecking, StorageView? Storage, bool RoomChecking);
 
 /// <summary>
 /// The server part of the Settings tab (T20, finding 1). The page must open at once, also when the server is off: before, it waited for
@@ -25,7 +25,7 @@ public sealed class SettingsDetails(ApiClient api, ServerStatusClient status)
     private Task _loading = Task.CompletedTask;
     private bool _isLoading;
     private string? _userName;
-    private string? _room;
+    private StorageView? _storage;
 
     /// <summary>Raised (on any thread) when an answer came or the loading ended.</summary>
     public event Action? Changed;
@@ -71,6 +71,7 @@ public sealed class SettingsDetails(ApiClient api, ServerStatusClient status)
             }
 
             _isLoading = true;
+            _storage = null; // no old numbers while the new ones are on their way (task 5.5)
             _loading = Task.Run(LoadAsync);
         }
     }
@@ -81,11 +82,16 @@ public sealed class SettingsDetails(ApiClient api, ServerStatusClient status)
         lock (_lock)
         {
             var off = serverStatus == ServerStatus.Off;
+            if (off)
+            {
+                _storage = null; // nor after the server was off: they must be asked again
+            }
+
             return new SettingsView(
                 UserName: _userName,
                 UserChecking: _userName is null && _isLoading && !off,
-                Room: serverStatus == ServerStatus.On ? _room : null,
-                RoomChecking: serverStatus == ServerStatus.On && _room is null && _isLoading);
+                Storage: serverStatus == ServerStatus.On ? _storage : null,
+                RoomChecking: serverStatus == ServerStatus.On && _storage is null && _isLoading);
         }
     }
 
@@ -110,7 +116,7 @@ public sealed class SettingsDetails(ApiClient api, ServerStatusClient status)
             var answer = await status.GetAsync(CancellationToken.None);
             lock (_lock)
             {
-                _room = answer.Ok && answer.Value is { } value ? ServerStatusTexts.Room(value) : null;
+                _storage = answer.Ok && answer.Value is { } value ? StorageView.From(value) : null;
             }
         }
         catch (Exception exception) when (exception is HttpRequestException or OperationCanceledException)

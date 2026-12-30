@@ -60,19 +60,24 @@ public static partial class OnlineStatusRules
         return Math.Min(difference, 24 * 60 - difference) <= minutes;
     }
 
-    /// <summary>"286 GB free for your photos · largest file 4,096 MB" → (286, 4096), or null when the text has another shape.</summary>
-    public static (double FreeGb, long LargestFileMb)? ReadRoom(string text)
+    /// <summary>"2.5 GB used" → 2.5, "512 MB used" → 0.5 (the "Your storage" line of a person without a limit, task 5.5), or null for another text.</summary>
+    public static double? ReadUsedGb(string text)
     {
-        var match = RoomRegex().Match(text.Trim());
+        var match = UsedRegex().Match(text.Trim());
         if (!match.Success)
         {
             return null;
         }
 
-        var free = double.Parse(match.Groups["n"].Value, CultureInfo.InvariantCulture);
-        var gb = match.Groups["u"].Value == "GB" ? free : free / 1024;
-        var largest = long.Parse(match.Groups["max"].Value.Replace(",", "", StringComparison.Ordinal), CultureInfo.InvariantCulture);
-        return (gb, largest);
+        var used = double.Parse(match.Groups["n"].Value, CultureInfo.InvariantCulture);
+        return match.Groups["u"].Value == "GB" ? used : used / 1024;
+    }
+
+    /// <summary>"Largest file: 4,096 MB" → 4096, or null when the text has another shape.</summary>
+    public static long? ReadLargestFileMb(string text)
+    {
+        var match = LargestRegex().Match(text.Trim());
+        return match.Success ? long.Parse(match.Groups["max"].Value.Replace(",", "", StringComparison.Ordinal), CultureInfo.InvariantCulture) : null;
     }
 
     /// <summary>How many lines of a server's log are a request for <c>server/info</c> (the "who are you?" question).</summary>
@@ -92,6 +97,9 @@ public static partial class OnlineStatusRules
     [GeneratedRegex(@"(?<h>\d{1,2}):(?<m>\d{2})(?: ?(?<ap>[AaPp][Mm]))?")]
     private static partial Regex ClockRegex();
 
-    [GeneratedRegex(@"^(?<n>[\d.,]+) (?<u>GB|MB) free for your photos · largest file (?<max>[\d,]+) MB$")]
-    private static partial Regex RoomRegex();
+    [GeneratedRegex(@"^(?<n>[\d.,]+) (?<u>GB|MB) used$")]
+    private static partial Regex UsedRegex();
+
+    [GeneratedRegex(@"^Largest file: (?<max>[\d,]+) MB$")]
+    private static partial Regex LargestRegex();
 }

@@ -76,22 +76,17 @@ public sealed class PhoneOnlineStatusTests
     }
 
     [Theory]
-    [InlineData("286 GB free for your photos · largest file 4,096 MB", 286.0, 4096)]
-    [InlineData("4.5 GB free for your photos · largest file 100 MB", 4.5, 100)]
-    [InlineData("512 MB free for your photos · largest file 100 MB", 0.5, 100)]
-    public void TheFreeSpaceLine_IsRead(string text, double gb, long largestMb)
-    {
-        var room = OnlineStatusRules.ReadRoom(text);
-
-        Assert.NotNull(room);
-        Assert.Equal(gb, room.Value.FreeGb, 3);
-        Assert.Equal(largestMb, room.Value.LargestFileMb);
-    }
+    [InlineData("286 GB used", 286.0)]
+    [InlineData("4.5 GB used", 4.5)]
+    [InlineData("512 MB used", 0.5)]
+    public void TheUsedLine_IsRead(string text, double gb) => Assert.Equal(gb, OnlineStatusRules.ReadUsedGb(text)!.Value, 3);
 
     [Fact]
-    public void AnotherFreeSpaceText_IsNotRead()
+    public void TheLargestFileLine_IsRead_AndOtherTextsAreNot()
     {
-        Assert.Null(OnlineStatusRules.ReadRoom("Your server is not accepting uploads now"));
+        Assert.Equal(4096, OnlineStatusRules.ReadLargestFileMb("Largest file: 4,096 MB"));
+        Assert.Null(OnlineStatusRules.ReadLargestFileMb("Your server is not accepting uploads now"));
+        Assert.Null(OnlineStatusRules.ReadUsedGb("30 GB of 65 GB used"));
     }
 
     [Fact]

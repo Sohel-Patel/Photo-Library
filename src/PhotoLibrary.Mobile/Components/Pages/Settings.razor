@@ -15,7 +15,7 @@
 @* The Settings tab (the home screen of task 3.2 before the photos came): which server, who is logged in, is it on, how much
    room it has, Change server, Log out. The test ids still start with "home-": check 3.2 knows them.
    T20 (finding 1): the page is drawn AT ONCE. Nothing here waits for the server before the first draw (OnInitialized, not
-   OnInitializedAsync): the user name and the free space say "Checking…" until SettingsDetails has the answers, and the
+   OnInitializedAsync): the user name and the storage say "Checking…" until SettingsDetails has the answers, and the
    "server is off" text shows as soon as the watch knows. TabsLayout has already checked "is there a server and a login?". *@
 @{
     var view = _details.View(Watch.Status);
@@ -46,10 +46,6 @@
         {
             <p class="hint" data-testid="home-offline">You are still logged in. This works again when your server is back.</p>
         }
-        else if (view.Room is not null)
-        {
-            <p class="hint" data-testid="home-free-space">@view.Room</p>
-        }
         else if (view.RoomChecking)
         {
             <p class="hint" data-testid="home-free-space-checking">@SettingsDetails.CheckingRoom</p>
@@ -57,6 +53,42 @@
 
         <button type="button" class="button-secondary" data-testid="home-try-again" disabled="@_busy" @onclick="CheckNowAsync">Check now</button>
     </div>
+
+    @* "Your storage" (task 5.5): only with fresh numbers from a server that is on (SettingsDetails). Every warning is also
+       said in words, so nothing is told by the bar's colour alone. *@
+    @if (view.Storage is { } storage)
+    {
+        <section class="storage" data-testid="home-storage" aria-labelledby="storage-title">
+            <h2 id="storage-title">@StorageView.Title</h2>
+            @if (storage.BarPercent is { } percent)
+            {
+                <div class="storage-bar @(storage.BarWarning ? "storage-bar-warning" : null)" data-testid="home-storage-bar"
+                     role="progressbar" aria-labelledby="storage-title" aria-valuemin="0" aria-valuemax="100"
+                     aria-valuenow="@percent" aria-valuetext="@($"{storage.Used}, {storage.Free}")">
+                    <span style="width: @(percent)%"></span>
+                </div>
+            }
+            <p data-testid="home-storage-used">@storage.Used</p>
+            @if (storage.Free is not null)
+            {
+                <p data-testid="home-storage-free">@storage.Free</p>
+            }
+            @if (storage.NoLimit is not null)
+            {
+                <p data-testid="home-storage-no-limit">@storage.NoLimit</p>
+            }
+            @if (storage.Warning is not null)
+            {
+                <p class="storage-warning" data-testid="home-storage-warning">@storage.Warning</p>
+            }
+            @if (storage.ServerNote is not null)
+            {
+                <p class="storage-warning" data-testid="home-storage-server">@storage.ServerNote</p>
+            }
+            <p class="hint" data-testid="home-largest-file">@storage.LargestFile</p>
+            <p class="hint">@StorageView.TrashNote</p>
+        </section>
+    }
 
     <div class="button-row">
         <button type="button" class="button-secondary" data-testid="change-server" @onclick="ChangeServer">Change server</button>

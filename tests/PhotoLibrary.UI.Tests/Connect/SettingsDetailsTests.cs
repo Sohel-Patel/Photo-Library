@@ -61,7 +61,7 @@ public sealed class SettingsDetailsTests : IDisposable
         var view = details.View(ServerStatus.On);
         Assert.Equal(FakeServer.UserName, view.UserName);
         Assert.False(view.UserChecking);
-        Assert.Equal(ServerStatusTexts.Room(_app.Server.Status), view.Room);
+        Assert.Equal(StorageView.From(_app.Server.Status), view.Storage);
         Assert.False(view.RoomChecking);
         Assert.True(changes >= 1); // the page was told to draw again
     }
@@ -127,6 +127,27 @@ public sealed class SettingsDetailsTests : IDisposable
 
         Assert.Equal(2, MeCalls);
         Assert.Equal(FakeServer.UserName, details.View(ServerStatus.On).UserName);
+    }
+
+    [Fact]
+    public async Task OldNumbers_AreNeverShownAgain_WhileTheNewOnesAreNotThere()
+    {
+        var details = await LoggedInDetailsAsync();
+        details.Start();
+        _hold.Release();
+        await details.Loading;
+        Assert.NotNull(details.View(ServerStatus.On).Storage);
+
+        Assert.Null(details.View(ServerStatus.Off).Storage); // the server went off
+        Assert.Null(details.View(ServerStatus.On).Storage);  // and is back, but has not been asked again
+
+        details.Start();
+        await details.Loading;
+        _app.Server.IsDown = true;
+        details.Start(); // "Check now" and nobody answers
+        await details.Loading;
+
+        Assert.Null(details.View(ServerStatus.On).Storage);
     }
 
     [Fact]
