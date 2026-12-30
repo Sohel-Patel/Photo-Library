@@ -138,6 +138,13 @@ public sealed partial class ScreenFitCheck
             return;
         }
 
+        // Every pretend phone gets the login's saved settings back, and on a new install they hold "Camera only". A tap on the choice
+        // that is already chosen asks nothing, so "Everything" is chosen first.
+        if (await _d.Page.EvaluateAsync<bool>("() => document.querySelector('[data-testid=backup-choice-camera]')?.checked === true"))
+        {
+            await ChooseAsync("everything", "question-back-up-everything");
+        }
+
         await ChooseAsync("camera", "question-camera-only");
         await _d.Page.EvaluateAsync("() => window.scrollTo(0, 0)"); // the warning card at the top is in the picture
         var warning = await _d.Page.EvaluateAsync<bool>("() => document.querySelector('[data-testid=backup-card]')?.getAttribute('data-no-camera-photos') === 'true'");
