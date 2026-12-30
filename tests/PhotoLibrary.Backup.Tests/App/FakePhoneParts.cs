@@ -67,6 +67,20 @@ internal sealed class FakeSettings : IBackupSettings
     public bool HasChoice => _choice is not null;
 
     public bool ShowNewChoiceNote { get; set; }
+
+    private bool? _autoBackup;
+
+    public bool AutoBackup
+    {
+        get => _autoBackup ?? false;
+        set => _autoBackup = value;
+    }
+
+    public bool HasAutoBackup => _autoBackup is not null;
+
+    public bool ShowAutoBackupNote { get; set; }
+
+    public IReadOnlySet<ReminderReason> RemindedFor { get; set; } = new HashSet<ReminderReason>();
 }
 
 /// <summary>The pretend stay-awake locks: counts every take and every let-go, and notes a let-go of a lock that was not held.</summary>

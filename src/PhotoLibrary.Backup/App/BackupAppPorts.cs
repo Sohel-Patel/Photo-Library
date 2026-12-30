@@ -99,6 +99,30 @@ public interface IBackupSettings
 
     /// <summary>The Backup tab still has to show "New: choose what to back up" (a phone that updated).</summary>
     bool ShowNewChoiceNote { get; set; }
+
+    /// <summary>Automatic backup (task 5.3). Off while nothing is saved.</summary>
+    bool AutoBackup { get; set; }
+
+    /// <summary>True once "automatic backup" is saved (<see cref="AutoBackupStart.DecideOnce"/>).</summary>
+    bool HasAutoBackup { get; }
+
+    /// <summary>The Backup tab still has to show "New: automatic backup" (a phone that updated).</summary>
+    bool ShowAutoBackupNote { get; set; }
+
+    /// <summary>What the person was told already since the last full backup (<see cref="ReminderRules"/>).</summary>
+    IReadOnlySet<ReminderReason> RemindedFor { get; set; }
+}
+
+/// <summary>
+/// Android's background jobs for the automatic backup (task 5.3): one about every hour and one soon after a new photo. Planning them again when
+/// they are planned already is fine. Neither call may throw.
+/// </summary>
+public interface IAutoBackupPlan
+{
+    /// <param name="wifiOnly">Android starts the jobs only on a network that costs nothing.</param>
+    void Plan(bool wifiOnly);
+
+    void Remove();
 }
 
 /// <summary>

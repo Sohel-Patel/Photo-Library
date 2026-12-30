@@ -24,6 +24,9 @@ public sealed class PreferencesBackupSettings : IBackupSettings
     private const string WifiOnlyKey = "backup.wifi-only";
     private const string ChoiceKey = "backup.choice";
     private const string NewChoiceNoteKey = "backup.choice-note";
+    private const string AutoBackupKey = "backup.auto";
+    private const string AutoBackupNoteKey = "backup.auto-note";
+    private const string RemindedForKey = "backup.reminded-for";
 
     public BackupChoice Choice
     {
@@ -39,13 +42,34 @@ public sealed class PreferencesBackupSettings : IBackupSettings
         set => Preferences.Default.Set(NewChoiceNoteKey, value);
     }
 
+    public bool AutoBackup
+    {
+        get => Preferences.Default.Get(AutoBackupKey, false);
+        set => Preferences.Default.Set(AutoBackupKey, value);
+    }
+
+    public bool HasAutoBackup => Preferences.Default.ContainsKey(AutoBackupKey);
+
+    public bool ShowAutoBackupNote
+    {
+        get => Preferences.Default.Get(AutoBackupNoteKey, false);
+        set => Preferences.Default.Set(AutoBackupNoteKey, value);
+    }
+
+    public IReadOnlySet<ReminderReason> RemindedFor
+    {
+        get => ReminderRules.FromText(Preferences.Default.Get(RemindedForKey, ""));
+        set => Preferences.Default.Set(RemindedForKey, ReminderRules.ToText(value));
+    }
+
     /// <summary>
-    /// Saves the starting choice at the first start that has none (task 5.2d; the rule is <see cref="BackupChoiceRules"/>). Call it at every
-    /// app start before anything is saved: what is saved already counts as "this app was used before".
+    /// Saves the starting choice (task 5.2d; the rule is <see cref="BackupChoiceRules"/>) and the starting automatic backup (task 5.3;
+    /// <see cref="AutoBackupStart"/>) at the first start that has none. Call it at every app start before anything is saved: what is saved
+    /// already counts as "this app was used before".
     /// </summary>
     public void DecideChoiceAtStart()
     {
-        if (HasChoice)
+        if (HasChoice && HasAutoBackup)
         {
             return;
         }
@@ -69,6 +93,9 @@ public sealed class PreferencesBackupSettings : IBackupSettings
         var hasSavedData = Preferences.Default.ContainsKey("server.address")
             || Preferences.Default.ContainsKey(WifiOnlyKey)
             || File.Exists(Path.Combine(FileSystem.AppDataDirectory, "backup", "list.db"));
+
+        // A phone with a choice already was used before, whatever Android says about its install.
+        AutoBackupStart.DecideOnce(this, HasChoice ? InstallKind.Updated : BackupChoiceRules.KindOf(firstInstall, lastUpdate, hasSavedData));
         BackupChoiceRules.DecideOnce(this, firstInstall, lastUpdate, hasSavedData);
     }
 
