@@ -97,7 +97,7 @@ public sealed class PhonePairing(
         var result = await session.PairAsync(link.Code, deviceName, endOldLogin: keepOldLoginUntilPaired, cancellationToken);
         if (!result.Succeeded && keepOldLoginUntilPaired && old is not null)
         {
-            await connection.SaveAsync(old, cancellationToken); // the address too goes back to how it was
+            await connection.PutBackAsync(old, cancellationToken); // the address too goes back to how it was
         }
 
         return result.Problem switch

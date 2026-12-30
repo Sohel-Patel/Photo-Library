@@ -41,6 +41,14 @@ public sealed class ServerAddressTests
     }
 
     [Fact]
+    public void TypedHttpsAddressOfTheHomeNetwork_WithoutPort_UsesTheServersEncryptedPort()
+    {
+        Assert.Equal("https://192.168.1.20:5443/", ServerAddress.Parse("https://192.168.1.20").Address?.AbsoluteUri);
+        Assert.Equal("https://192.168.1.20/", ServerAddress.Parse("https://192.168.1.20:443").Address?.AbsoluteUri); // typed: kept
+        Assert.Equal("https://192.168.1.20/", ServerAddress.ParseFromCode("https://192.168.1.20").Address?.AbsoluteUri); // a QR code means what it says
+    }
+
+    [Fact]
     public void PastedLinkWithAPath_KeepsOnlyTheServerPart()
     {
         var result = ServerAddress.Parse("http://192.168.1.20:5080/login?returnUrl=%2F#top");
@@ -97,6 +105,7 @@ public sealed class ServerAddressTests
         using var json = JsonDocument.Parse(File.ReadAllText(settings));
 
         Assert.Equal(ServerAddress.DefaultPort, json.RootElement.GetProperty("Port").GetInt32());
+        Assert.Equal(ServerAddress.DefaultHttpsPort, json.RootElement.GetProperty("HttpsPort").GetInt32());
     }
 
     private static string RepoRoot()

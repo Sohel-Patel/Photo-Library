@@ -179,6 +179,15 @@ public sealed class PhoneConnectTests : IDisposable
         Assert.Equal(1, server.Requests);
     }
 
+    [Theory]
+    [InlineData("  imeControlTarget\n    reason=Transition flags=3 display=0\n  mCurrentFocus=null", true)]
+    [InlineData("  mCurrentFocus=Window{b46c31e u0 com.google.android.apps.nexuslauncher}", false)]
+    [InlineData("", false)]
+    public void StoppingTheApp_WaitsWhileAndroidIsStillClosingItsWindow(string dumpsysWindow, bool changing)
+    {
+        Assert.Equal(changing, PhoneApp.IsWindowChanging(dumpsysWindow));
+    }
+
     private static Dictionary<string, byte[]> Files(params (string Name, string Content)[] files) =>
         files.ToDictionary(file => file.Name, file => Encoding.UTF8.GetBytes(file.Content));
 }

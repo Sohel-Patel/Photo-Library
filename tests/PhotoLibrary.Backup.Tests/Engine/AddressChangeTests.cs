@@ -141,6 +141,8 @@ public sealed class AddressChangeTests
     {
         private SavedServer? _saved;
 
+        public Task<string?> ReadMarkAsync(Guid serverId, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
+
         public Task<SavedServer?> ReadAsync(CancellationToken cancellationToken) => Task.FromResult(_saved);
 
         public Task SaveAsync(SavedServer server, CancellationToken cancellationToken)

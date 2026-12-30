@@ -95,8 +95,24 @@ public sealed class PhoneApp(Adb adb)
     /// </summary>
     public Task StartAsync(CancellationToken cancellationToken) => OpenFromLauncherAsync(cancellationToken);
 
-    public Task StopAsync(CancellationToken cancellationToken) =>
-        adb.RunAsync(["shell", "am", "force-stop", PackageId], cancellationToken);
+    /// <summary>
+    /// Stops the app and waits until Android has finished closing its window (about half a second). A start in the middle of that closing can crash
+    /// the new process inside Android itself, before any code of the app runs ("Activity client record must not be null ... TopResumedActivityChangeItem",
+    /// Android 16, seen in task 5.4c: the check had started the app 178 ms after stopping it). When Android does not finish in 10 seconds the check goes on.
+    /// </summary>
+    public async Task StopAsync(CancellationToken cancellationToken)
+    {
+        await adb.RunAsync(["shell", "am", "force-stop", PackageId], cancellationToken);
+        var stopAt = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+        while (IsWindowChanging(await adb.RunAsync(["shell", "dumpsys", "window"], cancellationToken)) && DateTime.UtcNow < stopAt)
+        {
+            await Task.Delay(100, cancellationToken);
+        }
+    }
+
+    /// <summary>Android is in the middle of opening or closing a window (Android 14 and newer say so in <c>dumpsys window</c>; older ones never do).</summary>
+    internal static bool IsWindowChanging(string dumpsysWindowOutput) =>
+        dumpsysWindowOutput.Contains("reason=Transition ", StringComparison.Ordinal);
 
     /// <summary>
     /// Deletes the app's saved settings (server address, login tokens) so the next start is a first start. The app must be

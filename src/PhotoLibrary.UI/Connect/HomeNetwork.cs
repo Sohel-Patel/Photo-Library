@@ -67,6 +67,10 @@ public sealed class HomeNetwork(IHostResolver resolver)
         return addresses.All(IsHomeAddress) ? HomeNetworkAnswer.Allowed : HomeNetworkAnswer.NotHomeNetwork;
     }
 
+    /// <summary>Is this address (http or https) in the home network? A name that nobody knows is not.</summary>
+    public async Task<bool> IsAtHomeAsync(Uri address, CancellationToken cancellationToken) =>
+        await CheckAsync(new UriBuilder(address) { Scheme = Uri.UriSchemeHttp }.Uri, cancellationToken) == HomeNetworkAnswer.Allowed;
+
     /// <summary>The address rule itself lives in <see cref="HomeAddressRules"/>: the server uses the same code for its pairing QR code.</summary>
     public static bool IsHomeAddress(IPAddress address) => HomeAddressRules.IsHomeAddress(address);
 }

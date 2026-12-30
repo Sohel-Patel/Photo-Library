@@ -85,7 +85,7 @@ public sealed class PhoneInvite(
         {
             if (keepOldLogin && old is not null)
             {
-                await connection.SaveAsync(old, cancellationToken); // the address too goes back to how it was
+                await connection.PutBackAsync(old, cancellationToken); // the address too goes back to how it was
             }
 
             return OnConnect(peek.Problem == InviteProblem.Refused ? InviteTexts.Refusal(peek.Message!) : peek.Message!);
@@ -127,7 +127,7 @@ public sealed class PhoneInvite(
         Clear();
         if (old is not null)
         {
-            await connection.SaveAsync(old, cancellationToken);
+            await connection.PutBackAsync(old, cancellationToken);
         }
     }
 

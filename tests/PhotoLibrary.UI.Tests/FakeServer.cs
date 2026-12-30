@@ -72,6 +72,15 @@ internal sealed class FakeServer(FakeTimeProvider deviceClock) : HttpMessageHand
     /// <summary>Addresses (<c>host:port</c>) that nobody answers at: a request to them fails as if that computer was off.</summary>
     public HashSet<string> UnreachableHosts { get; } = [];
 
+    /// <summary>The encrypted port that <c>server/info</c> names (task 5.4), or null.</summary>
+    public int? HttpsPort { get; set; }
+
+    /// <summary>Addresses (<c>host:port</c>) with an encrypted connection, and the key that the computer there shows (see <c>PretendTls</c>).</summary>
+    public Dictionary<string, byte[]> EncryptedAt { get; } = [];
+
+    /// <summary>Every look at a key of <see cref="EncryptedAt"/>, also the ones that ended there.</summary>
+    public List<string> Handshakes { get; } = [];
+
     /// <summary>Addresses (<c>host:port</c>) where <c>server/info</c> gives another server id (another computer behind that address).</summary>
     public Dictionary<string, Guid> ServerIdByHost { get; } = [];
 
@@ -267,6 +276,15 @@ internal sealed class FakeServer(FakeTimeProvider deviceClock) : HttpMessageHand
             throw new HttpRequestException("Nobody answers at " + request.RequestUri.Authority);
         }
 
+        if (request.RequestUri.Scheme == Uri.UriSchemeHttps
+            && EncryptedAt.ContainsKey(request.RequestUri.Authority)
+            && PhotoLibrary.UI.Connect.ServerKeyRouter.PinOf(request) is null)
+        {
+            // The system's own check: nobody signed this certificate.
+            throw new HttpRequestException(
+                "The SSL connection could not be established.", new System.Security.Authentication.AuthenticationException("The remote certificate is invalid."));
+        }
+
         Uris.Add(request.RequestUri);
         if (request.Headers.Authorization is not null)
         {
@@ -306,7 +324,8 @@ internal sealed class FakeServer(FakeTimeProvider deviceClock) : HttpMessageHand
                     "PhotoLibrary", "1.0.0", SetupDone, StorageReady: StorageFolder is not null, ServerName,
                     ServerId: StorageFolder is null
                         ? null // like the real server: no id in setup mode
-                        : ServerIdByHost.TryGetValue(request.RequestUri.Authority, out var hostId) ? hostId : ServerId));
+                        : ServerIdByHost.TryGetValue(request.RequestUri.Authority, out var hostId) ? hostId : ServerId,
+                    HttpsPort: HttpsPort));
 
             case "/api/v1/devices/pair":
                 var pair = await request.Content!.ReadFromJsonAsync<PairRequest>(cancellationToken);

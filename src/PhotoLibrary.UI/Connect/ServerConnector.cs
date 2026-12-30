@@ -16,16 +16,27 @@ public enum ConnectProblem
     NotSetUp,
     ServerTooOld,
     CertificateNotTrusted,
+
+    /// <summary>The server showed another key than the saved one (task 5.4c). Nothing was sent to it.</summary>
+    WrongKey,
+
+    /// <summary>The phone used this server encrypted before, and it does not answer that way now.</summary>
+    NotEncryptedAnyMore,
 }
 
 /// <summary>The result of looking at an address: the server's answer, or the problem with a message for the person.</summary>
-public sealed record ConnectResult(ConnectProblem Problem, string? Message, Uri? Address, ServerInfoResponse? Info)
+/// <param name="Key">The key (base64) that the server at <paramref name="Address"/> proved to have, for an encrypted connection of ours. Else null.</param>
+/// <param name="KeyIsNew">True when the phone saw this key now for the first time, so nobody checked it.</param>
+public sealed record ConnectResult(
+    ConnectProblem Problem, string? Message, Uri? Address, ServerInfoResponse? Info, string? Key = null, bool KeyIsNew = false)
 {
     public bool Succeeded => Problem == ConnectProblem.None;
 
     /// <summary>The server to remember. Only for a result that <see cref="Succeeded"/>.</summary>
     public SavedServer ToSavedServer() =>
-        Succeeded ? new SavedServer(Address!, Info!.ServerId!.Value, Info.ServerName) : throw new InvalidOperationException("The connection did not work.");
+        Succeeded
+            ? new SavedServer(Address!, Info!.ServerId!.Value, Info.ServerName, Key, Encrypted: Key is not null, KeyFromFirstContact: KeyIsNew)
+            : throw new InvalidOperationException("The connection did not work.");
 }
 
 /// <summary>The messages of the "Connect to your server" screen, in simple words.</summary>
@@ -41,6 +52,14 @@ public static class ConnectTexts
     public const string ServerTooOld = "This server is too old for the app. Update the server on the computer.";
 
     public const string CertificateNotTrusted = "The server's certificate is not trusted by this phone.";
+
+    /// <summary>The server at the address has another key than the one this phone saved.</summary>
+    public const string WrongKey =
+        "This server has another security key than the one this phone knows. Nothing was sent to it. " +
+        "If the server was reinstalled or moved, scan a new QR code from the server's web page.";
+
+    /// <summary>The phone used an encrypted connection with this server before. There is no "connect anyway".</summary>
+    public const string NotEncryptedAnyMore = "This server used an encrypted connection before. It does not answer with one now.";
 
     /// <summary>At start, another server answers at the saved address.</summary>
     public static string NotTheServerYouLoggedInTo(Uri address) =>
@@ -60,11 +79,19 @@ public sealed class ServerConnector
     private const int MaxAnswerBytes = 64 * 1024;
 
     private readonly HttpClient _http;
+    private readonly HomeNetwork _home;
     private readonly TimeProvider _time;
+    private readonly ServerConnection? _connection;
 
     /// <param name="network">The handler that really sends (in tests: the pretend server).</param>
-    public ServerConnector(HttpMessageHandler network, HomeNetwork home, TimeProvider time)
+    /// <param name="connection">
+    /// Knows which servers this phone used encrypted before. Without it (some tests) this class knows of none; <see cref="ServerConnection"/> then still
+    /// refuses to save a plain address for them.
+    /// </param>
+    public ServerConnector(HttpMessageHandler network, HomeNetwork home, TimeProvider time, ServerConnection? connection = null)
     {
+        _home = home;
+        _connection = connection;
         _http = new HttpClient(new HomeNetworkOnlyHandler(home) { InnerHandler = network }, disposeHandler: false)
         {
             // Our own limit is below (MaxAnswerBytes): this client has no answer bigger than the headers to wait for.
@@ -73,26 +100,160 @@ public sealed class ServerConnector
         _time = time;
     }
 
-    /// <summary>Reads what the person typed, then <see cref="ProbeAsync"/>.</summary>
+    /// <summary>
+    /// Reads what the person typed and asks the server there. When the server also has an encrypted port, the result is the encrypted address
+    /// (<see cref="EncryptAsync"/>), so the login already goes over it.
+    /// </summary>
     public async Task<ConnectResult> ConnectAsync(string? typed, CancellationToken cancellationToken)
     {
         var parsed = ServerAddress.Parse(typed);
-        return parsed.IsValid
-            ? await ProbeAsync(parsed.Address!, cancellationToken)
-            : Failed(ConnectProblem.NotAnAddress, parsed.Error!, null);
+        if (!parsed.IsValid)
+        {
+            return Failed(ConnectProblem.NotAnAddress, parsed.Error!, null);
+        }
+
+        var found = await ProbeAsync(parsed.Address!, cancellationToken);
+
+        // https typed, and the certificate is one that Android does not know: at home that is our own server, which makes its certificate by itself.
+        // (Android does not always say why a handshake failed, so "cannot reach" is looked at too.)
+        return found.Problem is ConnectProblem.CertificateNotTrusted or ConnectProblem.CannotReach
+            && parsed.Address!.Scheme == Uri.UriSchemeHttps
+            && await _home.IsAtHomeAsync(parsed.Address, cancellationToken)
+            ? await FirstContactAsync(parsed.Address, found, cancellationToken)
+            : await EncryptAsync(found, cancellationToken);
     }
+
+    /// <summary>
+    /// From a plain answer to the encrypted port of the same computer (task 5.4c). Everything after <c>server/info</c> (a login, a code) then goes there.
+    /// <list type="bullet">
+    /// <item>The phone used this server encrypted before: only the encrypted port with the same key will do. Otherwise the result is a problem,
+    /// never the plain address.</item>
+    /// <item>The phone knows the key from its login (task 4.9d): the encrypted port must show this key.</item>
+    /// <item>The phone knows no key: it saves the one it sees (question H8). It says so in Settings.</item>
+    /// <item>The encrypted port does not answer (an old server, a firewall) and the phone never used it: the plain address stays, as before.</item>
+    /// </list>
+    /// </summary>
+    public async Task<ConnectResult> EncryptAsync(ConnectResult found, CancellationToken cancellationToken)
+    {
+        if (!found.Succeeded || found.Key is not null)
+        {
+            return found;
+        }
+
+        var id = found.Info!.ServerId!.Value;
+        var mark = await ReadMarkAsync(id, cancellationToken);
+        if (found.Address!.Scheme == Uri.UriSchemeHttps)
+        {
+            // Android itself trusts the certificate (an internet name). Good enough, unless the phone knows the server's own key.
+            return mark is null ? found : await AtMarkedServerAsync(found.Address, id, mark, cancellationToken);
+        }
+
+        var https = EncryptedAddress(found.Address, found.Info.HttpsPort);
+        if (mark is not null)
+        {
+            return https is null
+                ? Failed(ConnectProblem.NotEncryptedAnyMore, ConnectTexts.NotEncryptedAnyMore, found.Address)
+                : await AtMarkedServerAsync(https, id, mark, cancellationToken);
+        }
+
+        if (https is null)
+        {
+            return found;
+        }
+
+        var known = KnownKeyOf(id);
+        var key = known ?? await ReadKeyAsync(https, cancellationToken);
+        if (key is null)
+        {
+            return found; // it does not answer there: plain, as before
+        }
+
+        var encrypted = await ProbeAsync(https, cancellationToken, ServerTrust.QuestionTimeout, key);
+        return encrypted switch
+        {
+            { Succeeded: true, Info.ServerId: { } shown } when shown == id => encrypted with { KeyIsNew = known is null },
+            { Problem: ConnectProblem.WrongKey } => encrypted,
+            _ => found,
+        };
+    }
+
+    /// <summary>The https address of the same computer, or null when the server named no usable port.</summary>
+    public static Uri? EncryptedAddress(Uri plain, int? httpsPort) =>
+        httpsPort is > 0 and <= 65535 and var port ? new UriBuilder(Uri.UriSchemeHttps, plain.Host, port).Uri : null;
+
+    /// <summary>
+    /// The key (base64) of the server at an https address, or null when nobody answers there with a key that a PhotoLibrary server can have. The
+    /// connection always ends in the handshake: no request reaches the server.
+    /// </summary>
+    public async Task<string?> ReadKeyAsync(Uri address, CancellationToken cancellationToken)
+    {
+        using var timeLimit = new CancellationTokenSource(ServerTrust.QuestionTimeout, _time);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeLimit.Token);
+        var shown = new ShownKey();
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(address, "api/v1/server/info"));
+            ServerKeyRouter.ReadKeyInto(request, shown);
+            using var _ = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, linked.Token);
+            return null; // an answer without a refused handshake: not our way of looking at a key
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return null;
+        }
+        catch (HttpRequestException)
+        {
+            return shown.Value is { } key && ServerKeyPin.IsUsable(key) ? Convert.ToBase64String(key) : null;
+        }
+    }
+
+    /// <summary>A typed https address of the home network, with a certificate that only our own server can have made.</summary>
+    private async Task<ConnectResult> FirstContactAsync(Uri https, ConnectResult withoutOurCheck, CancellationToken cancellationToken)
+    {
+        if (await ReadKeyAsync(https, cancellationToken) is not { } key)
+        {
+            return withoutOurCheck;
+        }
+
+        var found = await ProbeAsync(https, cancellationToken, key: key);
+        if (!found.Succeeded)
+        {
+            return found;
+        }
+
+        var id = found.Info!.ServerId!.Value;
+        var known = await ReadMarkAsync(id, cancellationToken) ?? KnownKeyOf(id);
+        return known is null || known == key
+            ? found with { KeyIsNew = known is null }
+            : Failed(ConnectProblem.WrongKey, ConnectTexts.WrongKey, https);
+    }
+
+    private async Task<ConnectResult> AtMarkedServerAsync(Uri https, Guid id, string mark, CancellationToken cancellationToken)
+    {
+        var found = await ProbeAsync(https, cancellationToken, key: mark);
+        return found is { Succeeded: true, Info.ServerId: { } shown } && shown == id ? found
+            : found.Problem == ConnectProblem.WrongKey ? found
+            : Failed(ConnectProblem.NotEncryptedAnyMore, ConnectTexts.NotEncryptedAnyMore, https);
+    }
+
+    private async Task<string?> ReadMarkAsync(Guid id, CancellationToken cancellationToken) =>
+        _connection is null ? null : await _connection.ReadMarkAsync(id, cancellationToken);
+
+    private string? KnownKeyOf(Guid id) => _connection?.Current is { } current && current.ServerId == id ? current.PublicKey : null;
 
     /// <summary>
     /// Asks <c>server/info</c> at the address. <paramref name="limit"/> is how long the server may take; none given:
     /// <see cref="Timeout"/> (5 s, the Connect screen). The regular "is it on?" question of the app uses a shorter one.
+    /// <paramref name="key"/>: only a server with this key gets the question (https only).
     /// </summary>
-    public async Task<ConnectResult> ProbeAsync(Uri address, CancellationToken cancellationToken, TimeSpan? limit = null)
+    public async Task<ConnectResult> ProbeAsync(Uri address, CancellationToken cancellationToken, TimeSpan? limit = null, string? key = null)
     {
         using var timeLimit = new CancellationTokenSource(limit ?? Timeout, _time);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeLimit.Token);
         try
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(address, "api/v1/server/info"));
+            ServerKeyRouter.UsePin(request, key);
             using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, linked.Token);
 
             // 503 = "the server is there, but not working right now" (task 4.2b: its library disk is missing, or it is another
@@ -109,7 +270,8 @@ public sealed class ServerConnector
                 return Judge(address, null);
             }
 
-            return Judge(address, await ReadInfoAsync(response, linked.Token));
+            var judged = Judge(address, await ReadInfoAsync(response, linked.Token));
+            return judged.Succeeded ? judged with { Key = key } : judged;
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -118,6 +280,10 @@ public sealed class ServerConnector
         catch (PlainHttpNotAllowedException)
         {
             return Failed(ConnectProblem.PlainHttpOnInternet, HomeNetwork.PlainHttpMessage, address);
+        }
+        catch (WrongServerKeyException)
+        {
+            return Failed(ConnectProblem.WrongKey, ConnectTexts.WrongKey, address);
         }
         catch (HttpRequestException exception) when (IsCertificateProblem(exception))
         {

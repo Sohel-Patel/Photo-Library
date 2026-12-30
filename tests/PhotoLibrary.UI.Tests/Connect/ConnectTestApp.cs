@@ -11,11 +11,20 @@ internal sealed class MemoryServerStore : IServerStore
 {
     public SavedServer? Saved { get; set; }
 
+    public Dictionary<Guid, string> Marks { get; } = [];
+
+    public Task<string?> ReadMarkAsync(Guid serverId, CancellationToken cancellationToken) => Task.FromResult(Marks.GetValueOrDefault(serverId));
+
     public Task<SavedServer?> ReadAsync(CancellationToken cancellationToken) => Task.FromResult(Saved);
 
     public Task SaveAsync(SavedServer server, CancellationToken cancellationToken)
     {
         Saved = server;
+        if (server.Pin is { } key)
+        {
+            Marks[server.ServerId] = key;
+        }
+
         return Task.CompletedTask;
     }
 
@@ -77,10 +86,11 @@ internal sealed class ConnectTestApp : IDisposable
     public ConnectTestApp()
     {
         Server = new FakeServer(Clock) { ServerName = "Home PC" };
-        Recorder = new RecordingHandler { InnerHandler = Server };
+        Network = new ServerKeyRouter(Server, isMyServer => new PretendTls(Server, isMyServer));
+        Recorder = new RecordingHandler { InnerHandler = Network };
         Home = new HomeNetwork(Resolver);
         Connection = new ServerConnection(ServerStore);
-        Connector = new ServerConnector(Server, Home, Clock);
+        Connector = new ServerConnector(Network, Home, Clock, Connection);
         Trust = new ServerTrust(Connection, Connector);
         Session = new AuthSession(NewClient(), TokenStore, new NoCrossTabLock(), Clock, () => 0, PhotoLibrary.Contracts.Auth.LoginClients.Phone); // the phone app's session
         Switcher = new ServerSwitcher(Connection, Connector, Session);
@@ -92,6 +102,9 @@ internal sealed class ConnectTestApp : IDisposable
     public FakeTimeProvider Clock { get; } = new(new DateTimeOffset(2026, 12, 7, 10, 0, 0, TimeSpan.Zero));
 
     public FakeServer Server { get; }
+
+    /// <summary>The app's last handler: plain requests go straight to the pretend server, encrypted ones through its "handshake".</summary>
+    public ServerKeyRouter Network { get; }
 
     public RecordingHandler Recorder { get; }
 

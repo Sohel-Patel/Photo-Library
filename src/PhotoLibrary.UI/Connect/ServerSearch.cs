@@ -36,7 +36,10 @@ internal static class ServerSearch
             {
                 if (probe.Info!.ServerId == serverId)
                 {
-                    return new ServerSearchResult(probe, null);
+                    // The server also has an encrypted port (task 5.4c): the code must go there. A server that this phone used encrypted before is
+                    // never used without it, whatever address the code names.
+                    var encrypted = await connector.EncryptAsync(probe, cancellationToken);
+                    return encrypted.Succeeded ? new ServerSearchResult(encrypted, null) : new ServerSearchResult(null, encrypted.Message);
                 }
 
                 sawOtherServer = true;

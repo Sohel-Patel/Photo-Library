@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net;
 using System.Text.RegularExpressions;
 
 namespace PhotoLibrary.UI.Connect;
@@ -16,7 +17,8 @@ public sealed record ServerAddressResult(Uri? Address, string? Error)
 /// <summary>
 /// Turns what the person typed on the "Connect to your server" screen into a clean server address.
 /// <list type="bullet">
-/// <item>no scheme: <c>http://</c>; no port: <see cref="DefaultPort"/> for http (an https address keeps the normal https port);</item>
+/// <item>no scheme: <c>http://</c>; no port: <see cref="DefaultPort"/> for http; for https <see cref="DefaultHttpsPort"/> when the address is a number of
+/// the home network (task 5.4c), else the normal https port;</item>
 /// <item>a pasted link with a path (<c>http://192.168.1.20:5080/login</c>) is cut to the server part;</item>
 /// <item>anything that is not a plain http or https address of a host (other schemes, a user name and password in
 /// the address, port 0, spaces) is refused.</item>
@@ -30,11 +32,20 @@ public static partial class ServerAddress
     /// </summary>
     public const int DefaultPort = 5080;
 
+    /// <summary>The server's default port for encrypted connections (<c>HttpsPort</c> in the server's appsettings.json; a test compares them).</summary>
+    public const int DefaultHttpsPort = 5443;
+
     public const string Example = "192.168.1.20:5080";
 
     public const string NotAnAddressMessage = "This is not a server address. Example: " + Example;
 
-    public static ServerAddressResult Parse(string? typed)
+    /// <summary>Reads what a person typed.</summary>
+    public static ServerAddressResult Parse(string? typed) => Read(typed, homeHttpsPort: DefaultHttpsPort);
+
+    /// <summary>Reads an address from a QR code. The server wrote it, so https without a port really means the normal https port.</summary>
+    public static ServerAddressResult ParseFromCode(string text) => Read(text, homeHttpsPort: null);
+
+    private static ServerAddressResult Read(string? typed, int? homeHttpsPort)
     {
         var text = typed?.Trim();
         if (string.IsNullOrEmpty(text))
@@ -58,7 +69,10 @@ public static partial class ServerAddress
 
         // Uri.Port says 80 for "http://host" and for "http://host:80". Only the text tells which one the person typed.
         var typedPort = TypedPort(text);
-        int? port = typedPort ?? (uri.Scheme == Uri.UriSchemeHttp ? DefaultPort : null);
+        int? port = typedPort
+            ?? (uri.Scheme == Uri.UriSchemeHttp ? DefaultPort
+                : IPAddress.TryParse(uri.DnsSafeHost, out var number) && HomeNetwork.IsHomeAddress(number) ? homeHttpsPort
+                : null);
         if (port is 0)
         {
             return ServerAddressResult.Refused(NotAnAddressMessage);

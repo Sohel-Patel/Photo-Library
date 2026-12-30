@@ -90,9 +90,6 @@ public sealed class ServerTrust
         DifferentServerFound?.Invoke(message);
     }
 
-    /// <summary>True when <paramref name="uri"/> goes to the server that is saved NOW (scheme, host and port).</summary>
-    public bool IsSavedServer(Uri uri) =>
-        _connection.Address is { } saved && uri.GetLeftPart(UriPartial.Authority) == saved.GetLeftPart(UriPartial.Authority);
 
     /// <summary>
     /// Raised after every real question to the server (app start, after a failed request, a network change, the app back on
@@ -236,7 +233,7 @@ public sealed class ServerTrust
             return TrustAnswer.CannotReach;
         }
 
-        var result = await _connector.ProbeAsync(saved.Address, CancellationToken.None, QuestionTimeout);
+        var result = await _connector.ProbeAsync(saved.Address, CancellationToken.None, QuestionTimeout, saved.Pin);
         var answer = result switch
         {
             { Succeeded: true, Info.ServerId: { } id } when id == saved.ServerId => TrustAnswer.Verified,

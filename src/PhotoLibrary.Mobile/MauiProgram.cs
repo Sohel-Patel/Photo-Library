@@ -68,7 +68,8 @@ public static class MauiProgram
 
         services.AddSingleton(_ => AppNetwork.CreateHandler());
         services.AddSingleton(services => new ServerConnector(
-            services.GetRequiredService<HttpMessageHandler>(), services.GetRequiredService<HomeNetwork>(), services.GetRequiredService<TimeProvider>()));
+            services.GetRequiredService<HttpMessageHandler>(), services.GetRequiredService<HomeNetwork>(), services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ServerConnection>())); // it knows which servers are "encrypted only" (task 5.4c)
         services.AddSingleton<ServerTrust>();
 
         // Login and refresh: no token handler in front (they need no token), but the same chain behind it.

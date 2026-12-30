@@ -19,7 +19,9 @@ public sealed class ServerAddressHandler(ServerConnection connection) : Delegati
 
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        var address = connection.Address ?? throw new HttpRequestException("No server has been chosen yet.");
+        // One look at the saved server for the whole request: its address and the key it must show belong together.
+        var saved = connection.Current ?? throw new HttpRequestException("No server has been chosen yet.");
+        var address = saved.Address;
         var uri = request.RequestUri ?? throw new HttpRequestException("The request has no address.");
 
         if (uri.IsAbsoluteUri && uri.Host == PlaceholderBase.Host)
@@ -32,6 +34,7 @@ public sealed class ServerAddressHandler(ServerConnection connection) : Delegati
             throw new HttpRequestException("This client only talks to the server that was chosen.");
         }
 
+        ServerKeyRouter.UsePin(request, saved.Pin);
         return base.SendAsync(request, cancellationToken);
     }
 }
@@ -77,15 +80,16 @@ public sealed class HomeNetworkOnlyHandler(HomeNetwork home) : DelegatingHandler
 /// <see cref="DifferentServerException"/>. A request that fails because the server cannot be reached makes the next request
 /// ask again.
 /// </summary>
-public sealed class ServerIdentityHandler(ServerTrust trust) : DelegatingHandler
+public sealed class ServerIdentityHandler(ServerTrust trust, ServerConnection connection) : DelegatingHandler
 {
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         await trust.EnsureVerifiedAsync(cancellationToken);
 
         // The saved address can change while a request is on its way through this chain (task 4.9d: the app found its server at a new address).
-        // The yes above is then about the NEW address, and this request still carries the old one: another computer may be there now.
-        if (!trust.IsSavedServer(request.RequestUri!))
+        // The yes above is then about the NEW address, and this request still carries the old one: another computer may be there now. The same question
+        // also keeps a request with a plain address, or with another key check, away from a server that is encrypted now (task 5.4c).
+        if (connection.Current is not { } now || !EncryptedOnlyRule.MaySend(now, request.RequestUri!, ServerKeyRouter.PinOf(request)))
         {
             throw new HttpRequestException("The server's address changed. The request was not sent.");
         }
@@ -142,7 +146,7 @@ public static class ServerHandlers
         {
             InnerHandler = new HomeNetworkOnlyHandler(home)
             {
-                InnerHandler = new ServerIdentityHandler(trust) { InnerHandler = network },
+                InnerHandler = new ServerIdentityHandler(trust, connection) { InnerHandler = network },
             },
         };
 }

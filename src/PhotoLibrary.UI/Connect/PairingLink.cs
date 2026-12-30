@@ -187,7 +187,7 @@ public sealed partial class PairingLink
             return null;
         }
 
-        return ServerAddress.Parse(text).Address;
+        return ServerAddress.ParseFromCode(text).Address;
     }
 
     [GeneratedRegex(@"^[\x21-\x7E]+$")]

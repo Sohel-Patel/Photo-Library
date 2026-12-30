@@ -30,6 +30,11 @@ public sealed class ServerSwitcher(ServerConnection connection, ServerConnector 
 
         if (old is not null && old.ServerId == server.ServerId)
         {
+            if (old.KeyFromFirstContact && old.PublicKey == server.PublicKey)
+            {
+                server = server with { KeyFromFirstContact = true }; // typing the address again does not check the key
+            }
+
             await connection.SaveAsync(server, cancellationToken); // new address and name, the login stays
             return ChooseOutcome.SameServerNewAddress;
         }
@@ -54,7 +59,7 @@ public sealed class ServerSwitcher(ServerConnection connection, ServerConnector 
         var old = connection.Current;
 
         var oldStillThere = old is not null
-            && await connector.ProbeAsync(old.Address, cancellationToken) is { Succeeded: true, Info.ServerId: { } id }
+            && await connector.ProbeAsync(old.Address, cancellationToken, key: old.Pin) is { Succeeded: true, Info.ServerId: { } id }
             && id == old.ServerId;
 
         if (oldStillThere)

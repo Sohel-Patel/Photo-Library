@@ -324,6 +324,8 @@ public sealed class AppBackupAccountTests
     {
         private SavedServer? _saved = saved;
 
+        public Task<string?> ReadMarkAsync(Guid serverId, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
+
         public Task<SavedServer?> ReadAsync(CancellationToken cancellationToken) => Task.FromResult(_saved);
 
         public Task SaveAsync(SavedServer server, CancellationToken cancellationToken)
