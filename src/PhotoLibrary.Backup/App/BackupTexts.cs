@@ -50,6 +50,11 @@ public static class BackupTexts
 
     public const string Stopped = "Backup stopped. It goes on from here next time.";
 
+    /// <summary>The end of a short automatic run with work left (task 5.3). Never "complete".</summary>
+    public const string GoesOnLater = "The automatic backup goes on later by itself.";
+
+    public const string ServerOffGoesOnLater = "Your server did not answer. The automatic backup tries again later by itself.";
+
     public const string StoppedByAndroidTimeLimit =
         "Android stops a backup after 6 hours. Tap Backup now to continue: it goes on where it stopped.";
 

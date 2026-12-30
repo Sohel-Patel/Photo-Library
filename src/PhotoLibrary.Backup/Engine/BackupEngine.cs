@@ -57,7 +57,9 @@ public sealed partial class BackupEngine
     /// Cancel <paramref name="cancellationToken"/> to Stop: the run ends as <see cref="BackupRunKind.Stopped"/> (it does not throw).
     /// </summary>
     /// <param name="choice">What is backed up (task 5.2). Items outside it are left alone: not read, not sent, and nothing is deleted anywhere.</param>
-    public async Task<BackupRunResult> RunAsync(BackupTarget target, BackupChoice choice, IProgress<BackupProgress>? progress, CancellationToken cancellationToken)
+    /// <param name="limits">How patient the run is (task 5.3b). Null: "Backup now", with the times of <see cref="BackupEngineOptions"/>.</param>
+    public async Task<BackupRunResult> RunAsync(
+        BackupTarget target, BackupChoice choice, IProgress<BackupProgress>? progress, CancellationToken cancellationToken, RunLimits? limits = null)
     {
         ArgumentNullException.ThrowIfNull(target);
 
@@ -68,7 +70,8 @@ public sealed partial class BackupEngine
 
         try
         {
-            return await RunOnceAsync(target, choice, progress, cancellationToken);
+            limits ??= new RunLimits(RunStarter.ByHand, _options.ServerWaitLimit, _options.PauseWaitLimit);
+            return await RunOnceAsync(target, choice, limits, progress, cancellationToken);
         }
         finally
         {
@@ -76,13 +79,19 @@ public sealed partial class BackupEngine
         }
     }
 
-    private async Task<BackupRunResult> RunOnceAsync(BackupTarget target, BackupChoice choice, IProgress<BackupProgress>? progress, CancellationToken cancellationToken)
+    private async Task<BackupRunResult> RunOnceAsync(
+        BackupTarget target, BackupChoice choice, RunLimits limits, IProgress<BackupProgress>? progress, CancellationToken stopToken)
     {
         using var reporter = new ProgressReporter(progress, _time, _options.ProgressInterval);
-        var run = new RunState(target, choice, reporter);
+        var run = new RunState(target, choice, limits, reporter);
+
+        // The end of the run's time stops it in the same clean way as Stop.
+        using var timeIsUp = new CancellationTokenSource(limits.Time ?? Timeout.InfiniteTimeSpan, _time);
+        using var either = CancellationTokenSource.CreateLinkedTokenSource(stopToken, timeIsUp.Token);
+        var cancellationToken = either.Token;
 
         // Written down even when the person pressed Stop a moment ago: every run leaves a line in the record.
-        run.RunId = await _store.BeginRunAsync(target, CancellationToken.None);
+        run.RunId = await _store.BeginRunAsync(target, CancellationToken.None, limits.StartedBy);
 
         var ownThread = _options.FingerprintThread is null ? new FingerprintThread() : null;
         run.Fingerprinter = new Fingerprinter(_media, _store, new FingerprintOptions
@@ -102,7 +111,7 @@ public sealed partial class BackupEngine
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            result = new BackupRunResult(BackupRunKind.Stopped, "Backup stopped. It goes on from here next time.");
+            result = Cancelled(limits);
         }
         catch (Exception exception)
         {
@@ -211,6 +220,12 @@ public sealed partial class BackupEngine
         !run.PendingIds.Contains(item.ItemId)
         && item.State != BackupItemState.TooBig
         && !(item.State == BackupItemState.NotAccepted && item.NotAcceptedReason == NotAcceptedReason.Type);
+
+    /// <summary>The result of a run that was cancelled: "stopped", or for an automatic run that nobody stopped on purpose, "goes on later".</summary>
+    internal static BackupRunResult Cancelled(RunLimits? limits) =>
+        limits is { StartedBy: RunStarter.Automatic } && limits.StoppedByPerson?.Invoke() != true
+            ? new BackupRunResult(BackupRunKind.TimeIsUp, BackupTexts.GoesOnLater)
+            : new BackupRunResult(BackupRunKind.Stopped, BackupTexts.Stopped);
 
     private static BackupRunResult End(BackupRunKind kind, string message) => new(kind, message);
 

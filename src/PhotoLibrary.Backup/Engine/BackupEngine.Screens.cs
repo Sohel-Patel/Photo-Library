@@ -26,7 +26,8 @@ public sealed partial class BackupEngine
         var runOfAnotherChoice = await _store.LastRunOfAnotherChoiceAsync(cancellationToken);
 
         // Never ended and not running now = the app was killed during it (or it was closed as "Interrupted" by a later start).
-        var interrupted = lastRun is not null && !IsRunning
+        // Only a backup by hand: Android ends automatic runs when it likes, that is no sign of a phone that stops backups (task 5.3).
+        var interrupted = lastRun is { StartedBy: RunStarter.ByHand } && !IsRunning
             && (lastRun.EndedUtc is null || lastRun.Result == BackupSummary.InterruptedResult);
 
         return new BackupSummary(

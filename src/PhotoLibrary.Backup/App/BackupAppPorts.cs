@@ -132,7 +132,8 @@ public interface IAutoBackupPlan
 /// </summary>
 public interface IBackupLocks
 {
-    void Acquire();
+    /// <param name="limit">Android lets the locks go by itself after this time, also when the app forgets it (automatic runs). Null: no limit.</param>
+    void Acquire(TimeSpan? limit);
 
     void Release();
 }

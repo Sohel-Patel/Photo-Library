@@ -58,6 +58,11 @@
                     <div class="backup-bar-fill" style="@(screen.Percent is { } fill ? $"width:{fill.ToString("0.#", CultureInfo.InvariantCulture)}%" : null)"></div>
                 </div>
                 <button type="button" class="button-secondary backup-button" data-testid="backup-stop" disabled="@(!screen.StopEnabled)" @onclick="StopBackup">@BackupTexts.StopButton</button>
+                @if (screen.CanStart)
+                {
+                    @* a short automatic backup is running: a tap makes it a normal one (task 5.3) *@
+                    <button type="button" class="backup-button" data-testid="backup-start" @onclick="StartBackup">@BackupTexts.BackupNowButton</button>
+                }
             }
             else
             {

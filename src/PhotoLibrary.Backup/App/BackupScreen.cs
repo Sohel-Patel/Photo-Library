@@ -129,7 +129,7 @@ public sealed record BackupScreen(
             Headline: checking ? BackupTexts.CheckingAccount : headline,
             Detail: checking ? null : detail,
             Percent: percent,
-            CanStart: !busy && whyNotStart is null,
+            CanStart: (!busy || status.IsAutomatic) && whyNotStart is null,
             StartNote: block is null || checking || block == StartBlock.CheckingPhotos ? null : BackupTexts.For(block.Value),
             NeedsPermissions: !permissions.AllowsBackup,
             ShowStop: busy,

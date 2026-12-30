@@ -16,10 +16,11 @@ internal sealed class RunEndedException(BackupRunResult result) : Exception(resu
 /// <summary>Everything one run knows and counts. One object per <c>RunAsync</c>; fields (not properties) where several threads add to them.</summary>
 internal sealed class RunState
 {
-    public RunState(BackupTarget target, BackupChoice choice, ProgressReporter progress)
+    public RunState(BackupTarget target, BackupChoice choice, RunLimits limits, ProgressReporter progress)
     {
         Target = target;
         Choice = choice;
+        Limits = limits;
         Progress = progress;
     }
 
@@ -27,6 +28,8 @@ internal sealed class RunState
 
     /// <summary>What the person wants backed up. Read once, at the start: every scan of this run uses the same choice.</summary>
     public BackupChoice Choice { get; }
+
+    public RunLimits Limits { get; }
 
     public ProgressReporter Progress { get; }
 

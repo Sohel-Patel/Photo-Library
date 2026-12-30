@@ -40,6 +40,10 @@ public enum BackupRunKind
 
     /// <summary>"Camera only" is chosen and the phone has photos or videos, but none in the camera folder (task 5.2). Never called "complete".</summary>
     NothingInChoice,
+
+    /// <summary>A short automatic run ended before everything was sent: its time was over, Android stopped it, or "Backup now" took over
+    /// (task 5.3). Nothing is wrong, and it is never called "complete": the next run goes on from the same byte.</summary>
+    TimeIsUp,
 }
 
 /// <summary>The end of one run: what happened, a plain sentence for the screen, and what was done.</summary>

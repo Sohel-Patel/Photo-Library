@@ -51,9 +51,10 @@ public sealed partial class BackupStore
 
     /// <summary>
     /// Writes down that a run starts. A run that never ended (the app was killed) is closed as "Interrupted" first, so the record
-    /// has no open rows except the one that is running now. Returns the run's number.
+    /// has no open rows except the one that is running now. Returns the run's number. An automatic run that never ended is no problem for the
+    /// person (Android ends such jobs when it likes), so it is closed as "goes on later".
     /// </summary>
-    public async Task<long> BeginRunAsync(BackupTarget target, CancellationToken cancellationToken)
+    public async Task<long> BeginRunAsync(BackupTarget target, CancellationToken cancellationToken, Engine.RunStarter startedBy = Engine.RunStarter.ByHand)
     {
         return await InGateAsync(async () =>
         {
@@ -62,13 +63,20 @@ public sealed partial class BackupStore
 
             await using (var close = _connection.CreateCommand())
             {
-                close.CommandText = $"UPDATE Runs SET EndedUtc = StartedUtc, Result = '{Engine.BackupSummary.InterruptedResult}', Message = 'The app was closed during this backup.' WHERE EndedUtc IS NULL";
+                close.CommandText =
+                    $@"UPDATE Runs SET EndedUtc = StartedUtc,
+                         Result = CASE StartedBy WHEN $automatic THEN '{nameof(Engine.BackupRunKind.TimeIsUp)}' ELSE '{Engine.BackupSummary.InterruptedResult}' END,
+                         Message = CASE StartedBy WHEN $automatic THEN $later ELSE 'The app was closed during this backup.' END
+                       WHERE EndedUtc IS NULL";
+                close.Parameters.AddWithValue("$automatic", nameof(Engine.RunStarter.Automatic));
+                close.Parameters.AddWithValue("$later", App.BackupTexts.GoesOnLater);
                 await close.ExecuteNonQueryAsync(cancellationToken);
             }
 
             await using var insert = _connection.CreateCommand();
             insert.CommandText =
-                "INSERT INTO Runs (ServerId, UserName, StartedUtc) VALUES ($server, $user, $now); SELECT last_insert_rowid()";
+                "INSERT INTO Runs (ServerId, UserName, StartedUtc, StartedBy) VALUES ($server, $user, $now, $by); SELECT last_insert_rowid()";
+            insert.Parameters.AddWithValue("$by", startedBy.ToString());
             insert.Parameters.AddWithValue("$server", target.ServerId);
             insert.Parameters.AddWithValue("$user", target.UserName);
             insert.Parameters.AddWithValue("$now", now);
@@ -109,7 +117,7 @@ public sealed partial class BackupStore
         {
             await using var command = _connection.CreateCommand();
             command.CommandText =
-                @"SELECT RunId, ServerId, UserName, StartedUtc, EndedUtc, Result, Message, ItemsConfirmed, ItemsUploaded, BytesSent
+                @"SELECT RunId, ServerId, UserName, StartedUtc, EndedUtc, Result, Message, ItemsConfirmed, ItemsUploaded, BytesSent, StartedBy
                   FROM Runs ORDER BY RunId DESC LIMIT $max";
             command.Parameters.AddWithValue("$max", max);
 
@@ -127,7 +135,8 @@ public sealed partial class BackupStore
                     Message: NullableString(reader, 6),
                     ItemsConfirmed: reader.GetInt32(7),
                     ItemsUploaded: reader.GetInt32(8),
-                    BytesSent: reader.GetInt64(9)));
+                    BytesSent: reader.GetInt64(9),
+                    StartedBy: Enum.Parse<Engine.RunStarter>(reader.GetString(10))));
             }
 
             return runs;

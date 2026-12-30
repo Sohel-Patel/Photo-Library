@@ -63,7 +63,7 @@ public sealed class BackupListTakenDateTests
 
         // Make the file look like one written by task 3.7 (layout 1: no TakenMs column, and none of the columns that came later).
         await kit.Store.DisposeAsync();
-        RunSql(kit.DatabasePath, "ALTER TABLE Items DROP COLUMN TakenMs; ALTER TABLE Items DROP COLUMN Folder; ALTER TABLE Items DROP COLUMN OutsideChoiceUtc; UPDATE Meta SET Value = '1' WHERE Key = 'SchemaVersion'");
+        RunSql(kit.DatabasePath, "ALTER TABLE Items DROP COLUMN TakenMs; ALTER TABLE Items DROP COLUMN Folder; ALTER TABLE Items DROP COLUMN OutsideChoiceUtc; ALTER TABLE Items DROP COLUMN WaitingSinceUtc; ALTER TABLE Runs DROP COLUMN StartedBy; UPDATE Meta SET Value = '1' WHERE Key = 'SchemaVersion'");
 
         await kit.ReopenStoreAsync();
 

@@ -97,10 +97,14 @@ internal sealed class FakeLocks : IBackupLocks
 
     public bool IsHeld { get; private set; }
 
-    public void Acquire()
+    /// <summary>The time limit of the newest take.</summary>
+    public TimeSpan? Limit { get; private set; }
+
+    public void Acquire(TimeSpan? limit)
     {
         lock (_lock)
         {
+            Limit = limit;
             Acquires++;
             Mistakes += IsHeld ? 1 : 0;
             IsHeld = true;

@@ -41,8 +41,17 @@ public class BackupListChoiceTests
     {
         await kit.Store.DisposeAsync();
         Sql(kit.DatabasePath,
-            "ALTER TABLE Items DROP COLUMN Folder; ALTER TABLE Items DROP COLUMN OutsideChoiceUtc; UPDATE Meta SET Value = '2' WHERE Key = 'SchemaVersion'");
+            NoLayout4 + "ALTER TABLE Items DROP COLUMN Folder; ALTER TABLE Items DROP COLUMN OutsideChoiceUtc; UPDATE Meta SET Value = '2' WHERE Key = 'SchemaVersion'");
     }
+
+    // The same for the app of version 0.5.0 (layout 3): without the columns of task 5.3b.
+    private static async Task MakeLayout3Async(BackupTestKit kit)
+    {
+        await kit.Store.DisposeAsync();
+        Sql(kit.DatabasePath, NoLayout4 + "UPDATE Meta SET Value = '3' WHERE Key = 'SchemaVersion'");
+    }
+
+    private const string NoLayout4 = "ALTER TABLE Items DROP COLUMN WaitingSinceUtc; ALTER TABLE Runs DROP COLUMN StartedBy; ";
 
     private static object? Sql(string database, string sql)
     {
@@ -91,14 +100,72 @@ public class BackupListChoiceTests
         Assert.Equal(new BackupTarget("server-1", "anna"), await kit.Store.GetTargetAsync(CancellationToken.None));
         Assert.Single(await kit.Store.ListRunsAsync(5, CancellationToken.None));
         await kit.Store.DisposeAsync();
-        Assert.Equal("3", Layout(kit.DatabasePath));
+        Assert.Equal("4", Layout(kit.DatabasePath));
         await kit.ReopenStoreAsync(); // and an upgraded list opens again
+    }
+
+    [Fact]
+    public async Task ListOfLayout3_IsUpgraded_AndLosesNothing()
+    {
+        await using var kit = await KitWithEveryStateAsync();
+        await kit.ScanAsync(BackupChoice.Everything);
+        var before = await kit.Store.ListAsync(null, includeGone: true, CancellationToken.None);
+        await MakeLayout3Async(kit);
+        kit.Time.Advance(TimeSpan.FromDays(30));
+
+        await kit.ReopenStoreAsync();
+
+        Assert.Equal(before, await kit.Store.ListAsync(null, includeGone: true, CancellationToken.None));
+        Assert.Equal(ByHand, Assert.Single(await kit.Store.ListRunsAsync(5, CancellationToken.None)).StartedBy);
+        Assert.Equal(kit.Time.GetUtcNow(), await kit.Store.OldestWaitingAsync(CancellationToken.None)); // counted from today: no reminder at once
+        await kit.Store.DisposeAsync();
+        Assert.Equal("4", Layout(kit.DatabasePath));
+        Assert.Equal(3L, Sql(kit.DatabasePath, "SELECT COUNT(*) FROM Items WHERE WaitingSinceUtc IS NOT NULL")); // new, hashed, uploading
+        await kit.ReopenStoreAsync();
+    }
+
+    private const PhotoLibrary.Backup.Engine.RunStarter ByHand = PhotoLibrary.Backup.Engine.RunStarter.ByHand;
+
+    [Theory]
+    [InlineData(1)] // after the first new column
+    [InlineData(2)] // after the second one
+    [InlineData(3)] // after "waiting since" was filled in
+    [InlineData(4)] // after the new layout number was written, just before the end
+    public async Task AppKilledWhileLayout3IsUpgraded_TheOldListIsUntouched_AndStillOpens(int killedAtStep)
+    {
+        await using var kit = await KitWithEveryStateAsync();
+        var before = await kit.Store.ListAsync(null, includeGone: true, CancellationToken.None);
+        await MakeLayout3Async(kit);
+
+        var killedCopy = "";
+        var step = 0;
+        await Assert.ThrowsAsync<TimeoutException>(() => BackupStore.OpenAsync(kit.DatabasePath, kit.Time, () =>
+        {
+            if (++step == killedAtStep)
+            {
+                killedCopy = CopyAsIfKilledNow(kit.DatabasePath, Path.Combine(Path.GetDirectoryName(kit.DatabasePath)!, "killed"));
+                throw new TimeoutException("the app ends here");
+            }
+        }, CancellationToken.None));
+
+        foreach (var file in new[] { kit.DatabasePath, killedCopy })
+        {
+            Assert.Equal("3", Layout(file));
+            Assert.Equal(0L, Sql(file, "SELECT COUNT(*) FROM pragma_table_info('Items') WHERE name = 'WaitingSinceUtc'"));
+            Assert.Equal(0L, Sql(file, "SELECT COUNT(*) FROM pragma_table_info('Runs') WHERE name = 'StartedBy'"));
+
+            await using var store = await BackupStore.OpenAsync(file, kit.Time, CancellationToken.None); // the next start
+            Assert.Equal(before, await store.ListAsync(null, includeGone: true, CancellationToken.None));
+        }
+
+        await kit.ReopenStoreAsync();
     }
 
     [Theory]
     [InlineData(1)] // after the first new column
     [InlineData(2)] // after the second one
-    [InlineData(3)] // after the new layout number was written, just before the end
+    [InlineData(5)] // after the last step of layout 4
+    [InlineData(6)] // after the new layout number was written, just before the end
     public async Task AppKilledInTheMiddleOfTheUpgrade_TheOldListIsUntouched_AndStillOpens(int killedAtStep)
     {
         await using var kit = await KitWithEveryStateAsync();
@@ -135,12 +202,12 @@ public class BackupListChoiceTests
     {
         await using var kit = await BackupTestKit.CreateAsync();
         await kit.Store.DisposeAsync();
-        Sql(kit.DatabasePath, "UPDATE Meta SET Value = '4' WHERE Key = 'SchemaVersion'");
+        Sql(kit.DatabasePath, "UPDATE Meta SET Value = '5' WHERE Key = 'SchemaVersion'");
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => BackupStore.OpenAsync(kit.DatabasePath, kit.Time, CancellationToken.None));
 
-        Assert.Equal("4", Layout(kit.DatabasePath)); // and it is not changed
-        Sql(kit.DatabasePath, "UPDATE Meta SET Value = '3' WHERE Key = 'SchemaVersion'");
+        Assert.Equal("5", Layout(kit.DatabasePath)); // and it is not changed
+        Sql(kit.DatabasePath, "UPDATE Meta SET Value = '4' WHERE Key = 'SchemaVersion'");
         await kit.ReopenStoreAsync();
     }
 

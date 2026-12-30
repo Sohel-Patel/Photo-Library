@@ -30,6 +30,12 @@ public enum StopReason
 
     /// <summary>Log out or "Change server": the backup ends first.</summary>
     LoggingOut,
+
+    /// <summary>"Backup now" was tapped during a short automatic run: that one ends, and the normal backup goes on from the same byte (task 5.3).</summary>
+    TakenOver,
+
+    /// <summary>Automatic backup was switched off while an automatic run was going on.</summary>
+    SwitchedOff,
 }
 
 /// <summary>Everything the Backup tab and the notification show, at one moment.</summary>
@@ -37,13 +43,15 @@ public enum StopReason
 /// <param name="LastResult">How the last run of THIS app session ended (the sentence may be replaced, see <see cref="StopReason.AndroidTimeLimit"/>).</param>
 /// <param name="Summary">The counts from the phone's list; null until it was read once.</param>
 /// <param name="PauseReason">Why the backup is paused by the rules right now (battery, Wi-Fi), or null.</param>
+/// <param name="IsAutomatic">The run going on was started by Android's job (task 5.3): "Backup now" can take over.</param>
 public sealed record BackupStatus(
     BackupPhase Phase,
     BackupProgress? Progress,
     BackupRunResult? LastResult,
     BackupSummary? Summary,
     string? PauseReason,
-    ChoiceCheck Check = ChoiceCheck.None)
+    ChoiceCheck Check = ChoiceCheck.None,
+    bool IsAutomatic = false)
 {
     public bool IsBusy => Phase != BackupPhase.Idle;
 }
@@ -76,6 +84,8 @@ public sealed record ActionAnswer(bool Ok, string Message);
 /// <item><see cref="Stop"/> cancels the run (the app's and the notification's Stop, Android's time limit, log out).</item>
 /// <item>The locks are taken once and let go once, however the attempt ends: complete, stopped, an exception, Android ending the
 /// service, log out, or a service that never started.</item>
+/// <item><see cref="RunAutomaticAsync"/> is the short run of Android's background job (task 5.3), without the foreground service. It never
+/// runs beside another run. "Backup now" takes it over: the short run ends, the normal one waits for that and goes on.</item>
 /// <item>The network and battery rules (<see cref="PauseRules"/>) drive the engine's <see cref="BackupPause"/> at every change, also
 /// while idle, so a run that starts on mobile data with "Wi-Fi only" starts paused.</item>
 /// <item><see cref="Changed"/> rings after every change of <see cref="Status"/> (at most 4 progress reports a second, from the engine).</item>
@@ -100,15 +110,17 @@ public sealed class BackupController : IDisposable
     private BackupEngine? _engine;
     private BackupStatus _status = new(BackupPhase.Idle, null, null, null, null);
     private bool _pausedForBattery;
-    private CancellationTokenSource? _stop;
-    private StopReason? _stopReason;
-    private Task _runDone = Task.CompletedTask;
+    private ActiveRun? _run;                      // the run that owns the status and the locks now
+    private Task _runDone = Task.CompletedTask;   // ends when no run is left, also not one that was taken over
     private bool _locksHeld;
     private ITimer? _startWatch;
     private int _startAttempt;
 
     /// <summary>How long the foreground service may take to call <see cref="RunAsync"/> after <see cref="Start"/>.</summary>
     public static readonly TimeSpan StartLimit = TimeSpan.FromSeconds(30);
+
+    /// <summary>Android lets go of the locks of an automatic run after this time, whatever happens (the run itself is shorter).</summary>
+    public static readonly TimeSpan AutomaticLockLimit = TimeSpan.FromMinutes(10);
 
     public BackupController(
         Func<BackupPause, CancellationToken, Task<BackupEngine>> engineFactory,
@@ -166,7 +178,7 @@ public sealed class BackupController : IDisposable
         Check(Status);
 
     private StartBlock? Check(BackupStatus status) =>
-        StartRules.Check(status.IsBusy, _account.Current is not null, _permissions.Read(), _server.IsOnline, _account.IsChecking)
+        StartRules.Check(status is { IsBusy: true, IsAutomatic: false }, _account.Current is not null, _permissions.Read(), _server.IsOnline, _account.IsChecking)
         ?? (status.Check == ChoiceCheck.Checking ? StartBlock.CheckingPhotos : null);
 
     /// <summary>
@@ -176,6 +188,7 @@ public sealed class BackupController : IDisposable
     public StartBlock? Start()
     {
         int attempt;
+        ActiveRun? automatic = null;
         lock (_lock)
         {
             var block = Check(_status);
@@ -184,7 +197,20 @@ public sealed class BackupController : IDisposable
                 return block;
             }
 
-            _status = _status with { Phase = BackupPhase.Starting, Progress = null };
+            if (_status.IsAutomatic)
+            {
+                // The short run gives everything away now and ends; RunAsync waits until it is really over.
+                automatic = _run;
+                if (automatic is not null)
+                {
+                    automatic.Reason ??= StopReason.TakenOver;
+                }
+
+                _run = null;
+                ReleaseLocks();
+            }
+
+            _status = _status with { Phase = BackupPhase.Starting, Progress = null, IsAutomatic = false };
             attempt = ++_startAttempt;
             TakeLocks();
 
@@ -193,11 +219,12 @@ public sealed class BackupController : IDisposable
             _startWatch = _time.CreateTimer(_ => OnStartTooSlow(attempt), null, StartLimit, Timeout.InfiniteTimeSpan);
         }
 
+        automatic?.Cancel();
         RaiseChanged();
 
         try
         {
-            _host.Start();
+            _host.Start(); // at once, also after a take-over: Android allows it only right after the tap
         }
         catch (Exception exception)
         {
@@ -216,8 +243,7 @@ public sealed class BackupController : IDisposable
     public async Task<BackupRunResult> RunAsync(CancellationToken serviceToken)
     {
         var target = _account.Current;
-        TaskCompletionSource done;
-        CancellationTokenSource stop;
+        ActiveRun run;
 
         lock (_lock)
         {
@@ -250,82 +276,165 @@ public sealed class BackupController : IDisposable
 
             StopStartWatch();
             TakeLocks(); // already held after Start; taken here when Android restarted the service by itself
-            done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            stop = CancellationTokenSource.CreateLinkedTokenSource(serviceToken);
-            _stop = stop;
-            _stopReason = null;
-            _runDone = done.Task;
-            _status = _status with { Phase = BackupPhase.Running, Progress = null };
+            run = BeginRun(serviceToken, automatic: false);
         }
 
-        BackupRunResult result;
+        return await RunToTheEndAsync(run, target, limits: null);
+    }
+
+    /// <summary>
+    /// The short run of Android's background job (task 5.3): the same engine and the same list, but it waits for nothing, stops after
+    /// <paramref name="timeLimit"/> and shows no notification. Ask <see cref="AutoBackupRules"/> first. While any backup is going on it does
+    /// nothing. <paramref name="jobToken"/> is cancelled when Android ends the job.
+    /// </summary>
+    public async Task<BackupRunResult> RunAutomaticAsync(TimeSpan timeLimit, CancellationToken jobToken)
+    {
+        if (_account.Current is not { } target)
+        {
+            return new BackupRunResult(BackupRunKind.LoginEnded, BackupTexts.NotLoggedIn);
+        }
+
+        ActiveRun run;
+        lock (_lock)
+        {
+            if (_status.IsBusy || _status.Check == ChoiceCheck.Checking)
+            {
+                return new BackupRunResult(BackupRunKind.AlreadyRunning, BackupTexts.AlreadyRunning);
+            }
+
+            TakeLocks(AutomaticLockLimit);
+            run = BeginRun(jobToken, automatic: true);
+        }
+
+        return await RunToTheEndAsync(run, target, RunLimits.Automatic(timeLimit) with
+        {
+            StoppedByPerson = () => run.Reason is StopReason.Person or StopReason.LoggingOut or StopReason.SwitchedOff,
+        });
+    }
+
+    /// <summary>
+    /// What waits, from the phone and its own list only: no request to the server. Null when it cannot be said now (a backup is going on, no
+    /// photo access, nobody logged in).
+    /// </summary>
+    public async Task<WaitingWork?> LookOnThePhoneAsync(CancellationToken cancellationToken)
+    {
+        var engine = await GetEngineAsync(cancellationToken);
+        await _scanGate.WaitAsync(cancellationToken); // a backup that starts now waits for this scan
+        try
+        {
+            return Status.IsBusy || !_permissions.Read().AllowsBackup || _account.Current is not { } target
+                ? null
+                : await engine.LookForWorkAsync(target, _settings.Choice, cancellationToken);
+        }
+        finally
+        {
+            _scanGate.Release();
+        }
+    }
+
+    /// <summary>True when the person tapped "Backup now" at least once for the server and account of now.</summary>
+    public async Task<bool> HasRunByHandAsync(CancellationToken cancellationToken) =>
+        _account.Current is { } target && await (await GetEngineAsync(cancellationToken)).HasRunByHandAsync(target, cancellationToken);
+
+    /// <summary>Automatic backup was switched off: an automatic run ends now. A backup by hand goes on.</summary>
+    public void StopAutomatic()
+    {
+        if (Status is { IsBusy: true, IsAutomatic: true })
+        {
+            Stop(StopReason.SwitchedOff);
+        }
+    }
+
+    // Called inside _lock.
+    private ActiveRun BeginRun(CancellationToken outer, bool automatic)
+    {
+        var run = new ActiveRun(outer, before: _runDone);
+        _run = run;
+        _runDone = Task.WhenAll(run.Before, run.Done.Task);
+        _status = _status with { Phase = BackupPhase.Running, Progress = null, IsAutomatic = automatic };
+        return run;
+    }
+
+    private async Task<BackupRunResult> RunToTheEndAsync(ActiveRun run, BackupTarget target, RunLimits? limits)
+    {
+        var stop = run.Stop;
+        var tookOver = false;
+        var result = BackupEngine.Cancelled(limits);
         try
         {
             RaiseChanged();
             try
             {
+                await run.Before.WaitAsync(stop.Token); // two backups never run at the same time
                 var engine = await GetEngineAsync(stop.Token);
                 await _scanGate.WaitAsync(stop.Token); // a scan after a change of the choice ends first
                 _scanGate.Release();
                 ApplyPauseRules();
-                result = await engine.RunAsync(target, _settings.Choice, new ProgressSink(this), stop.Token);
+                result = await engine.RunAsync(target, _settings.Choice, new ProgressSink(this, run), stop.Token, limits);
             }
             catch (OperationCanceledException) when (stop.IsCancellationRequested)
             {
-                result = new BackupRunResult(BackupRunKind.Stopped, BackupTexts.Stopped); // stopped before the engine was ready
+                result = BackupEngine.Cancelled(limits); // stopped before the engine was ready
             }
             catch (Exception exception)
             {
                 result = new BackupRunResult(BackupRunKind.Failed, BackupTexts.Failed(exception.Message));
             }
 
-            StopReason? reason;
-            lock (_lock)
-            {
-                reason = _stopReason;
-                _stop = null;
-            }
-
-            if (result.Kind == BackupRunKind.Stopped && reason == StopReason.AndroidTimeLimit)
+            if (result.Kind == BackupRunKind.Stopped && run.Reason == StopReason.AndroidTimeLimit)
             {
                 result = result with { Message = BackupTexts.StoppedByAndroidTimeLimit };
             }
         }
         finally
         {
-            // Whatever happened above, the phone may sleep again.
+            // Whatever happened above, the phone may sleep again. A run that "Backup now" took over owns nothing any more.
             lock (_lock)
             {
-                ReleaseLocks();
+                tookOver = _run != run;
+                if (!tookOver)
+                {
+                    _run = null;
+                    ReleaseLocks();
+                    _status = _status with { Phase = BackupPhase.Idle, Progress = null, LastResult = result, IsAutomatic = false };
+                }
             }
 
             stop.Dispose();
+            if (tookOver)
+            {
+                run.Done.TrySetResult();
+            }
         }
 
-        SetIdle(result);
-        await RefreshQuietlyAsync();
-        done.TrySetResult();
+        if (!tookOver)
+        {
+            RaiseChanged();
+            await RefreshQuietlyAsync();
+            run.Done.TrySetResult();
+        }
+
         return result;
     }
 
     /// <summary>Stops a running backup (the list stays correct; the next run goes on from where it stopped). Nothing happens when idle.</summary>
     public void Stop(StopReason reason = StopReason.Person)
     {
-        CancellationTokenSource? stop;
+        ActiveRun? run;
         lock (_lock)
         {
-            stop = _stop;
-            if (stop is null)
+            run = _run;
+            if (run is null)
             {
                 return;
             }
 
-            _stopReason ??= reason;
+            run.Reason ??= reason;
             _status = _status with { Phase = BackupPhase.Stopping };
         }
 
         RaiseChanged();
-        stop.Cancel();
+        run.Cancel();
     }
 
     /// <summary>Stops a running backup and waits until it has ended (before log out or "Change server").</summary>
@@ -563,7 +672,7 @@ public sealed class BackupController : IDisposable
         Stop(StopReason.LoggingOut);
         lock (_lock)
         {
-            if (_stop is null)
+            if (_run is null)
             {
                 // No run owns the locks (it would let them go itself): end a start that is still waiting.
                 StopStartWatch();
@@ -577,11 +686,11 @@ public sealed class BackupController : IDisposable
     // ---------------------------------------------------------------- private: the locks and the start
 
     // Called inside _lock. Taken at most once per attempt.
-    private void TakeLocks()
+    private void TakeLocks(TimeSpan? limit = null)
     {
         if (!_locksHeld)
         {
-            _locks.Acquire();
+            _locks.Acquire(limit);
             _locksHeld = true;
         }
     }
@@ -698,13 +807,13 @@ public sealed class BackupController : IDisposable
         }
     }
 
-    private void OnProgress(BackupProgress progress)
+    private void OnProgress(ActiveRun run, BackupProgress progress)
     {
         lock (_lock)
         {
-            if (_status.Phase is not (BackupPhase.Running or BackupPhase.Stopping))
+            if (_run != run)
             {
-                return; // a late report after the run ended
+                return; // a late report after the run ended or was taken over
             }
 
             _status = _status with { Progress = progress };
@@ -717,8 +826,33 @@ public sealed class BackupController : IDisposable
 
     // Reports go straight to the controller (not through Progress<T>, which would post them to a UI thread that may not exist: the
     // foreground service has none).
-    private sealed class ProgressSink(BackupController owner) : IProgress<BackupProgress>
+    private sealed class ProgressSink(BackupController owner, ActiveRun run) : IProgress<BackupProgress>
     {
-        public void Report(BackupProgress value) => owner.OnProgress(value);
+        public void Report(BackupProgress value) => owner.OnProgress(run, value);
+    }
+
+    /// <summary>One run: how to stop it, who stopped it, and when it is really over.</summary>
+    private sealed class ActiveRun(CancellationToken outer, Task before)
+    {
+        /// <summary>The run before this one; it may still be ending.</summary>
+        public Task Before { get; } = before;
+
+        public CancellationTokenSource Stop { get; } = CancellationTokenSource.CreateLinkedTokenSource(outer);
+
+        public TaskCompletionSource Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public StopReason? Reason { get; set; }
+
+        public void Cancel()
+        {
+            try
+            {
+                Stop.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // It ended by itself a moment ago.
+            }
+        }
     }
 }

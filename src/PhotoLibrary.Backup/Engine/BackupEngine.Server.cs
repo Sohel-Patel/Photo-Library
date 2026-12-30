@@ -1,5 +1,6 @@
 using System.Globalization;
 
+using PhotoLibrary.Backup.App;
 using PhotoLibrary.Backup.Remote;
 using PhotoLibrary.Backup.Scanning;
 using PhotoLibrary.Backup.Storage;
@@ -54,7 +55,7 @@ public sealed partial class BackupEngine
             var reason = _pause.Reason ?? "paused";
             run.Progress.Update(p => p with { Stage = BackupStage.Paused, Reason = reason });
 
-            if (_options.PauseWaitLimit <= TimeSpan.Zero || !await _pause.WaitForResumeAsync(_options.PauseWaitLimit, _time, ct))
+            if (run.Limits.PauseWait <= TimeSpan.Zero || !await _pause.WaitForResumeAsync(run.Limits.PauseWait, _time, ct))
             {
                 throw new RunEndedException(new BackupRunResult(
                     BackupRunKind.Paused, $"The backup is paused: {reason}. It goes on from here next time.", Reason: reason));
@@ -83,10 +84,15 @@ public sealed partial class BackupEngine
                 return;
             }
 
-            var remaining = _options.ServerWaitLimit - (_time.GetUtcNow() - started);
+            var remaining = run.Limits.ServerWait - (_time.GetUtcNow() - started);
             if (remaining <= TimeSpan.Zero)
             {
-                var minutes = Math.Max(1, (int)_options.ServerWaitLimit.TotalMinutes);
+                if (run.Limits.StartedBy == RunStarter.Automatic)
+                {
+                    throw new RunEndedException(new BackupRunResult(BackupRunKind.ServerOff, BackupTexts.ServerOffGoesOnLater));
+                }
+
+                var minutes = Math.Max(1, (int)run.Limits.ServerWait.TotalMinutes);
                 throw new RunEndedException(new BackupRunResult(
                     BackupRunKind.ServerOff,
                     string.Create(CultureInfo.InvariantCulture, $"The server did not answer for {minutes} minutes. The backup goes on when you start it again.")));

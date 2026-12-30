@@ -22,7 +22,7 @@ public sealed class AndroidBackupLocks : IBackupLocks
     /// <summary>True while this class holds a wake lock or a Wi-Fi lock (the app's own view; the check asks the system too).</summary>
     public bool IsHeld => _wake?.IsHeld == true || _wifi?.IsHeld == true;
 
-    public void Acquire()
+    public void Acquire(TimeSpan? limit)
     {
         try
         {
@@ -34,7 +34,14 @@ public sealed class AndroidBackupLocks : IBackupLocks
 
             if (_wake is { IsHeld: false })
             {
-                _wake.Acquire();
+                if (limit is { } time)
+                {
+                    _wake.Acquire((long)time.TotalMilliseconds);
+                }
+                else
+                {
+                    _wake.Acquire();
+                }
             }
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)

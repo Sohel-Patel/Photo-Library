@@ -24,7 +24,7 @@ public sealed record TargetBinding(bool WasReset, int ItemsReset);
 public sealed partial class BackupStore : IAsyncDisposable
 {
     /// <summary>The newest layout of the file this code can read and write.</summary>
-    public const int SchemaVersion = 3;
+    public const int SchemaVersion = 4;
 
     private const string ServerIdKey = "ServerId";
     private const string UserNameKey = "UserName";
@@ -82,7 +82,7 @@ public sealed partial class BackupStore : IAsyncDisposable
             // WAL: a cut in the middle of a write cannot damage the file. NORMAL is safe with WAL (a power cut may lose the
             // last step, never corrupt the list; a lost step is found again by the next run).
             await ExecuteAsync(connection, "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;", cancellationToken);
-            await CreateOrCheckSchemaAsync(connection, afterUpgradeStep, cancellationToken);
+            await CreateOrCheckSchemaAsync(connection, (timeProvider ?? TimeProvider.System).GetUtcNow(), afterUpgradeStep, cancellationToken);
         }
         catch
         {
@@ -132,8 +132,9 @@ public sealed partial class BackupStore : IAsyncDisposable
                              NotAcceptedReason = NULL, NotAcceptedAtUtc = NULL,
                              UploadPath = NULL, UploadStartedUtc = NULL, LastOffset = 0,
                              Tries = 0, LastProblem = NULL,
-                             ConfirmedUtc = NULL, SentByThisPhone = 0",
+                             ConfirmedUtc = NULL, SentByThisPhone = 0, WaitingSinceUtc = NULL",
                         cancellationToken);
+                    await NoteWaitingAsync(_time.GetUtcNow(), cancellationToken); // for this server they all wait from now on
 
                     binding = new TargetBinding(true, (int)touched);
                 }
@@ -299,6 +300,7 @@ public sealed partial class BackupStore : IAsyncDisposable
             }
 
             await RecordChoiceAsync(choice, cancellationToken);
+            await NoteWaitingAsync(now, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return new ScanResult(added, changed, renamed, unchanged, gone, returned, pending, abandoned, inside, outside);
         }, cancellationToken);
@@ -522,7 +524,7 @@ public sealed partial class BackupStore : IAsyncDisposable
         var now = _time.GetUtcNow();
         return UpdateOneAsync(
             @"UPDATE Items SET State = 'NotAccepted', NotAcceptedReason = $reason, NotAcceptedAtUtc = $now, ConfirmedUtc = NULL, SentByThisPhone = 0,
-                  UploadPath = NULL, UploadStartedUtc = NULL, LastOffset = 0
+                  UploadPath = NULL, UploadStartedUtc = NULL, LastOffset = 0, WaitingSinceUtc = NULL
               WHERE ItemId = $id",
             itemId, cancellationToken,
             c =>
@@ -540,9 +542,9 @@ public sealed partial class BackupStore : IAsyncDisposable
             itemId, cancellationToken, null);
     }
 
-    // What an item forgets when it leaves "uploading" for good.
+    // What an item forgets when it leaves "uploading" for good. (An item that waits again gets a new "waiting since" at the next scan.)
     private const string ClearUploadAndTries =
-        "UploadPath = NULL, UploadStartedUtc = NULL, LastOffset = 0, Tries = 0, LastProblem = NULL, NotAcceptedReason = NULL, NotAcceptedAtUtc = NULL";
+        "WaitingSinceUtc = NULL, UploadPath = NULL, UploadStartedUtc = NULL, LastOffset = 0, Tries = 0, LastProblem = NULL, NotAcceptedReason = NULL, NotAcceptedAtUtc = NULL";
 
     // ---------------------------------------------------------------- private: the scan's writes
 
@@ -567,7 +569,7 @@ public sealed partial class BackupStore : IAsyncDisposable
                   Sha256 = NULL, HashedSizeBytes = NULL, HashedModifiedMs = NULL, HashedGeneration = NULL,
                   State = 'New', NotAcceptedReason = NULL, NotAcceptedAtUtc = NULL,
                   UploadPath = NULL, UploadStartedUtc = NULL, LastOffset = 0, Tries = 0, LastProblem = NULL,
-                  ConfirmedUtc = NULL, SentByThisPhone = 0, GoneFromPhoneUtc = NULL
+                  ConfirmedUtc = NULL, SentByThisPhone = 0, GoneFromPhoneUtc = NULL, WaitingSinceUtc = NULL
               WHERE ItemId = $id";
         BindFacts(command, item);
         await command.ExecuteNonQueryAsync(cancellationToken);
@@ -784,7 +786,8 @@ public sealed partial class BackupStore : IAsyncDisposable
 
     // Everything here is ONE transaction. An upgrade that is interrupted (the app is killed, the battery dies, an error) leaves the file exactly
     // as it was, still with its old layout number, and the next start does the whole upgrade again.
-    private static async Task CreateOrCheckSchemaAsync(SqliteConnection connection, Action? afterUpgradeStep, CancellationToken cancellationToken)
+    private static async Task CreateOrCheckSchemaAsync(
+        SqliteConnection connection, DateTimeOffset now, Action? afterUpgradeStep, CancellationToken cancellationToken)
     {
         await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken);
 
@@ -819,9 +822,18 @@ public sealed partial class BackupStore : IAsyncDisposable
                     steps.Add("ALTER TABLE Items ADD COLUMN TakenMs INTEGER NULL"); // layout 1 (task 3.7) had no "date taken"
                 }
 
-                // Layout 2 (task 3.8) had no folder and no backup choice: every row is inside the choice until the next scan.
-                steps.Add("ALTER TABLE Items ADD COLUMN Folder TEXT NULL");
-                steps.Add("ALTER TABLE Items ADD COLUMN OutsideChoiceUtc TEXT NULL");
+                if (layout < 3)
+                {
+                    // Layout 2 (task 3.8) had no folder and no backup choice: every row is inside the choice until the next scan.
+                    steps.Add("ALTER TABLE Items ADD COLUMN Folder TEXT NULL");
+                    steps.Add("ALTER TABLE Items ADD COLUMN OutsideChoiceUtc TEXT NULL");
+                }
+
+                // Layout 3 (task 5.2) did not know who started a run (always the person) and since when a photo waits. Nobody knows that now, so
+                // it counts from today: an update never makes the app say at once "not backed up for 5 days".
+                steps.Add($"ALTER TABLE Runs ADD COLUMN StartedBy TEXT NOT NULL DEFAULT '{nameof(Engine.RunStarter.ByHand)}'");
+                steps.Add("ALTER TABLE Items ADD COLUMN WaitingSinceUtc TEXT NULL");
+                steps.Add($"UPDATE Items SET WaitingSinceUtc = '{Utc(now)}' WHERE {IsWaiting}");
                 foreach (var step in steps)
                 {
                     await ExecuteAsync(connection, step, cancellationToken);
@@ -866,7 +878,8 @@ CREATE TABLE Items (
     GoneFromPhoneUtc  TEXT    NULL,
     TakenMs           INTEGER NULL,
     Folder            TEXT    NULL,
-    OutsideChoiceUtc  TEXT    NULL
+    OutsideChoiceUtc  TEXT    NULL,
+    WaitingSinceUtc   TEXT    NULL
 );
 CREATE INDEX IX_Items_State ON Items (State);
 CREATE INDEX IX_Items_Sha256 ON Items (Sha256);
@@ -880,7 +893,8 @@ CREATE TABLE Runs (
     Message        TEXT    NULL,
     ItemsConfirmed INTEGER NOT NULL DEFAULT 0,
     ItemsUploaded  INTEGER NOT NULL DEFAULT 0,
-    BytesSent      INTEGER NOT NULL DEFAULT 0
+    BytesSent      INTEGER NOT NULL DEFAULT 0,
+    StartedBy      TEXT    NOT NULL DEFAULT 'ByHand'
 );";
 
     public async ValueTask DisposeAsync()
