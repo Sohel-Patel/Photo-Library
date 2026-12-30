@@ -743,6 +743,12 @@ from the web page "Connect a phone".
 - ColorOS refuses `adb shell settings put global ...` (no `WRITE_SECURE_SETTINGS`). That is normal: the checks handle it
   and stop with a plain message if "Stay awake" is not already set.
 - `adb install` may ask for a confirmation on the phone screen ("Install via USB"): tap Allow within a few seconds.
+- **An install that takes more than 3 minutes: look at the phone.** Google Play Protect may be asking **"Send app for a
+  security check?"** about PhotoLibrary (our builds are unknown to it). The install, and a phone check with it, waits
+  until the question is answered; left alone, it took 60 minutes. "Don't send" keeps the app on this phone and the
+  install goes on at once. So be near the phone during the phone checks. **Never turn Play Protect off**, and do not
+  change any other security setting. Any other window (for example "Unsafe app blocked") is not this case: do not tap
+  it away, find out why first.
 - Unplugging and replugging often shows `unauthorized`: unlock the phone and accept the prompt again. If no prompt
   comes: Developer options, "Revoke USB debugging authorizations", replug, accept.
 - ColorOS may kill background apps. The app has a card ("Did your phone stop the backup?") that links to the battery
