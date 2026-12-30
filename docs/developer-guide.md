@@ -26,6 +26,8 @@ Test-Path "$env:ProgramData\PhotoLibrary\config.json"   # no family server: Fals
 
 Only when BOTH answers say so are you on a PC without a family server.
 
+**The laptop's server holds only test photos (owner, 2026-12-30).** Both answers say "installed" there, but checks may install, update, restart and uninstall its service and use its library, until the owner says that real family photos are on it (CLAUDE.md, "The laptop's server"). Then the protection rules apply again at once. Check 4.1 Part B (7.3) and check 4.9 Part B (7.4) still refuse in code next to an installation.
+
 - **Start every session** with `git pull --ff-only`. If it refuses, the two PCs have different commits: stop and sort that out first.
 - **End every session** with commit and push. `git status` must be clean and say "up to date with 'origin/main'".
 - **Per PC, never in git:** `.devdata` (each PC has its own dev library and dev accounts, 3.3 and 3.4), the release signing key
@@ -939,7 +941,7 @@ original was on the picture, split into wait (the double tap itself), download (
 example `IMG_1.jpg: 1090 ms = wait 11 + download 876 (3.8 MB) + decode 203`. On a real phone it passes when the **median** of the three is at
 most 1 second and **no single zoom takes more than 2 seconds**. On an emulator the times are only printed.
 
-### 7.3 Check 4.1 Part B: the real installer, never on the family-server PC (task 4.1d)
+### 7.3 Check 4.1 Part B: the real installer, never on a PC with real family photos (task 4.1d)
 
 Part B installs a real Windows service, so it **only runs with `PL_CHECK_41_OWNER_PRESENT=1`** (the owner is at the PC). Without it,
 Part B prints "skipped: needs the owner" and the run is not a full gate run of task 4.1. When the check is not already running as
@@ -974,8 +976,8 @@ removes that profile. Claude Code asks the owner first. If Windows still uses th
 
 ### 7.4 Check 4.9 Part B: this PC's address really changes (task 4.9f)
 
-A real phone on the home Wi-Fi must find its server again by itself. Run it only with the owner at the PC, and **never on the PC with the family's
-server** (the helper refuses there).
+A real phone on the home Wi-Fi must find its server again by itself. Run it only with the owner at the PC, and **never on a PC with real family photos**. The helper refuses next to any
+installation, also next to the laptop's test server (section 0).
 
 ```
 $env:PL_CHECK_49_OWNER_PRESENT = "1"

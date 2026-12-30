@@ -2,9 +2,11 @@
 
 ## Pending on the new PC
 
-Things that must be done on the NEW PC (the second PC, the one WITHOUT the family server). Never do them on the old PC: it is the family's real server.
+Things that must be done on a PC without real family photos: the NEW PC (the second PC), or, since 2026-12-30, also the laptop (the old PC), whose installed server holds only test photos (rule in CLAUDE.md, "The laptop's server"). **When real family photos are on the laptop's server, never do them there again.**
 
-- [ ] **Run check 4.1 Part B (including B12r/B13r) and the typed-reset hand tests from section 13 of `docs/tasks/4.10-forgot-admin-password.md` on the NEW PC only; never on the old PC, because it is the family server.** (Added 2026-12-29.)
+On the laptop, check 4.1 Part B still refuses to start next to the installation (a code change is needed first).
+
+- [ ] **Run check 4.1 Part B (including B12r/B13r) and the typed-reset hand tests from section 13 of `docs/tasks/4.10-forgot-admin-password.md`** on the NEW PC, or on the laptop while its server holds only test photos. (Added 2026-12-29; laptop allowed 2026-12-30.)
 
 ## Overview
 
