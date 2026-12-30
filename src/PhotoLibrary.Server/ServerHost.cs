@@ -68,6 +68,7 @@ public static class ServerHost
             builder.Services.AddPhotoLibraryStorage();
             builder.Services.AddPhotoLibraryDatabase(); // after storage: needs the data folder
             builder.Services.AddPhotoLibrarySettings(); // after the database: reads the ServerSetting table
+            builder.Services.AddPhotoLibraryHttps(); // the second port (task 5.4b); its certificate comes from the key that Auth loads
             builder.Services.AddPhotoLibraryAuth(builder.Configuration); // after storage: the signing key is in the data folder
             builder.Services.AddPhotoLibraryApi();
             builder.Services.AddPhotoLibraryUploads();

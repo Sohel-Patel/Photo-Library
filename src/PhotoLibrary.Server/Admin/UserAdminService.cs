@@ -9,6 +9,7 @@ using PhotoLibrary.Core.Storage;
 using PhotoLibrary.Data;
 using PhotoLibrary.Data.Entities;
 using PhotoLibrary.Server.Auth;
+using PhotoLibrary.Server.Networking;
 using PhotoLibrary.Server.Settings;
 using PhotoLibrary.Server.Uploads;
 
@@ -46,6 +47,7 @@ public sealed class UserAdminService(
     StorageLayout layout,
     IDiskSpace diskSpace,
     ServerSettingsService serverSettings,
+    AdminWarnings warnings,
     IOptions<PhotoLibraryOptions> options,
     TimeProvider time,
     ILogger<UserAdminService> logger)
@@ -124,7 +126,8 @@ public sealed class UserAdminService(
             TotalUsedBytes: used,
             ServerLimitGb: await serverSettings.GetEffectiveMaxStorageGbAsync(cancellationToken),
             MinFreeSpaceGb: options.Value.MinFreeSpaceGb,
-            AccountCount: await db.Users.CountAsync(cancellationToken));
+            AccountCount: await db.Users.CountAsync(cancellationToken),
+            Warnings: warnings.Read());
     }
 
     /// <summary>

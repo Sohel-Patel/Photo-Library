@@ -31,6 +31,7 @@ internal sealed class ServerAnnouncementService(
     IHostApplicationLifetime lifetime,
     Func<IReadOnlyList<HomeNetwork>> readNetworks,
     IMdnsLinkFactory links,
+    HttpsEndpoint https,
     TimeProvider time,
     ILogger<ServerAnnouncementService> logger) : BackgroundService
 {
@@ -98,7 +99,7 @@ internal sealed class ServerAnnouncementService(
             return null;
         }
 
-        return new ServerAnnouncer(new ServerAnnouncement(serverId, options.Value.Port), readNetworks, links, time, logger);
+        return new ServerAnnouncer(new ServerAnnouncement(serverId, options.Value.Port, https.Port), readNetworks, links, time, logger);
     }
 
     private async Task WaitUntilStartedAsync(CancellationToken cancellationToken)

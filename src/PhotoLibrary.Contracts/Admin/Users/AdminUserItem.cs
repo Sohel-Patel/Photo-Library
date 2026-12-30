@@ -59,10 +59,12 @@ public sealed record SignOutResponse(int PhonesSignedOut);
 /// <param name="TotalUsedBytes">Size of all originals of all members, the trash included.</param>
 /// <param name="ServerLimitGb">The server's storage limit in GB, or null for none.</param>
 /// <param name="MinFreeSpaceGb">The server stops taking uploads when less than this is free.</param>
+/// <param name="Warnings">Things the admin must know now, in plain words (task 5.4b: encrypted connections are off, or the server has a new key).</param>
 /// <param name="AccountCount">All accounts, the admin included.</param>
 public sealed record AdminOverviewResponse(
     long DiskFreeBytes,
     long TotalUsedBytes,
     int? ServerLimitGb,
     int MinFreeSpaceGb,
-    int AccountCount);
+    int AccountCount,
+    IReadOnlyList<string>? Warnings = null);

@@ -3,7 +3,7 @@ using System.Security.Cryptography;
 namespace PhotoLibrary.Core.Auth;
 
 /// <summary>The server's key pair, and what the check of the file's rights found.</summary>
-public sealed record LoadedServerKey(ECDsa Key, PrivateFileRights Rights);
+public sealed record LoadedServerKey(ECDsa Key, PrivateFileRights Rights, bool JustMade = false);
 
 /// <summary>
 /// The key pair (ECDSA P-256) with which the server proves to a phone that it is the same server as before (task 4.9). It is made once and
@@ -24,7 +24,8 @@ public static class ServerKeyStore
     /// <exception cref="UnauthorizedAccessException">This account may not read the file.</exception>
     public static async Task<LoadedServerKey> LoadOrCreateAsync(string keyFile, CancellationToken cancellationToken)
     {
-        if (!File.Exists(keyFile))
+        var justMade = !File.Exists(keyFile);
+        if (justMade)
         {
             await CreateAsync(keyFile, cancellationToken);
         }
@@ -41,7 +42,7 @@ public static class ServerKeyStore
                 throw new CryptographicException("Not a P-256 key.");
             }
 
-            return new LoadedServerKey(key, rights);
+            return new LoadedServerKey(key, rights, justMade);
         }
         catch (Exception ex) when (ex is FormatException or CryptographicException)
         {

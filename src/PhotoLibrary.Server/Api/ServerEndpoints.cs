@@ -10,6 +10,7 @@ using PhotoLibrary.Core.Uploads;
 using PhotoLibrary.Data.Entities;
 using PhotoLibrary.Server.Auth;
 using PhotoLibrary.Server.Devices;
+using PhotoLibrary.Server.Networking;
 using PhotoLibrary.Server.Settings;
 using PhotoLibrary.Server.Uploads;
 
@@ -99,13 +100,13 @@ internal static class ServerEndpoints
     /// Nothing private: no user names, no paths. (In setup mode the answer comes from SetupModeEndpoints.)
     /// </summary>
     private static async Task<Ok<ServerInfoResponse>> GetInfoAsync(
-        UserManager<AppUser> users, ServerSettingsService settings, CancellationToken cancellationToken)
+        UserManager<AppUser> users, ServerSettingsService settings, HttpsEndpoint https, CancellationToken cancellationToken)
     {
         // The same rule as setup: setup is done as soon as any account exists.
         var setupDone = await users.Users.AnyAsync(cancellationToken);
         var serverName = await settings.GetServerNameAsync(cancellationToken);
         var serverId = await settings.GetServerIdAsync(cancellationToken); // made at start (ServerIdHostedService)
         return TypedResults.Ok(new ServerInfoResponse(
-            AppVersion.ProductName, AppVersion.Short, setupDone, ServerName: serverName, ServerId: serverId));
+            AppVersion.ProductName, AppVersion.Short, setupDone, ServerName: serverName, ServerId: serverId, HttpsPort: https.Port));
     }
 }

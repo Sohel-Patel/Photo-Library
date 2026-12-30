@@ -68,6 +68,7 @@ public sealed class PublishedServer : IAsyncDisposable
         "--StorageRoot", storageRoot,
         "--Port", port.ToString(System.Globalization.CultureInfo.InvariantCulture),
         "--ListenOnNetwork", "false",
+        "--HttpsPort", "0", // never the port of a real server on this PC (task 5.4b)
         "--AnnounceOnNetwork", "false",
     ];
 

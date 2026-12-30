@@ -152,11 +152,11 @@ public sealed class TempServer : IAsyncDisposable
         if (serverExe is not null)
         {
             // The content root is the exe's own folder, like the installed service.
-            return (serverExe, ["--ConfigFile", configFile, "--AnnounceOnNetwork", announcing], Path.GetDirectoryName(serverExe)!);
+            return (serverExe, ["--ConfigFile", configFile, "--AnnounceOnNetwork", announcing, "--HttpsPort", "0"], Path.GetDirectoryName(serverExe)!);
         }
 
         return ("dotnet",
-            ["run", "--project", Path.Combine("src", "PhotoLibrary.Server"), "--no-build", "--no-launch-profile", "--", "--ConfigFile", configFile, "--AnnounceOnNetwork", announcing],
+            ["run", "--project", Path.Combine("src", "PhotoLibrary.Server"), "--no-build", "--no-launch-profile", "--", "--ConfigFile", configFile, "--AnnounceOnNetwork", announcing, "--HttpsPort", "0"],
             repoRoot);
     }
 

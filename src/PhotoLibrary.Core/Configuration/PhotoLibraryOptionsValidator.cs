@@ -31,6 +31,15 @@ public sealed class PhotoLibraryOptionsValidator : IValidateOptions<PhotoLibrary
             errors.Add($"Port must be between 1 and 65535, but it is {options.Port}.");
         }
 
+        if (options.HttpsPort is < 0 or > 65535)
+        {
+            errors.Add($"HttpsPort must be between 1 and 65535, or 0 to turn encrypted connections off, but it is {options.HttpsPort}.");
+        }
+        else if (options.HttpsPort != 0 && options.HttpsPort == options.Port)
+        {
+            errors.Add($"HttpsPort and Port must not be the same (both are {options.Port}). Choose another HttpsPort, or 0 to turn encrypted connections off.");
+        }
+
         if (options.ShutdownTimeoutSeconds is < 1 or > 120)
         {
             errors.Add($"ShutdownTimeoutSeconds must be between 1 and 120, but it is {options.ShutdownTimeoutSeconds}.");

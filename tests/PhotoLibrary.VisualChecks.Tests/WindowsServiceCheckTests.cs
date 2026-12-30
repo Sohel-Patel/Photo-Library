@@ -322,10 +322,11 @@ public sealed class WindowsServiceCheckTests
     [Fact]
     public void PartAConfig_HasTheFolderThePortAndThisComputerOnly()
     {
-        var json = JsonDocument.Parse(WindowsServiceCheck.BuildPartAConfig(@"D:\x\storage", 5123)).RootElement;
+        var json = JsonDocument.Parse(WindowsServiceCheck.BuildPartAConfig(@"D:\x\storage", 5123, 5124)).RootElement;
 
         Assert.Equal(@"D:\x\storage", json.GetProperty("StorageRoot").GetString());
         Assert.Equal(5123, json.GetProperty("Port").GetInt32());
+        Assert.Equal(5124, json.GetProperty("HttpsPort").GetInt32()); // never the default: the family's server may have it
         Assert.False(json.GetProperty("ListenOnNetwork").GetBoolean()); // no firewall question for an exe in artifacts
     }
 

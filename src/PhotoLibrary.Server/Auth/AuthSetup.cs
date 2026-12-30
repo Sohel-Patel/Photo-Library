@@ -42,6 +42,7 @@ public static class AuthSetup
         services.AddHostedService<SigningKeyHostedService>();
         services.AddSingleton<ServerIdentityKey>();
         services.AddHostedService<ServerIdentityKeyHostedService>();
+        services.AddHostedService<ServerKeyHistoryHostedService>(); // after the database and the key
 
         services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
         services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)

@@ -17,5 +17,10 @@ namespace PhotoLibrary.Contracts.Server;
 /// the library). The phone app saves it: with it, it knows that an address still belongs to the same server (a new address
 /// keeps the login), and that it does NOT (then no token is sent there). Null in setup mode (no storage folder yet).
 /// </param>
+/// <param name="HttpsPort">
+/// The port for encrypted connections (task 5.4), on the same address. Null when the server has none running (switched off, the port
+/// is taken, no usable key, setup mode). Older phones ignore it.
+/// </param>
 public sealed record ServerInfoResponse(
-    string Name, string Version, bool SetupDone, bool StorageReady = true, string? ServerName = null, Guid? ServerId = null);
+    string Name, string Version, bool SetupDone, bool StorageReady = true, string? ServerName = null, Guid? ServerId = null,
+    int? HttpsPort = null);

@@ -2,9 +2,11 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Net.Http.Json;
 using System.Runtime.Versioning;
+using System.Security.Cryptography;
 using Microsoft.Playwright;
 using PhotoLibrary.Contracts.Assets;
 using PhotoLibrary.Contracts.Server;
+using PhotoLibrary.Core.Auth;
 using PhotoLibrary.VisualChecks.Accounts;
 using PhotoLibrary.VisualChecks.Windows;
 
@@ -95,11 +97,12 @@ public sealed class WindowsServiceCheck : IVisualCheck
         try
         {
             var port = PublishedServer.FindFreePort();
+            var httpsPort = PublishedServer.FindFreePort(); // never the default 5443: the family's server may have it (task 5.4b)
             var address = new Uri($"http://localhost:{port}/");
             run.Note($"temp folder {temp.Folder}, port {port} (this computer only)");
 
             // Setup mode: no storage folder in the config file.
-            await File.WriteAllTextAsync(temp.ConfigFile, BuildPartAConfig("", port), cancellationToken);
+            await File.WriteAllTextAsync(temp.ConfigFile, BuildPartAConfig("", port, httpsPort), cancellationToken);
             await using (var server = await ExeServer.StartAsync(exe, temp.ConfigFile, exeFolder, address, temp.LogFile, cancellationToken))
             {
                 var info = server.Info;
@@ -110,13 +113,14 @@ public sealed class WindowsServiceCheck : IVisualCheck
             }
 
             // Normal mode: the same exe on a storage folder (an empty, new library; the wizard's step 2 shows).
-            await File.WriteAllTextAsync(temp.ConfigFile, BuildPartAConfig(temp.StorageRoot, port), cancellationToken);
+            await File.WriteAllTextAsync(temp.ConfigFile, BuildPartAConfig(temp.StorageRoot, port, httpsPort), cancellationToken);
             await using (var server = await ExeServer.StartAsync(exe, temp.ConfigFile, exeFolder, address, temp.NextLogFile(), cancellationToken))
             {
                 var info = server.Info;
                 run.Check(info.StorageReady && !info.SetupDone && info.ServerId is not null,
                     "A3 with a storage folder: normal mode (StorageReady, a ServerId, no account yet)");
                 await WebAppAsync(run, address, "desktop", 1280, 800, false, "Where should your photos be kept?", "A3", cancellationToken, fixedFolder: true);
+                await HttpsAsync(run, info, temp.StorageRoot, httpsPort, cancellationToken);
             }
 
             // Started from ANOTHER folder (a shortcut, a command prompt): a published build must still find its settings and web app in its
@@ -151,7 +155,55 @@ public sealed class WindowsServiceCheck : IVisualCheck
         }
         finally
         {
+            DeleteSavedWindowsKey(temp.StorageRoot); // the servers are ended, not asked to stop, so Windows' copy of the key stays
             run.Check(temp.Delete(), "A5 the temp folder is deleted");
+        }
+    }
+
+    /// <summary>A3c (task 5.4b): the published server answers on its HTTPS port, and the certificate has the key of the library.</summary>
+    private static async Task HttpsAsync(CheckRun run, ServerInfoResponse info, string storageRoot, int httpsPort, CancellationToken cancellationToken)
+    {
+        run.Check(info.HttpsPort == httpsPort, $"A3c server/info names the HTTPS port {httpsPort} (got {info.HttpsPort?.ToString() ?? "none"})");
+        using var saved = ECDsa.Create();
+        var text = await File.ReadAllTextAsync(Path.Combine(storageRoot, "data", "server-identity.key"), cancellationToken);
+        saved.ImportPkcs8PrivateKey(Convert.FromBase64String(text.Trim()), out _);
+
+        byte[] shown = [];
+        using var client = new HttpClient(new HttpClientHandler
+        {
+            // Only this check: the certificate is self-signed, and what counts is its key, which is compared below.
+            ServerCertificateCustomValidationCallback = (_, certificate, _, _) =>
+            {
+                shown = certificate!.PublicKey.ExportSubjectPublicKeyInfo();
+                return true;
+            },
+        });
+        try
+        {
+            using var answer = await client.GetAsync($"https://127.0.0.1:{httpsPort}/api/v1/server/info", cancellationToken);
+            run.Check(answer.IsSuccessStatusCode && shown.SequenceEqual(saved.ExportSubjectPublicKeyInfo()),
+                "A3c HTTPS answers, and the certificate has the key of the library");
+        }
+        catch (HttpRequestException ex)
+        {
+            run.Check(false, "A3c HTTPS answers, and the certificate has the key of the library");
+            run.Note(ex.Message);
+        }
+    }
+
+    private static async Task<int> ConfiguredHttpsPortAsync(StorageCopy temp, CancellationToken cancellationToken)
+    {
+        using var config = System.Text.Json.JsonDocument.Parse(await File.ReadAllTextAsync(temp.ConfigFile, cancellationToken));
+        return config.RootElement.GetProperty("HttpsPort").GetInt32();
+    }
+
+    private static void DeleteSavedWindowsKey(string storageRoot)
+    {
+        var name = ServerCertificate.WindowsKeyName(storageRoot);
+        if (OperatingSystem.IsWindows() && CngKey.Exists(name, CngProvider.MicrosoftSoftwareKeyStorageProvider))
+        {
+            using var key = CngKey.Open(name, CngProvider.MicrosoftSoftwareKeyStorageProvider);
+            key.Delete();
         }
     }
 
@@ -174,7 +226,7 @@ public sealed class WindowsServiceCheck : IVisualCheck
         await tools.MakeClipAsync(clip, 2, 640, 360, turnedBy90: false, cancellationToken);
 
         // The invite of the member needs an address a phone could use; this server only listens on this computer.
-        var config = System.Text.Json.Nodes.JsonNode.Parse(BuildPartAConfig(temp.StorageRoot, port))!;
+        var config = System.Text.Json.Nodes.JsonNode.Parse(BuildPartAConfig(temp.StorageRoot, port, await ConfiguredHttpsPortAsync(temp, cancellationToken)))!;
         config["PairingAddresses"] = new System.Text.Json.Nodes.JsonArray("http://127.0.0.1:5999");
         await File.WriteAllTextAsync(temp.ConfigFile, config.ToJsonString(), cancellationToken);
 
@@ -226,8 +278,8 @@ public sealed class WindowsServiceCheck : IVisualCheck
             .Where(entry => !File.Exists(Path.Combine(entry.Trim().Trim('"'), OperatingSystem.IsWindows() ? "ffmpeg.exe" : "ffmpeg"))));
 
     /// <summary>The temp config of Part A: storage folder, port, and only this computer (no firewall question for a program in artifacts).</summary>
-    public static string BuildPartAConfig(string storageRoot, int port) =>
-        System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, object> { ["StorageRoot"] = storageRoot, ["Port"] = port, ["ListenOnNetwork"] = false });
+    public static string BuildPartAConfig(string storageRoot, int port, int httpsPort) =>
+        System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, object> { ["StorageRoot"] = storageRoot, ["Port"] = port, ["HttpsPort"] = httpsPort, ["ListenOnNetwork"] = false });
 
     /// <summary>Opens the web app at / and waits for the wizard page with <paramref name="heading"/>. Takes a screenshot.</summary>
     internal static async Task WebAppAsync(CheckRun run, Uri address, string size, int width, int height, bool isMobile, string heading, string step, CancellationToken cancellationToken, bool fixedFolder = false)

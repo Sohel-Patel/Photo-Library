@@ -202,9 +202,9 @@ public sealed class SetupChoicesTests
         var problem = await response.Content.ReadFromJsonAsync<ValidationProblemDetails>();
         Assert.Contains(field, problem!.Errors.Keys);
         Assert.Equal(0, await server.WithDatabaseAsync((db, _) => db.Users.CountAsync()));
-        // None of the wizard's choices was saved. The server's own id is not one of them: it is made at start-up, before setup.
+        // None of the wizard's choices was saved. The server's own id and its key's fingerprint are not among them: they are saved at start-up, before setup.
         var saved = await ReadSettingsAsync(server);
-        Assert.DoesNotContain(saved.Keys, key => key != ServerSettingKeys.ServerId);
+        Assert.DoesNotContain(saved.Keys, key => key != ServerSettingKeys.ServerId && key != ServerSettingKeys.KeyFingerprint);
         return string.Join(" ", problem.Errors[field]);
     }
 }

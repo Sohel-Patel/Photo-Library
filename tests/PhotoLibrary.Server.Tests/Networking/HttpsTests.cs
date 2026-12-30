@@ -1,0 +1,369 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Net.Sockets;
+using System.Text;
+using Makaretu.Dns;
+using Microsoft.AspNetCore.Builder;
+using PhotoLibrary.Contracts.Admin.Users;
+using PhotoLibrary.Contracts.Auth;
+using PhotoLibrary.Contracts.Networking;
+using PhotoLibrary.Server.Networking.Announcing;
+using PhotoLibrary.UI.Connect;
+using static PhotoLibrary.Server.Tests.Networking.Announcing.PretendHomeNetwork;
+
+namespace PhotoLibrary.Server.Tests.Networking;
+
+/// <summary>
+/// Task 5.4b: the second port for encrypted connections. Most tests start a real server process on its own temp folder and free ports,
+/// this computer only. The HTTP port must work exactly as before in every one of them.
+/// </summary>
+public sealed class HttpsTests : IAsyncLifetime
+{
+    private const string Admin = "https-admin";
+    private const string Password = "Https-test-password-1";
+
+    private readonly string _root = Directory.CreateTempSubdirectory("PhotoLibraryTests-").FullName;
+    private readonly List<HttpsServer> _servers = [];
+
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    public async Task DisposeAsync()
+    {
+        foreach (var server in _servers)
+        {
+            await server.DisposeAsync();
+        }
+
+        try
+        {
+            Directory.Delete(_root, recursive: true);
+        }
+        catch (IOException)
+        {
+            // A file of a server that just ended is still held for a moment.
+        }
+    }
+
+    private HttpsServer Server(string name = "one")
+    {
+        var server = HttpsServer.In(_root, name);
+        _servers.Add(server);
+        return server;
+    }
+
+    [Fact]
+    public async Task Certificate_HasTheSavedServerKey_AndBothPortsAnswer()
+    {
+        var server = await Server().StartAsync();
+
+        Assert.Equal(await server.SavedPublicKeyAsync(), await server.ShownPublicKeyAsync());
+        Assert.Equal(server.HttpsPort, (await server.InfoAsync()).HttpsPort); // InfoAsync asks over plain HTTP, as before
+    }
+
+    [Fact]
+    public async Task Certificate_StaysTheSame_AfterARestart()
+    {
+        var server = await Server().StartAsync();
+        var first = await server.ShownPublicKeyAsync();
+        await server.KillAsync();
+
+        await server.StartAsync();
+
+        Assert.Equal(first, await server.ShownPublicKeyAsync());
+    }
+
+    [Fact]
+    public async Task TwoLibraries_KeepTheirOwnKeyAndCertificate_AlsoAfterOneIsKilled()
+    {
+        var one = await Server("one").StartAsync();
+        var two = await Server("two").StartAsync();
+        var keyOfOne = await one.SavedPublicKeyAsync();
+        var keyOfTwo = await two.SavedPublicKeyAsync();
+        Assert.NotEqual(keyOfOne, keyOfTwo);
+        Assert.Equal(keyOfOne, await one.ShownPublicKeyAsync());
+        Assert.Equal(keyOfTwo, await two.ShownPublicKeyAsync());
+
+        await one.KillAsync();
+        Assert.Equal(keyOfTwo, await two.ShownPublicKeyAsync()); // the other server does not notice
+
+        await one.StartAsync();
+        Assert.Equal(keyOfOne, await one.ShownPublicKeyAsync());
+        Assert.Equal(keyOfTwo, await two.ShownPublicKeyAsync());
+    }
+
+    [Fact]
+    public async Task SecondServerOnTheSameLibrary_RunsWithoutHttps_AndLeavesTheFirstAlone()
+    {
+        var first = await Server().StartAsync();
+        var second = first.SecondOnTheSameFolder();
+        _servers.Add(second);
+
+        await second.StartAsync();
+
+        Assert.Null((await second.InfoAsync()).HttpsPort);
+        await second.KillAsync();
+        Assert.Equal(await first.SavedPublicKeyAsync(), await first.ShownPublicKeyAsync());
+    }
+
+    [Fact]
+    public async Task KilledServer_LeavesAtMostOneCopy()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var server = Server();
+        for (var i = 0; i < 3; i++)
+        {
+            await server.StartAsync();
+            await server.ShownPublicKeyAsync();
+            await server.KillAsync();
+
+            Assert.Equal(1, server.SavedWindowsKeys());
+        }
+    }
+
+    [Fact]
+    public async Task CleanStop_LeavesNoCopy()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var server = Server();
+        Directory.CreateDirectory(server.Folder);
+        await using (var app = ServerHost.Build(server.Arguments("--applicationName", "PhotoLibrary.Server")))
+        {
+            await app.StartAsync();
+            await server.ShownPublicKeyAsync();
+            Assert.Equal(1, server.SavedWindowsKeys());
+
+            await app.StopAsync();
+        }
+
+        Assert.Equal(0, server.SavedWindowsKeys());
+    }
+
+    [Fact]
+    public async Task HttpsPortTaken_TheServerStillStarts_WithoutHttps()
+    {
+        var server = Server();
+        var other = new TcpListener(IPAddress.Loopback, server.HttpsPort);
+        other.Start();
+        try
+        {
+            await server.StartAsync();
+
+            Assert.Null((await server.InfoAsync()).HttpsPort);
+            Assert.Contains(await WarningsAsync(server), w => w.Contains($"port {server.HttpsPort} is used by another program", StringComparison.Ordinal));
+        }
+        finally
+        {
+            other.Stop();
+        }
+    }
+
+    [Fact]
+    public async Task DamagedKey_TheServerStillStarts_WithoutHttps()
+    {
+        var server = Server();
+        Directory.CreateDirectory(Path.GetDirectoryName(server.KeyFile)!);
+        await File.WriteAllTextAsync(server.KeyFile, "this is not a key");
+
+        await server.StartAsync();
+
+        Assert.Null((await server.InfoAsync()).HttpsPort);
+        Assert.Contains(await WarningsAsync(server), w => w.Contains("key file cannot be used", StringComparison.Ordinal));
+        Assert.Equal("this is not a key", await File.ReadAllTextAsync(server.KeyFile)); // never replaced
+    }
+
+    [Fact]
+    public async Task SetupMode_HasNoHttps()
+    {
+        var server = Server();
+
+        await server.StartAsync("--StorageRoot", ""); // the last one wins: no storage folder chosen yet
+
+        Assert.Null((await server.InfoAsync()).HttpsPort);
+        await Assert.ThrowsAsync<HttpRequestException>(() => server.ShownPublicKeyAsync());
+    }
+
+    [Fact]
+    public async Task HttpsSwitchedOff_HasNoHttps_AndNoWarning()
+    {
+        var server = Server();
+
+        await server.StartAsync("--HttpsPort", "0");
+
+        Assert.Null((await server.InfoAsync()).HttpsPort);
+        Assert.Empty(await WarningsAsync(server));
+    }
+
+    [Fact]
+    public async Task CopiedLibrary_KeepsTheSameServerKey_AndCertificateKey()
+    {
+        var original = await Server("original").StartAsync();
+        await SetUpAsync(original);
+        var key = await original.ShownPublicKeyAsync();
+        await original.KillAsync();
+        var copy = Server("copy");
+        CopyFolder(original.Library, copy.Library);
+
+        await copy.StartAsync();
+
+        Assert.Equal(key, await copy.ShownPublicKeyAsync());
+        Assert.Empty(await WarningsAsync(copy));
+    }
+
+    [Fact]
+    public async Task RestoredDatabaseCopy_KeepsTheSameServerKey()
+    {
+        var server = await Server().StartAsync();
+        await SetUpAsync(server);
+        var key = await server.ShownPublicKeyAsync();
+        await server.KillAsync();
+        await server.StartAsync(); // the start makes a database copy in backups/db
+        await server.KillAsync();
+        var copy = Directory.GetFiles(Path.Combine(server.Library, "backups", "db")).Order().Last();
+        foreach (var file in Directory.GetFiles(Path.Combine(server.Library, "data"), "library.db*"))
+        {
+            File.Delete(file);
+        }
+
+        File.Copy(copy, Path.Combine(server.Library, "data", "library.db"));
+
+        await server.StartAsync();
+
+        Assert.Equal(key, await server.ShownPublicKeyAsync());
+        Assert.Empty(await WarningsAsync(server));
+    }
+
+    [Fact]
+    public async Task KeyFileMissingInAUsedLibrary_TheAdminIsTold_UntilTheOldFileIsBack()
+    {
+        var server = await Server().StartAsync();
+        Assert.Empty(await WarningsAsync(server)); // sets the server up too
+        await server.KillAsync();
+        var old = await File.ReadAllTextAsync(server.KeyFile);
+        File.Delete(server.KeyFile);
+
+        await server.StartAsync();
+        Assert.Contains(await WarningsAsync(server), w => w.StartsWith("This server has a new security key.", StringComparison.Ordinal));
+        Assert.Contains("This server has a new security key", server.Log);
+        await server.KillAsync();
+        await server.StartAsync();
+        Assert.NotEmpty(await WarningsAsync(server)); // still said at the next start
+        await server.KillAsync();
+
+        await File.WriteAllTextAsync(server.KeyFile, old);
+        await server.StartAsync();
+        Assert.Empty(await WarningsAsync(server));
+    }
+
+    [Fact]
+    public async Task PrivateKey_IsNeverInTheLogOrAnAnswer()
+    {
+        var server = await Server().StartAsync();
+        await SetUpAsync(server);
+        var secret = (await File.ReadAllTextAsync(server.KeyFile)).Trim();
+        using var http = await AdminClientAsync(server);
+        var answers = new StringBuilder();
+        foreach (var path in new[] { "api/v1/server/info", "api/v1/admin/overview" })
+        {
+            answers.Append(await http.GetStringAsync(path));
+        }
+
+        await server.ShownPublicKeyAsync();
+        var everything = answers + server.Log;
+
+        // The end of the text is the private number; the start is the same for every key of this kind.
+        Assert.DoesNotContain(secret[40..80], everything);
+    }
+
+    [Theory]
+    [InlineData("5080", "5080", "HttpsPort and Port must not be the same (both are 5080)")]
+    [InlineData("5080", "70000", "HttpsPort must be between 1 and 65535, or 0")]
+    public void BothPortsTheSame_OrAWrongNumber_IsRefusedInPlainWords(string port, string httpsPort, string words)
+    {
+        var error = TestServerFactory.AssertStartFails<Microsoft.Extensions.Options.OptionsValidationException>(new Dictionary<string, string?>
+        {
+            ["StorageRoot"] = Path.Combine(_root, "wrong-ports"),
+            ["Port"] = port,
+            ["HttpsPort"] = httpsPort,
+        });
+
+        Assert.Contains(words, error.Message);
+    }
+
+    [Fact]
+    public void DevServer_NeverUsesTheDefaultHttpsPort()
+    {
+        var folder = Path.GetDirectoryName(typeof(HttpsTests).Assembly.Location)!;
+
+        Assert.Contains("\"HttpsPort\": 0", File.ReadAllText(Path.Combine(folder, "appsettings.Development.json")));
+        Assert.Contains("\"HttpsPort\": 5443", File.ReadAllText(Path.Combine(folder, "appsettings.json")));
+    }
+
+    [Fact]
+    public void Announcement_WithTlsEntry_IsStillReadByOldPhones()
+    {
+        var id = Guid.Parse("01234567-89ab-cdef-0123-456789abcdef");
+        var message = (Message)new Message().Read(new ServerAnnouncement(id, 5090, 5443).Hello(Home.Address));
+        var strings = message.Answers.OfType<TXTRecord>().Single().Strings;
+        Assert.Equal([$"id={id:N}", "tls=5443"], strings);
+        var text = strings.Select(s => s.Split('=', 2))
+            .Select(p => new KeyValuePair<string, byte[]?>(p[0], Encoding.ASCII.GetBytes(p[1])))
+            .ToList();
+
+        // The rules of the phone app as it is in 0.4.1 and 0.5.0: the same server, the HTTP port.
+        var (refusal, endPoints) = AnnouncementRules.Judge(
+            new AnnouncementDetails([Home.Address], 5090, text), id, new WifiNetwork(IPAddress.Parse("192.168.1.77"), 24, 1));
+
+        Assert.Equal(Refusal.None, refusal);
+        Assert.Equal(new IPEndPoint(Home.Address, 5090), Assert.Single(endPoints));
+    }
+
+    private static async Task SetUpAsync(HttpsServer server)
+    {
+        using var http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{server.HttpPort}/") };
+        using var setup = await http.PostAsJsonAsync("api/v1/setup", new SetupRequest { UserName = Admin, Password = Password });
+        setup.EnsureSuccessStatusCode();
+    }
+
+    private static async Task<HttpClient> AdminClientAsync(HttpsServer server)
+    {
+        var http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{server.HttpPort}/") };
+        using var login = await http.PostAsJsonAsync(
+            "api/v1/auth/login", new LoginRequest { UserName = Admin, Password = Password, DeviceName = "HTTPS test" });
+        login.EnsureSuccessStatusCode();
+        var tokens = await login.Content.ReadFromJsonAsync<TokenResponse>();
+        http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", tokens!.AccessToken);
+        return http;
+    }
+
+    /// <summary>What the admin is told, for a server that is set up already.</summary>
+    private static async Task<IReadOnlyList<string>> WarningsAsync(HttpsServer server)
+    {
+        using var probe = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{server.HttpPort}/") };
+        if (!(await probe.GetFromJsonAsync<PhotoLibrary.Contracts.Server.ServerInfoResponse>("api/v1/server/info"))!.SetupDone)
+        {
+            await SetUpAsync(server);
+        }
+
+        using var http = await AdminClientAsync(server);
+        return (await http.GetFromJsonAsync<AdminOverviewResponse>("api/v1/admin/overview"))!.Warnings ?? [];
+    }
+
+    private static void CopyFolder(string from, string to)
+    {
+        foreach (var file in Directory.GetFiles(from, "*", SearchOption.AllDirectories))
+        {
+            var target = Path.Combine(to, Path.GetRelativePath(from, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(file, target);
+        }
+    }
+}

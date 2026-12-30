@@ -17,6 +17,9 @@ public static class ServerSettingKeys
 
     /// <summary>The server's random id (a Guid), made once at the first start. See <c>ServerInfoResponse.ServerId</c>.</summary>
     public const string ServerId = "ServerId";
+
+    /// <summary>The fingerprint of the server key this library had first (task 5.4b), to notice a new one.</summary>
+    public const string KeyFingerprint = "KeyFingerprint";
 }
 
 /// <summary>
@@ -63,6 +66,12 @@ public sealed class ServerSettingsService(PhotoLibraryDbContext db, IOptions<Pho
         await SetAsync(ServerSettingKeys.ServerId, id.ToString("D"), cancellationToken);
         return id;
     }
+
+    public Task<string?> GetKeyFingerprintAsync(CancellationToken cancellationToken) =>
+        GetAsync(ServerSettingKeys.KeyFingerprint, cancellationToken);
+
+    public Task SetKeyFingerprintAsync(string fingerprint, CancellationToken cancellationToken) =>
+        SetAsync(ServerSettingKeys.KeyFingerprint, fingerprint, cancellationToken);
 
     public Task SetServerNameAsync(string name, CancellationToken cancellationToken) =>
         SetAsync(ServerSettingKeys.ServerName, name, cancellationToken);

@@ -25,6 +25,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\PhotoLibrary.Contracts\PhotoLibrary.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\PhotoLibrary.Core\PhotoLibrary.Core.csproj" />
   </ItemGroup>
 
 </Project>

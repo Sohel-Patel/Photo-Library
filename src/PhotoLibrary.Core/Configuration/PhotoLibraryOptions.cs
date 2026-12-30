@@ -20,6 +20,12 @@ public sealed class PhotoLibraryOptions
     /// </summary>
     public string LibraryId { get; set; } = "";
 
+    /// <summary>
+    /// The second port, for encrypted connections (task 5.4). 0 turns them off. appsettings.json says 5443; the dev server and the
+    /// check servers use 0 or their own free port, so that they never take the port of a real server on the same PC.
+    /// </summary>
+    public int HttpsPort { get; set; }
+
     /// <summary>HTTP port the server listens on.</summary>
     public int Port { get; set; }
 

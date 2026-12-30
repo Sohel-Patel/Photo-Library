@@ -8,7 +8,7 @@ public sealed record MdnsAnswer(byte[] Packet, bool OnlyToSender);
 
 /// <summary>
 /// The words of the announcement (mDNS / DNS-SD, task 4.9c), as packets. Pure code: no network here. It says only the service type, the server
-/// id and the port, plus the IP address the port is on. The names are made from the id: NEVER the PC's name, the server's name, a
+/// id and the port (and, since task 5.4b, the port for encrypted connections), plus the IP address they are on. The names are made from the id: NEVER the PC's name, the server's name, a
 /// user or the version (rule S4).
 /// </summary>
 public sealed class ServerAnnouncement
@@ -35,11 +35,13 @@ public sealed class ServerAnnouncement
     private readonly string _host;
     private readonly string _id;
     private readonly ushort _port;
+    private readonly ushort? _tlsPort;
 
-    public ServerAnnouncement(Guid serverId, int port)
+    public ServerAnnouncement(Guid serverId, int port, int? tlsPort = null)
     {
         _id = serverId.ToString("N");
         _port = checked((ushort)port);
+        _tlsPort = tlsPort is { } tls ? checked((ushort)tls) : null;
         _instance = $"PhotoLibrary-{_id[..8]}.{ServiceType}";
         _host = $"photolibrary-{_id[..8]}.local";
     }
@@ -111,7 +113,7 @@ public sealed class ServerAnnouncement
         var message = new Message { QR = true, AA = true };
         message.Answers.Add(new PTRRecord { Name = ServiceType, DomainName = _instance, TTL = lifetime });
         message.Answers.Add(new SRVRecord { Name = _instance, Class = single, Port = _port, Target = _host, TTL = lifetime });
-        message.Answers.Add(new TXTRecord { Name = _instance, Class = single, Strings = [$"id={_id}"], TTL = lifetime });
+        message.Answers.Add(new TXTRecord { Name = _instance, Class = single, Strings = _tlsPort is { } tls ? [$"id={_id}", $"tls={tls}"] : [$"id={_id}"], TTL = lifetime });
         message.Answers.Add(new ARecord { Name = _host, Class = single, Address = address, TTL = lifetime });
         return message;
     }
