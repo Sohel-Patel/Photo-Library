@@ -3,11 +3,17 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Net.Sockets;
 using System.Text;
+using System.Text.Json;
 using Makaretu.Dns;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using PhotoLibrary.Contracts.Admin.Users;
 using PhotoLibrary.Contracts.Auth;
 using PhotoLibrary.Contracts.Networking;
+using PhotoLibrary.Core.Configuration;
+using PhotoLibrary.Server.Networking;
 using PhotoLibrary.Server.Networking.Announcing;
 using PhotoLibrary.UI.Connect;
 using static PhotoLibrary.Server.Tests.Networking.Announcing.PretendHomeNetwork;
@@ -283,10 +289,48 @@ public sealed class HttpsTests : IAsyncLifetime
         Assert.DoesNotContain(secret[40..80], everything);
     }
 
+    [Fact]
+    public async Task BothPortsTheSame_TheServerStillStarts_WithoutHttps_AndSaysWhy()
+    {
+        var server = Server();
+
+        await server.StartAsync("--HttpsPort", $"{server.HttpPort}");
+
+        Assert.Null((await server.InfoAsync()).HttpsPort);
+        Assert.Contains(await WarningsAsync(server), w => w.Contains($"port {server.HttpPort} is already the normal port of this server", StringComparison.Ordinal));
+        Assert.Contains("The server runs without encrypted connections", server.Log);
+    }
+
+    /// <summary>
+    /// A config file from before 5.4, whose server already uses 5443 for plain HTTP. The server is built but not started, so that the test
+    /// never takes the port of a real server on this PC.
+    /// </summary>
+    [Fact]
+    public async Task OldConfigFileWithPort5443_IsAccepted_AndHttpsStaysOff()
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(_root, "old-config")).FullName;
+        var configFile = Path.Combine(folder, "config.json");
+        await File.WriteAllTextAsync(
+            configFile, JsonSerializer.Serialize(new { StorageRoot = Path.Combine(folder, "library"), Port = 5443 }));
+
+        await using var app = ServerHost.Build(
+        [
+            "--applicationName", "PhotoLibrary.Server", "--environment", "Testing", "--ConfigFile", configFile,
+            "--ListenOnNetwork", "false", "--AnnounceOnNetwork", "false", "--MinFreeSpaceGb", "0",
+        ]);
+        var options = app.Services.GetRequiredService<IOptions<PhotoLibraryOptions>>().Value; // checks the settings
+        _ = app.Services.GetRequiredService<IOptions<KestrelServerOptions>>().Value; // decides about the ports
+        var https = app.Services.GetRequiredService<HttpsEndpoint>();
+
+        Assert.Equal((5443, 5443), (options.Port, options.HttpsPort)); // HttpsPort comes from the program's own defaults
+        Assert.Null(https.Port);
+        Assert.Contains("port 5443 is already the normal port of this server", https.Problem);
+    }
+
     [Theory]
-    [InlineData("5080", "5080", "HttpsPort and Port must not be the same (both are 5080)")]
     [InlineData("5080", "70000", "HttpsPort must be between 1 and 65535, or 0")]
-    public void BothPortsTheSame_OrAWrongNumber_IsRefusedInPlainWords(string port, string httpsPort, string words)
+    [InlineData("5080", "-1", "HttpsPort must be between 1 and 65535, or 0")]
+    public void AWrongHttpsPort_IsRefusedInPlainWords(string port, string httpsPort, string words)
     {
         var error = TestServerFactory.AssertStartFails<Microsoft.Extensions.Options.OptionsValidationException>(new Dictionary<string, string?>
         {

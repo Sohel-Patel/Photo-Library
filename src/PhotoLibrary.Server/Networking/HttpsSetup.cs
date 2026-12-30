@@ -39,6 +39,17 @@ public sealed class HttpsEndpoint(IOptions<PhotoLibraryOptions> options, ILogger
             return false;
         }
 
+        // A server that already used this number for its normal port before the update must still start.
+        if (settings.HttpsPort == settings.Port)
+        {
+            Problem = $"Encrypted connections are off: port {settings.HttpsPort} is already the normal port of this server. "
+                + "Choose another number for HttpsPort in the config file.";
+            logger.LogError(
+                "HttpsPort and Port are both {Port}. The server runs without encrypted connections. Choose another HttpsPort in the config file",
+                settings.HttpsPort);
+            return false;
+        }
+
         // Kestrel would stop the whole server for a port that another program uses, so it is tried first.
         if (IsTaken(settings.HttpsPort, settings.ListenOnNetwork))
         {

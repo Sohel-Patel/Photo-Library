@@ -35,10 +35,9 @@ public sealed class PhotoLibraryOptionsValidator : IValidateOptions<PhotoLibrary
         {
             errors.Add($"HttpsPort must be between 1 and 65535, or 0 to turn encrypted connections off, but it is {options.HttpsPort}.");
         }
-        else if (options.HttpsPort != 0 && options.HttpsPort == options.Port)
-        {
-            errors.Add($"HttpsPort and Port must not be the same (both are {options.Port}). Choose another HttpsPort, or 0 to turn encrypted connections off.");
-        }
+
+        // HttpsPort equal to Port is NOT an error: an older server may already use 5443 as its Port, and an update must never stop it
+        // from starting. It then runs without encrypted connections and says why (HttpsEndpoint).
 
         if (options.ShutdownTimeoutSeconds is < 1 or > 120)
         {

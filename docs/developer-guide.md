@@ -622,7 +622,7 @@ asks a found address only the proof question, and saves the new address only whe
 
 ### 3.3j Encrypted connections, the server part (task 5.4b)
 
-- Setting `HttpsPort`: **5443** in `appsettings.json`, **0 (off) in `appsettings.Development.json`**. It must not be the same as `Port`.
+- Setting `HttpsPort`: **5443** in `appsettings.json`, **0 (off) in `appsettings.Development.json`**. If it is the same as `Port` (an older server may already use 5443), the server starts without HTTPS and says why.
   The normal HTTP port works as before. No installer or firewall change yet (task 5.4h), so other devices cannot reach port 5443 on an installed PC.
 - Every test and check server gets `--HttpsPort 0` or its own free port, so none can take the family server's port. A server you start with
   `--no-launch-profile` runs as Production: add `--HttpsPort 0`.
