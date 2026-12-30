@@ -126,6 +126,14 @@ public sealed partial class PhoneBackupAccessCheck
         await Task.Delay(500, _token);
     }
 
+    /// <summary>One finger swipe: <paramref name="up"/> = the finger goes up, so the page shows what is further down.</summary>
+    private async Task SwipePageAsync(bool up)
+    {
+        var (fromY, toY) = up ? (1500, 900) : (900, 1500);
+        await _adb.RunAsync(["shell", "input", "swipe", "540", fromY.ToString(CultureInfo.InvariantCulture), "540", toY.ToString(CultureInfo.InvariantCulture), "350"], _token);
+        await Task.Delay(900, _token);
+    }
+
     private async Task PartRAsync()
     {
         var run = _run;
@@ -219,29 +227,37 @@ public sealed partial class PhoneBackupAccessCheck
         await TapWordsAsync("Set up backup");
         // Every button the page offers, one after the other, until it says that backup is ready. On this phone Android allows the photo location
         // silently when that button is tapped (no question), and asks about notifications (Android 13+).
-        for (var round = 0; round < 6; round++)
+        // "Ready" needs no notification permission (a backup runs without it); this part wants the notification too, so it is allowed as well.
+        // Once everything else is allowed the card "What to back up" comes in above the rows (task 5.2d), so the notification button is below
+        // the first screen: "ready" counts as the end only after two swipes down that show no button.
+        var readySeen = false;
+        var swipesSinceReady = 0;
+        for (var round = 0; round < 12; round++)
         {
-            var shown = (await ScreenAsync()).Where(n => n.HasPlace).Select(n => n.Text).ToHashSet();
-            // "Ready" needs no notification permission (a backup runs without it); this part wants the notification too, so it is allowed as well.
-            if (shown.Any(t => t.StartsWith("Backup is ready", StringComparison.Ordinal)) && !shown.Contains("Allow notifications"))
-            {
-                break;
-            }
-
             var present = (await ScreenAsync()).Where(n => n.HasPlace).Select(n => n.Text).ToHashSet();
+            readySeen |= present.Any(t => t.StartsWith("Backup is ready", StringComparison.Ordinal));
             var next = new[] { "Allow photos and videos", "Allow all", "Allow photo location", "Allow notifications" }.FirstOrDefault(present.Contains);
             if (next is null)
             {
-                await Task.Delay(1500, _token);
+                if (readySeen && swipesSinceReady >= 2)
+                {
+                    break;
+                }
+
+                await SwipePageAsync(up: true);
+                swipesSinceReady += readySeen ? 1 : 0;
                 continue;
             }
 
+            swipesSinceReady = 0;
             await TapWordsAsync(next);
             var answered = await AnswerDialogAsync($"R3-{round}", 8, PermissionButton.AllowAll, PermissionButton.Allow);
             run.Note(answered is null ? $"R3. \"{next}\": Android allowed without a question" : $"R3. \"{next}\": Android asked, the check pressed {answered}");
             await Task.Delay(1500, _token);
         }
 
+        await SwipePageAsync(up: false); // back to the top: the headline and the choice are there
+        await SwipePageAsync(up: false);
         var ready = await WaitScreenNodeAsync(n => n.Text.StartsWith("Backup is ready", StringComparison.Ordinal), 30);
         await SaveScreenAsync("R3-setup-ready");
         run.Check(ready is not null, "R3. After the real questions the setup page says \"Backup is ready\"");

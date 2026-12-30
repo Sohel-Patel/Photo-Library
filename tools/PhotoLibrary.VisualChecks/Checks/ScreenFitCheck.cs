@@ -58,6 +58,7 @@ public sealed partial class ScreenFitCheck : IVisualCheck
     private int _phonePortB;
     private int _stepNumber;
     private int _stepCount;
+    private IReadOnlyCollection<string>? _downloadsAtStart;
     private System.Diagnostics.Stopwatch _runClock = new();
 
     public async Task RunAsync(CheckRun run, DevApi? api, CancellationToken cancellationToken)
@@ -294,23 +295,20 @@ public sealed partial class ScreenFitCheck : IVisualCheck
         }
     }
 
-    /// <summary>The only file the check puts on the phone's storage is the viewer's Download of the long-named photo; it is deleted by name.</summary>
+    /// <summary>
+    /// The viewer's Download puts files into the phone's Download folder (the long-named photo, or whichever picture is open). The new ones with
+    /// a name of the check's own library are deleted (<see cref="DownloadCleanup"/>); what was there before the run is left alone.
+    /// </summary>
     private async Task DeleteDownloadsAsync(CancellationToken token)
     {
-        if (_library is null || _library.LongFileName.Length == 0)
+        if (_downloadsAtStart is null)
         {
-            return;
+            return; // the run stopped before it listed the folder: it has downloaded nothing
         }
 
-        var stem = Path.GetFileNameWithoutExtension(_library.LongFileName);
-        var listing = await _app.ListDownloadsAsync(token);
-        foreach (var line in listing.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        foreach (var name in DownloadCleanup.ToDelete(_downloadsAtStart, await _app.ListDownloadNamesAsync(token)))
         {
-            var start = line.IndexOf(stem[..30], StringComparison.Ordinal);
-            if (start >= 0)
-            {
-                await _app.DeleteDownloadAsync(line[start..].Trim(), token);
-            }
+            await _app.DeleteDownloadAsync(name, token);
         }
     }
 
@@ -324,6 +322,7 @@ public sealed partial class ScreenFitCheck : IVisualCheck
         await _app.KeepScreenOnWhilePluggedInAsync(_token);
         await _app.BlockNotificationsAsync(_token);
         run.Note("the screen is kept on and Do Not Disturb is on (the old settings are put back at the end)");
+        _downloadsAtStart = await _app.ListDownloadNamesAsync(_token);
         _working = await _tool.CaptureAsync(_token); // the state the check works from; between two pretend phones the device goes back to it
 
         var ffmpeg = FfmpegTools.FindOnPath();

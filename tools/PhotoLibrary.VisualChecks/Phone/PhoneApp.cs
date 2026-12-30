@@ -381,9 +381,14 @@ public sealed class PhoneApp(Adb adb)
     public Task<string> ListDownloadsAsync(CancellationToken cancellationToken) =>
         adb.RunAsync(["shell", "ls", "-l", "/sdcard/Download/"], cancellationToken);
 
+    /// <summary>The names in the phone's Downloads folder, one per file.</summary>
+    public async Task<IReadOnlyCollection<string>> ListDownloadNamesAsync(CancellationToken cancellationToken) =>
+        (await adb.RunAsync(["shell", "ls", "-1", "/sdcard/Download/"], cancellationToken))
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
     /// <summary>Deletes one file of the phone's Downloads folder (the check's own download, by exact name).</summary>
     public Task DeleteDownloadAsync(string fileName, CancellationToken cancellationToken) =>
-        adb.RunAsync(["shell", "rm", "-f", "/sdcard/Download/" + fileName.Replace("'", "")], cancellationToken);
+        adb.RunAsync(["shell", "rm", "-f", "'/sdcard/Download/" + fileName.Replace("'", "") + "'"], cancellationToken);
 
     /// <summary>The height of the status bar in pixels (from "dumpsys window"), or null when it is not shown.</summary>
     public async Task<int?> StatusBarHeightAsync(CancellationToken cancellationToken) =>
