@@ -23,6 +23,7 @@
 
 <div class="scan-block">
     <button type="button" class="scan-button" data-testid="scan-button" disabled="@(_busy || _scanning)" @onclick="ScanAsync">@(_scanning ? "Scanning..." : "Scan QR code")</button>
+    <p class="hint" data-testid="scan-recommended">Recommended: the QR code also checks the server's security key.</p>
     @if (_scanStatus is not null)
     {
         <div class="note-box" role="status" data-testid="scan-progress">@_scanStatus</div>
@@ -81,7 +82,7 @@
 @if (_inviteQuestion)
 {
     <ConfirmDialog Title="Make a new account on this phone?"
-                   Message="@InviteTexts.LoggedInQuestion"
+                   Message="@_inviteQuestionText"
                    ConfirmText="Log out and continue"
                    Danger="false"
                    OnConfirm="InviteConfirmedAsync"
@@ -95,6 +96,15 @@
         <ConfirmDialog Title="Log in with this code?"
                        Message="@PairingTexts.SameServerQuestion"
                        ConfirmText="Log in with this code"
+                       Danger="false"
+                       OnConfirm="PairConfirmedAsync"
+                       OnCancel="StopPairQuestion" />
+    }
+    else if (_pairQuestion.Question == PairingQuestion.NewKey)
+    {
+        <ConfirmDialog Title="Use the new security key?"
+                       Message="@PairingTexts.NewKeyQuestion"
+                       ConfirmText="Use the new key"
                        Danger="false"
                        OnConfirm="PairConfirmedAsync"
                        OnCancel="StopPairQuestion" />
@@ -119,7 +129,8 @@
     private string? _scannedText; // the QR text lives only here, only while the question is open, and is never logged or saved
     private PairingResult? _pairQuestion;
     private bool _isInvite;
-    private bool _inviteQuestion; // "Make a new account on this phone?" (logged in already)
+    private bool _inviteQuestion; // "Make a new account on this phone?" (logged in already, or the server has a new key)
+    private string _inviteQuestionText = InviteTexts.LoggedInQuestion;
     private string _typed = "";
 
     private string OtherServerMessage =>
@@ -250,6 +261,7 @@
         switch (result.Outcome)
         {
             case InviteOutcome.NeedsConfirmation:
+                _inviteQuestionText = result.Message!;
                 _inviteQuestion = true; // _scannedText stays until the answer
                 return;
             case InviteOutcome.Ready:

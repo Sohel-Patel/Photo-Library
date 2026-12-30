@@ -60,7 +60,7 @@ public sealed class PhoneInvite(
             return OnConnect(InviteTexts.NotAnInvite);
         }
 
-        var search = await ServerSearch.FindAsync(home, connector, link.Addresses, link.ServerId, InviteTexts.NotAnInvite, cancellationToken);
+        var search = await ServerSearch.FindAsync(home, connector, link.Addresses, link.ServerId, link.Key, InviteTexts.NotAnInvite, cancellationToken);
         if (search.Found is not { } found)
         {
             return OnConnect(search.Problem!);
@@ -68,9 +68,13 @@ public sealed class PhoneInvite(
 
         var old = connection.Current;
         var loggedIn = old is not null && await session.IsLoggedInAsync(cancellationToken);
-        if (loggedIn && !confirmed)
+        if ((loggedIn || found.ReplacesKey) && !confirmed)
         {
-            return new InviteOpenResult(InviteOutcome.NeedsConfirmation, InviteTexts.LoggedInQuestion);
+            return new InviteOpenResult(
+                InviteOutcome.NeedsConfirmation,
+                !found.ReplacesKey ? InviteTexts.LoggedInQuestion
+                : loggedIn ? $"{InviteTexts.NewKeyQuestion} {InviteTexts.LoggedInQuestion}"
+                : InviteTexts.NewKeyQuestion);
         }
 
         var chosen = await switcher.ChooseAsync(found, cancellationToken);
@@ -79,7 +83,7 @@ public sealed class PhoneInvite(
             await switcher.SwitchAsync(found, cancellationToken); // the person was told they will be logged out of the old server
         }
 
-        var keepOldLogin = loggedIn && chosen != ChooseOutcome.NeedsLogoutFirst;
+        var keepOldLogin = loggedIn && chosen == ChooseOutcome.SameServerNewAddress;
         var peek = await session.PeekInviteAsync(link.Code, cancellationToken);
         if (!peek.Succeeded)
         {

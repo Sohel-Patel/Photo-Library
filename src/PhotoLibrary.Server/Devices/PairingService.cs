@@ -8,6 +8,7 @@ using PhotoLibrary.Core.Configuration;
 using PhotoLibrary.Data;
 using PhotoLibrary.Data.Entities;
 using PhotoLibrary.Server.Auth;
+using PhotoLibrary.Server.Networking;
 using PhotoLibrary.Server.Settings;
 
 namespace PhotoLibrary.Server.Devices;
@@ -36,6 +37,7 @@ public sealed class PairingService(
     TokenIssuer tokenIssuer,
     ServerSettingsService settings,
     IOptions<AuthOptions> authOptions,
+    HttpsEndpoint https,
     TimeProvider time,
     ILogger<PairingService> logger)
 {
@@ -70,7 +72,7 @@ public sealed class PairingService(
         logger.LogInformation("Pairing code {PairingCodeId} made for '{UserName}' (works until {ExpiresAtUtc:u})", row.Id, userName, row.ExpiresAtUtc);
         return new PairingCodeResponse(
             row.Id,
-            PairingLinkBuilder.Build(addresses, serverId, code),
+            PairingLinkBuilder.Build(addresses, serverId, code, keyAddress: https.KeyAddress),
             addresses,
             new DateTimeOffset(row.ExpiresAtUtc, TimeSpan.Zero));
     }

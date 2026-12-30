@@ -315,6 +315,50 @@ public sealed partial class PhoneBackupAccessCheck
         await _d.TapAsync("[data-testid=server-chip]");
         run.Check(await UntilAsync(async () => await HomeChipAsync() == "on", TimeSpan.FromSeconds(75)) && !await _d.ExistsAsync("key-changed-box"), "H11 the real server is back at another port: found by its key, and the message is gone");
         run.Check(_proxy.Recording.Count == 0 && oldHttps != _httpsPort, $"H11 {_proxy.Recording.Count} plain requests from the first login on");
+
+        await PairByQrCodeAsync();
+    }
+
+    /// <summary>H13 (task 5.4e): a new phone scans the QR code of an encrypted server. The scan file takes the place of the camera.</summary>
+    private async Task PairByQrCodeAsync()
+    {
+        var run = _run;
+        await StopServerAsync();
+        _proxy!.Target = _httpPort;
+        _server = await CopyServer.StartAsync(
+            _repoRoot, _copy!, ["--HttpsPort", _httpsPort.ToString(CultureInfo.InvariantCulture), "--PairingAddresses:0", $"http://{PhoneAddress}"], _token, port: _httpPort);
+        if (!await FreshInstallAsync("for the QR code"))
+        {
+            return;
+        }
+
+        await _d.StartAppAsync();
+        run.Check(await _d.WaitAsync("scan-button"), "H13 a new phone starts on the Connect page");
+        await PretendAsync();
+        using var api = new PairingApi(_server.Address, _credentials);
+        var link = (await api.MakeCodeAsync(_token)).PairingLink;
+        run.Check(link.Contains(".photolibrary.invalid", StringComparison.Ordinal), "H13 the QR code holds the server's key");
+        var before = _server.ReadLog();
+        _proxy.ClearRecording();
+
+        // The same code with the key of somebody else.
+        var at = link.IndexOf("k-", StringComparison.Ordinal) + 2;
+        await _app.WriteScanFileAsync(link[..at] + (link[at] == 'b' ? 'c' : 'b') + link[(at + 1)..], _token);
+        await _d.TapAsync("[data-testid=scan-button]");
+        run.Check(await _d.WaitAsync("scan-error", 40), $"H13 another key in the QR code: refused (\"{await _d.TextAsync("scan-error")}\")");
+        await _d.ShotAsync("H13-wrong-key");
+        var got = BackupCheckRules.Requests(CopyServer.LinesAfter(before, _server.ReadLog()));
+        run.Check(got.Count == 0 && _proxy.Recording.Count == 0, $"H13 and the server got {got.Count} requests, {_proxy.Recording.Count} of them plain");
+
+        await _app.WriteScanFileAsync(link, _token);
+        await _d.TapAsync("[data-testid=scan-button]");
+        run.Check(await _d.WaitAsync("tab-settings", 60), "H13 the right QR code logs the phone in");
+        await _d.OpenTabAsync("settings");
+        run.Check(
+            await _d.TextAsync("home-connection") == "Connection: encrypted" && !await _d.ExistsAsync("home-connection-note"),
+            "H13 Settings says \"Connection: encrypted\", without the note about a key that nobody checked");
+        run.Check(_proxy.Recording.Count == 0, $"H13 {_proxy.Recording.Count} plain requests, not even \"who are you?\"");
+        await _d.ShotAsync("H13-paired");
     }
 
     // =====================================================================================================================

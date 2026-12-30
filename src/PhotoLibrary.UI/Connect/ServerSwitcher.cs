@@ -28,9 +28,18 @@ public sealed class ServerSwitcher(ServerConnection connection, ServerConnector 
         var server = found.ToSavedServer();
         var old = connection.Current;
 
+        if (old is not null && old.ServerId == server.ServerId && found.ReplacesKey)
+        {
+            // A QR code with a new key (task 5.4e). The id alone proves nothing, so the old login never goes there: it is deleted BEFORE the new key is
+            // saved, and the person logs in again. The backup list belongs to the server id and the account: it stays.
+            await session.ForgetLocallyAsync(cancellationToken);
+            await connection.SaveAsync(server, cancellationToken, found.KeyWasChecked);
+            return ChooseOutcome.SavedNewServer;
+        }
+
         if (old is not null && old.ServerId == server.ServerId)
         {
-            if (old.KeyFromFirstContact && old.PublicKey == server.PublicKey)
+            if (old.KeyFromFirstContact && old.PublicKey == server.PublicKey && !found.KeyWasChecked)
             {
                 server = server with { KeyFromFirstContact = true }; // typing the address again does not check the key
             }
@@ -44,7 +53,7 @@ public sealed class ServerSwitcher(ServerConnection connection, ServerConnector 
             return ChooseOutcome.NeedsLogoutFirst;
         }
 
-        await connection.SaveAsync(server, cancellationToken);
+        await connection.SaveAsync(server, cancellationToken, found.KeyWasChecked);
         return ChooseOutcome.SavedNewServer;
     }
 
@@ -71,6 +80,6 @@ public sealed class ServerSwitcher(ServerConnection connection, ServerConnector 
             await session.ForgetLocallyAsync(cancellationToken);
         }
 
-        await connection.SaveAsync(server, cancellationToken);
+        await connection.SaveAsync(server, cancellationToken, found.KeyWasChecked);
     }
 }

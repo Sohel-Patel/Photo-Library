@@ -27,6 +27,12 @@ public sealed class HttpsEndpoint(IOptions<PhotoLibraryOptions> options, ILogger
 
     public X509Certificate2? Certificate => _certificate?.Certificate;
 
+    /// <summary>The library's key and the port, in the form for a QR code (task 5.4e). Null when HTTPS is not on.</summary>
+    public string? KeyAddress =>
+        Port is { } port && Certificate is { } certificate
+            ? Contracts.Server.ServerKeyInLink.BuildAddress(certificate.PublicKey.ExportSubjectPublicKeyInfo(), port)
+            : null;
+
     /// <summary>Why HTTPS is off although the config asks for it, in words for the admin. Null when it is on, or switched off.</summary>
     public string? Problem { get; private set; }
 

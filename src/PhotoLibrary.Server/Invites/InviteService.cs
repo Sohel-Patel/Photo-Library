@@ -11,6 +11,7 @@ using PhotoLibrary.Data;
 using PhotoLibrary.Data.Entities;
 using PhotoLibrary.Server.Auth;
 using PhotoLibrary.Server.Devices;
+using PhotoLibrary.Server.Networking;
 using PhotoLibrary.Server.Settings;
 
 namespace PhotoLibrary.Server.Invites;
@@ -47,6 +48,7 @@ public sealed class InviteService(
     TokenIssuer tokenIssuer,
     ServerSettingsService settings,
     IOptions<AuthOptions> authOptions,
+    HttpsEndpoint https,
     TimeProvider time,
     ILogger<InviteService> logger)
 {
@@ -81,7 +83,7 @@ public sealed class InviteService(
             adminName, row.Id, row.Label, row.ExpiresAtUtc);
         return new InviteCreatedResponse(
             row.Id,
-            PairingLinkBuilder.Build(addresses, serverId, code, "invite"),
+            PairingLinkBuilder.Build(addresses, serverId, code, "invite", https.KeyAddress),
             addresses,
             new DateTimeOffset(row.ExpiresAtUtc, TimeSpan.Zero));
     }

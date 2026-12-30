@@ -27,8 +27,11 @@ public enum ConnectProblem
 /// <summary>The result of looking at an address: the server's answer, or the problem with a message for the person.</summary>
 /// <param name="Key">The key (base64) that the server at <paramref name="Address"/> proved to have, for an encrypted connection of ours. Else null.</param>
 /// <param name="KeyIsNew">True when the phone saw this key now for the first time, so nobody checked it.</param>
+/// <param name="KeyWasChecked">The key is the one of a QR code from the server's own screen (task 5.4e).</param>
+/// <param name="ReplacesKey">This phone knows another key for this server. Only together with <paramref name="KeyWasChecked"/>.</param>
 public sealed record ConnectResult(
-    ConnectProblem Problem, string? Message, Uri? Address, ServerInfoResponse? Info, string? Key = null, bool KeyIsNew = false)
+    ConnectProblem Problem, string? Message, Uri? Address, ServerInfoResponse? Info, string? Key = null, bool KeyIsNew = false,
+    bool KeyWasChecked = false, bool ReplacesKey = false)
 {
     public bool Succeeded => Problem == ConnectProblem.None;
 
@@ -205,6 +208,33 @@ public sealed class ServerConnector
         {
             return shown.Value is { } key && ServerKeyPin.IsUsable(key) ? Convert.ToBase64String(key) : null;
         }
+    }
+
+    /// <summary>
+    /// The server at an https address, only if it has the key of a QR code (task 5.4e). First the key is looked at (no request is sent), then only a
+    /// server that has it gets <c>server/info</c>.
+    /// </summary>
+    public async Task<ConnectResult> FindByKeyAsync(Uri https, string fingerprint, CancellationToken cancellationToken)
+    {
+        if (await ReadKeyAsync(https, cancellationToken) is not { } key)
+        {
+            return Failed(ConnectProblem.CannotReach, PairingTexts.NoEncryptedAnswer(https), https);
+        }
+
+        if (ServerKeyInLink.Fingerprint(Convert.FromBase64String(key)) != fingerprint)
+        {
+            return Failed(ConnectProblem.WrongKey, PairingTexts.WrongKey, https);
+        }
+
+        var found = await ProbeAsync(https, cancellationToken, ServerTrust.QuestionTimeout, key);
+        if (!found.Succeeded)
+        {
+            return found;
+        }
+
+        var id = found.Info!.ServerId!.Value;
+        var known = await ReadMarkAsync(id, cancellationToken) ?? KnownKeyOf(id);
+        return found with { KeyWasChecked = true, ReplacesKey = known is not null && known != key };
     }
 
     /// <summary>A typed https address of the home network, with a certificate that only our own server can have made.</summary>

@@ -1,3 +1,5 @@
+using PhotoLibrary.Contracts.Server;
+
 namespace PhotoLibrary.UI.Connect;
 
 /// <summary>What <see cref="ServerSearch.FindAsync"/> found: the server (and its answer), or the problem in words.</summary>
@@ -8,11 +10,16 @@ internal sealed record ServerSearchResult(ConnectResult? Found, string? Problem)
 /// <see cref="PhoneInvite"/>). Walks the addresses in order: the home-network rule first (plain http only to the home network, and
 /// nothing is sent to a refused address), then <c>server/info</c> (no token, no code, 3 s). The first server that says it has the
 /// code's id is the one. Nothing secret leaves the phone here.
+/// <para>
+/// A code with the server's key (task 5.4e): every home address is asked over the encrypted port, and only a server with this key is the one. There is
+/// no way back to plain http: somebody who blocks the encrypted port must not get the code.
+/// </para>
 /// </summary>
 internal static class ServerSearch
 {
     public static async Task<ServerSearchResult> FindAsync(
-        HomeNetwork home, ServerConnector connector, IReadOnlyList<Uri> addresses, Guid serverId, string notACodeText, CancellationToken cancellationToken)
+        HomeNetwork home, ServerConnector connector, IReadOnlyList<Uri> addresses, Guid serverId, KeyInLink? key, string notACodeText,
+        CancellationToken cancellationToken)
     {
         var sawOtherServer = false;
         string? otherProblem = null; // answered, but not a usable PhotoLibrary server
@@ -31,6 +38,39 @@ internal static class ServerSearch
                     continue;
             }
 
+            if (key is not null)
+            {
+                var isHttp = address.Scheme == Uri.UriSchemeHttp;
+                var byKey = await connector.FindByKeyAsync(
+                    isHttp ? ServerConnector.EncryptedAddress(address, key.Port)! : address, key.Fingerprint, cancellationToken);
+                if (byKey.Succeeded && byKey.Info!.ServerId == serverId)
+                {
+                    return new ServerSearchResult(byKey, null);
+                }
+
+                if (byKey.Succeeded)
+                {
+                    sawOtherServer = true;
+                    continue;
+                }
+
+                if (isHttp)
+                {
+                    if (byKey.Problem == ConnectProblem.CannotReach)
+                    {
+                        cannotReach ??= byKey.Message;
+                    }
+                    else
+                    {
+                        otherProblem ??= byKey.Message;
+                    }
+
+                    continue;
+                }
+
+                // An https address of the admin's own choice (an internet name): below, with a certificate that Android itself trusts.
+            }
+
             var probe = await connector.ProbeAsync(address, cancellationToken, ServerTrust.QuestionTimeout);
             if (probe.Succeeded)
             {
@@ -39,7 +79,13 @@ internal static class ServerSearch
                     // The server also has an encrypted port (task 5.4c): the code must go there. A server that this phone used encrypted before is
                     // never used without it, whatever address the code names.
                     var encrypted = await connector.EncryptAsync(probe, cancellationToken);
-                    return encrypted.Succeeded ? new ServerSearchResult(encrypted, null) : new ServerSearchResult(null, encrypted.Message);
+                    if (encrypted.Succeeded || key is null)
+                    {
+                        return encrypted.Succeeded ? new ServerSearchResult(encrypted, null) : new ServerSearchResult(null, encrypted.Message);
+                    }
+
+                    otherProblem ??= encrypted.Message; // the code has a key: another address may still show it
+                    continue;
                 }
 
                 sawOtherServer = true;

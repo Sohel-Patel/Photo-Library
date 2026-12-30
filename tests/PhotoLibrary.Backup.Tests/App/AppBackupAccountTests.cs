@@ -70,6 +70,28 @@ public sealed class AppBackupAccountTests
     }
 
     [Fact]
+    public async Task AfterPairingAgain_TheBackupListIsKept()
+    {
+        // The server lost its key file; the person scans a QR code with the new key and logs in again (task 5.4e). The backup list belongs to the
+        // server id and the user name, so both must be the same as before (see BackupListTargetTests for the list itself).
+        using var phone = await Phone.LoggedInAsync("anna");
+        var https = new Uri("https://192.168.1.20:5443/");
+        await phone.Connection.SaveAsync(new SavedServer(https, Home, "Home PC", Convert.ToBase64String([1, 2, 3]), Encrypted: true), CancellationToken.None);
+        using var account = phone.OpenTheBackupTab();
+        await phone.SettleAsync();
+        var before = account.Current;
+
+        await phone.Session.ForgetLocallyAsync(CancellationToken.None);
+        await phone.Connection.SaveAsync(
+            new SavedServer(https, Home, "Home PC", Convert.ToBase64String([4, 5, 6]), Encrypted: true), CancellationToken.None, keyWasChecked: true);
+        await phone.LogInAsync("anna");
+        await phone.SettleAsync();
+
+        Assert.NotNull(before);
+        Assert.Equal(before, account.Current);
+    }
+
+    [Fact]
     public async Task AnotherPersonLogsIn_AndTheOldNameIsGoneAtOnce()
     {
         using var phone = await Phone.LoggedInAsync("anna");

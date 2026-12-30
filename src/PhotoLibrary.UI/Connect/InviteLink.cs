@@ -1,3 +1,5 @@
+using PhotoLibrary.Contracts.Server;
+
 namespace PhotoLibrary.UI.Connect;
 
 /// <summary>The words of the invite flow on the phone, in simple words (task 4.6g).</summary>
@@ -21,6 +23,10 @@ public static class InviteTexts
 
     /// <summary>The question when somebody scans an invite on a phone that is logged in already.</summary>
     public const string LoggedInQuestion = "Make a new account on this phone? You will be logged out of the account you use now.";
+
+    /// <summary>Asked when the invite names another key than the one this phone saved for the same server (task 5.4e).</summary>
+    public const string NewKeyQuestion =
+        "This server has another security key than the one this phone knows. Go on only if the person who runs the server showed you this invite.";
 
     /// <summary>The refusal and the next step, for the Connect screen (<c>scan-error</c>).</summary>
     public static string Refusal(string message) => $"{message} {AskForNewInvite}";
@@ -47,6 +53,8 @@ public sealed class InviteLink
     public IReadOnlyList<Uri> Addresses => Link.Addresses;
 
     public Guid ServerId => Link.ServerId;
+
+    public KeyInLink? Key => Link.Key;
 
     /// <summary>The secret one-time code. Lives in memory only.</summary>
     public string Code => Link.Code;

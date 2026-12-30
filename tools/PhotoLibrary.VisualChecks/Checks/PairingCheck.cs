@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Net;
 using System.Net.Http.Json;
@@ -100,7 +101,14 @@ public sealed partial class PairingCheck : IVisualCheck
         {
             // The login limit is small here, so the login page's calm "too many tries" message can be seen (the end of Part A).
             server = await CopyServer.StartAsync(
-                repoRoot, copy, ["--PairingAddresses:0", FixedAddress, "--Auth:PairingCodeMinutes", "1", "--Auth:LoginAttemptsPerMinute", "5"], cancellationToken);
+                repoRoot,
+                copy,
+                [
+                    "--PairingAddresses:0", FixedAddress, "--Auth:PairingCodeMinutes", "1", "--Auth:LoginAttemptsPerMinute", "5",
+                    // With HTTPS the QR code also holds the server's key (task 5.4e), so it has more dots: it must still be read back.
+                    "--HttpsPort", PublishedServer.FindFreePort().ToString(CultureInfo.InvariantCulture),
+                ],
+                cancellationToken);
             _anonymous = new HttpClient { BaseAddress = server.Address };
             await CheckAccounts.SetUpAsync(_anonymous, _credentials, ServerName, cancellationToken);
             run.Check(true, "The check's own server is set up: an admin and the dev user as a member, made by an invite (a small new library, nothing from .devdata)");
@@ -220,6 +228,7 @@ public sealed partial class PairingCheck : IVisualCheck
         _run.Check(!link.Contains(_credentials.Password, StringComparison.Ordinal) && !link.Contains(_credentials.UserName, StringComparison.OrdinalIgnoreCase),
             $"{tag} neither the password nor the user name is in the QR text");
         _run.Check(CodeOf(link).Length == 22, $"{tag} the secret code in it has 22 characters");
+        _run.Check(Regex.IsMatch(link, @"&also=https%3A%2F%2Fk-[a-z2-7]{52}\.photolibrary\.invalid%3A\d+$"), $"{tag} the server's key is the last thing in it ({link.Length} characters in all)");
         _run.Check((await page.ContentAsync()).Contains(CodeOf(link), StringComparison.Ordinal) == false,
             $"{tag} the secret code is not written anywhere in the page's text (only inside the picture)");
 

@@ -26,6 +26,9 @@ public enum PairingQuestion
     /// <summary>Logged in to the same server: "Log in with this code instead?" (<see cref="PairingTexts.SameServerQuestion"/>).</summary>
     SameServer,
 
+    /// <summary>The same server with a new security key: <see cref="PairingTexts.NewKeyQuestion"/>. Also asked when nobody is logged in.</summary>
+    NewKey,
+
     /// <summary>Logged in to another server: the usual "Connect to a different server?" question (<see cref="PairingResult.ServerName"/> is the new server).</summary>
     OtherServer,
 }
@@ -65,7 +68,7 @@ public sealed class PhonePairing(
             return OnConnect(parsed.Error!);
         }
 
-        var search = await ServerSearch.FindAsync(home, connector, link.Addresses, link.ServerId, PairingTexts.NotAPairingCode, cancellationToken);
+        var search = await ServerSearch.FindAsync(home, connector, link.Addresses, link.ServerId, link.Key, PairingTexts.NotAPairingCode, cancellationToken);
         if (search.Found is not { } found)
         {
             return OnConnect(search.Problem!);
@@ -74,6 +77,11 @@ public sealed class PhonePairing(
         var old = connection.Current;
         var isSameServer = old is not null && old.ServerId == link.ServerId;
         var loggedIn = old is not null && await session.IsLoggedInAsync(cancellationToken);
+        if (found.ReplacesKey && !confirmed)
+        {
+            return new PairingResult(PairingOutcome.NeedsConfirmation, PairingTexts.NewKeyQuestion, PairingQuestion.NewKey);
+        }
+
         if (loggedIn && !confirmed)
         {
             return isSameServer
@@ -91,9 +99,9 @@ public sealed class PhonePairing(
             await switcher.SwitchAsync(found, cancellationToken);
         }
 
-        // The same server and logged in: the old login is NOT touched here. It ends only after the pairing worked
+        // The same server and logged in (and no new key): the old login is NOT touched here. It ends only after the pairing worked
         // (AuthSession.PairAsync with endOldLogin); a refused code keeps the old tokens exactly as they were.
-        var keepOldLoginUntilPaired = loggedIn && chosen != ChooseOutcome.NeedsLogoutFirst;
+        var keepOldLoginUntilPaired = loggedIn && chosen == ChooseOutcome.SameServerNewAddress;
         var result = await session.PairAsync(link.Code, deviceName, endOldLogin: keepOldLoginUntilPaired, cancellationToken);
         if (!result.Succeeded && keepOldLoginUntilPaired && old is not null)
         {

@@ -100,7 +100,11 @@ The app only goes to a server that can prove it is yours. It never changes to an
 
 ### "Your server's security key has changed."
 
-The server has its own secret key. The phone uses it to know your server again. If the app shows **Your server's security key has changed.**, it did not connect by itself. This can happen when the server was set up again, or the library was moved without its key file (part 9). If you know why, tap **Type the address** and type the address of the PC. If you do not know why, ask the person who runs the server first.
+The server has its own secret key. The phone uses it to know your server again. If the app shows **Your server's security key has changed.**, it did not connect by itself. This can happen when the server was set up again, or the library was moved without its key file (part 9). If you do not know why, ask the person who runs the server first. If you know why:
+
+1. On the PC, log in to the web app with your own family account, click **Connect a phone**, then **Show QR code**.
+2. On the phone, tap **Type the address**. The page that opens also has the button **Scan QR code**: tap it and scan the code.
+3. The app asks **Use the new security key?** Tap **Use the new key**. You are logged in again. Your photos and the backup list stay.
 
 ## 4. Add your family (and yourself)
 

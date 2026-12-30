@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using PhotoLibrary.Contracts.Server;
 
 namespace PhotoLibrary.UI.Connect;
 
@@ -16,6 +17,19 @@ public static class PairingTexts
 
     /// <summary>Asked when the phone is already logged in to the server of the QR code.</summary>
     public const string SameServerQuestion = "You are already logged in on this phone. Log in with this code instead?";
+
+    /// <summary>Asked when the QR code names another key than the one this phone saved for the same server (task 5.4e).</summary>
+    public const string NewKeyQuestion =
+        "This server has another security key than the one this phone knows. Go on only if you see this QR code on your own server's web page. " +
+        "You will be logged in again. Your photos and the backup list stay.";
+
+    /// <summary>The server at the address of the QR code has another key than the QR code says.</summary>
+    public const string WrongKey = "The server at this address does not have the security key of the QR code. The code was not sent to it.";
+
+    /// <summary>The QR code says that the server has encrypted connections, and nobody answers there. There is no "connect anyway".</summary>
+    public static string NoEncryptedAnswer(Uri address) =>
+        $"Cannot reach {address.Authority} with an encrypted connection. Check that the server is running and that this phone is on the same Wi-Fi. " +
+        $"If both are fine, the firewall of the server's computer may block port {address.Port}.";
 }
 
 /// <summary>The result of reading the text of a QR code: a link, or the message for the person.</summary>
@@ -36,6 +50,7 @@ public sealed record PairingLinkResult(PairingLink? Link, string? Error)
 /// <item><c>v=1</c>, a server id of 32 hex digits, a code of 22 letters, digits, <c>-</c> or <c>_</c>;</item>
 /// <item>at most 3 <c>also=</c> addresses, each a full address (<c>scheme://host[:port]</c>, nothing after it), percent-encoded;</item>
 /// <item>nothing else: another key or the same key twice is refused.</item>
+/// <item>one <c>also=</c> may hold the server's key (task 5.4e, <see cref="ServerKeyInLink"/>). It is no address; a damaged one is refused.</item>
 /// </list>
 /// Parse only reads. Whether an address may be used (the home-network rule) and whether the server really is the one with this
 /// id are decided by <see cref="PhonePairing"/>, before the code goes anywhere.
@@ -47,8 +62,9 @@ public sealed partial class PairingLink
     /// <summary>The address of the link itself and up to three <c>also=</c>.</summary>
     public const int MaxAddresses = 4;
 
-    private PairingLink(IReadOnlyList<Uri> addresses, Guid serverId, string code)
+    private PairingLink(IReadOnlyList<Uri> addresses, Guid serverId, string code, KeyInLink? key)
     {
+        Key = key;
         Addresses = addresses;
         ServerId = serverId;
         Code = code;
@@ -62,6 +78,9 @@ public sealed partial class PairingLink
 
     /// <summary>The secret one-time code. Lives in memory only.</summary>
     public string Code { get; }
+
+    /// <summary>The server's key, or null for a code of a server without encrypted connections. The code goes only to a server with this key.</summary>
+    public KeyInLink? Key { get; }
 
     public override string ToString() => $"PairingLink({Addresses.Count} address(es), server {ServerId:N}, code hidden)";
 
@@ -87,7 +106,7 @@ public sealed partial class PairingLink
         }
 
         var first = AddressOfLink(trimmed[..hash], path);
-        if (first is null)
+        if (first is null || ServerKeyInLink.IsKeyAddress(first))
         {
             return null;
         }
@@ -133,6 +152,7 @@ public sealed partial class PairingLink
             return null;
         }
 
+        KeyInLink? serverKey = null;
         var addresses = new List<Uri> { first };
         foreach (var raw in also)
         {
@@ -152,13 +172,24 @@ public sealed partial class PairingLink
                 return null;
             }
 
+            if (ServerKeyInLink.IsKeyAddress(address))
+            {
+                if (serverKey is not null || ServerKeyInLink.Read(address) is not { } read)
+                {
+                    return null; // two keys, or a damaged one: never "a code without a key"
+                }
+
+                serverKey = read;
+                continue;
+            }
+
             if (!addresses.Contains(address))
             {
                 addresses.Add(address);
             }
         }
 
-        return new PairingLink(addresses, serverId, code);
+        return new PairingLink(addresses, serverId, code, serverKey);
     }
 
     private static PairingLinkResult Refused() => new(null, PairingTexts.NotAPairingCode);

@@ -11,7 +11,10 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using PhotoLibrary.Contracts.Admin.Users;
 using PhotoLibrary.Contracts.Auth;
+using PhotoLibrary.Contracts.Devices;
+using PhotoLibrary.Contracts.Invites;
 using PhotoLibrary.Contracts.Networking;
+using PhotoLibrary.Contracts.Server;
 using PhotoLibrary.Core.Configuration;
 using PhotoLibrary.Server.Networking;
 using PhotoLibrary.Server.Networking.Announcing;
@@ -287,6 +290,31 @@ public sealed class HttpsTests : IAsyncLifetime
 
         // The end of the text is the private number; the start is the same for every key of this kind.
         Assert.DoesNotContain(secret[40..80], everything);
+    }
+
+    [Fact]
+    public async Task QrCodes_CarryTheKeyThatTheServerShows()
+    {
+        // Task 5.4e: a real server, both kinds of QR code. The key in them is the one a phone sees on the encrypted port.
+        var server = await Server().StartAsync("--PairingAddresses:0", "http://192.168.1.20:5080");
+        await SetUpAsync(server);
+        var key = "&also=" + Uri.EscapeDataString(ServerKeyInLink.BuildAddress(await server.ShownPublicKeyAsync(), server.HttpsPort));
+        using var admin = await AdminClientAsync(server);
+
+        using var made = await admin.PostAsJsonAsync("api/v1/admin/invites", new { });
+        var invite = (await made.Content.ReadFromJsonAsync<InviteCreatedResponse>())!;
+        Assert.EndsWith(key, invite.InviteLink);
+
+        using var http = new HttpClient { BaseAddress = admin.BaseAddress };
+        using var accepted = await http.PostAsJsonAsync("api/v1/invites/accept", new InviteAcceptRequest
+        {
+            Code = InviteLink.Parse(invite.InviteLink).Link!.Code, UserName = "grandma", Password = Password, DeviceName = "Phone",
+        });
+        var member = (await accepted.Content.ReadFromJsonAsync<PairResponse>())!;
+        http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", member.Tokens.AccessToken);
+        using var pairing = await http.PostAsync("api/v1/devices/pairing-codes", null);
+
+        Assert.EndsWith(key, (await pairing.Content.ReadFromJsonAsync<PairingCodeResponse>())!.PairingLink);
     }
 
     [Fact]
