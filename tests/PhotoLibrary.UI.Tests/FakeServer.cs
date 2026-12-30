@@ -90,6 +90,9 @@ internal sealed class FakeServer(FakeTimeProvider deviceClock) : HttpMessageHand
     /// </summary>
     public Dictionary<string, HttpMessageInvoker> Computers { get; } = [];
 
+    /// <summary>What a signed link to an original (<c>/api/v1/files/...</c>) answers; null: 404. It needs no login.</summary>
+    public Func<HttpResponseMessage>? FileAnswer { get; set; }
+
     /// <summary>What <c>server/key</c> answers (needs a login); null: 404, like a server from before task 4.9b.</summary>
     public byte[]? PublicKey { get; set; }
 
@@ -304,6 +307,11 @@ internal sealed class FakeServer(FakeTimeProvider deviceClock) : HttpMessageHand
         if (path.StartsWith("/api/v1/assets/", StringComparison.Ordinal) || path.StartsWith("/api/v1/trash", StringComparison.Ordinal))
         {
             return IsAuthorized(request) ? await Timeline.TrashRequestAsync(request, cancellationToken) : Problem("Not logged in.");
+        }
+
+        if (path.StartsWith("/api/v1/files/", StringComparison.Ordinal) && FileAnswer is not null)
+        {
+            return FileAnswer();
         }
 
         switch (path)

@@ -18,8 +18,10 @@ public partial class App : Application
     // so the chip is right from the first screen. The key keeper and the finder (task 4.9d) only listen to the watch and to ServerTrust, so they must
     // exist before the first question too; nobody else asks for the finder.
     public App(ServerTrust trust, AppFileRequests files, ServerStatusWatch status, AndroidBackupPermissions permissions,
-        ServerKeyKeeper keys, ServerFinder finder, EncryptionMove move)
+        ServerKeyKeeper keys, ServerFinder finder, EncryptionMove move, AndroidDownloadsFolder downloads)
     {
+        AndroidDownloadsFolder.CancelOldDownloads(); // before the app can move to the encrypted address (task 5.4f)
+        _ = downloads.CleanUpAsync();
         _move = move; // like the finder: it only listens (task 5.4d)
         _keys = keys;
         _finder = finder;

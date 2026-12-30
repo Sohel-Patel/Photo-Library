@@ -147,10 +147,16 @@ public static class MauiProgram
         services.AddSingleton(services => new FileProxy(NewClient(services)));
         services.AddSingleton<AppFileRequests>();
 
-        // Download: the system's DownloadManager loads the signed link by itself (outside the chain above), so FileDownloader repeats the
-        // guards (link, home network, "is it still my server?") before it hands the link over.
-        services.AddSingleton<IDownloadStarter, AndroidDownloadStarter>();
-        services.AddSingleton<FileDownloader>();
+        // Download (task 5.4f): the app loads the original through the same chain as the photos on the page and writes it into Downloads.
+        services.AddSingleton<AndroidDownloadsFolder>();
+        services.AddSingleton<IDownloadsFolder>(services => services.GetRequiredService<AndroidDownloadsFolder>());
+        services.AddSingleton(services => new FileDownloader(
+            services.GetRequiredService<ServerConnection>(),
+            services.GetRequiredService<HomeNetwork>(),
+            services.GetRequiredService<ServerTrust>(),
+            NewClient(services),
+            services.GetRequiredService<IDownloadsFolder>(),
+            services.GetRequiredService<TimeProvider>()));
 
         // The Android Back button: our rules (question open, Trash / Settings, Connect from Settings); MAUI keeps the rest.
         services.AddSingleton<BackController>();

@@ -5,7 +5,7 @@ namespace PhotoLibrary.UI.Connect;
 
 /// <summary>
 /// Makes the name of a downloaded file safe (task 3.3c). The name comes from the server (it is the name the file had on the phone),
-/// and Android's DownloadManager puts it into the shared Downloads folder, so it must be a plain file name:
+/// and the app puts it into the shared Downloads folder, so it must be a plain file name:
 /// <list type="bullet">
 /// <item>no folder part: only what comes after the last <c>/</c> or <c>\</c> is kept (so <c>../../x.jpg</c> becomes <c>x.jpg</c>);</item>
 /// <item>no control characters and no invisible "format" characters (a right-to-left mark can make <c>gpj.exe</c> look like <c>exe.jpg</c>);</item>

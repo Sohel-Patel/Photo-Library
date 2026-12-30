@@ -797,6 +797,9 @@ public sealed partial class PhonePhotosCheck : IVisualCheck
         run.Check(
             found is { } file && file.Size == asset.SizeBytes,
             $"{step}. {expected} is in /sdcard/Download with exactly {asset.SizeBytes} bytes (found: {(found is { } ff ? ff.Size.ToString(CultureInfo.InvariantCulture) : "no file")})");
+        run.Check(
+            await d.WaitConditionAsync("document.querySelector('[data-testid=viewer-download-message]')?.innerText.startsWith('Saved ') === true", TimeSpan.FromSeconds(15)),
+            $"{step}. The app says that the file is saved (\"{await d.TextAsync("viewer-download-message")}\")");
         if (found is not null)
         {
             await w.App.DeleteDownloadAsync(expected, w.Token);

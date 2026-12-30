@@ -18,7 +18,8 @@ namespace PhotoLibrary.VisualChecks.Checks;
 /// <list type="number">
 /// <item>H1 to H8, once with the REAL app 0.4.1 and once with the REAL app 0.5.0 (the files of the GitHub releases): log in, back up, use the updated
 /// server with the old app, install the new app over it, update the server, move, restart, a copied library, a copy without its key file.</item>
-/// <item>H9 to H11 with the Debug app, which can be given made-up announcements: a typed address, the server at another address, a fake server.</item>
+/// <item>H9 to H12 with the Debug app, which can be given made-up announcements: a typed address, a download (H12, task 5.4f), the server at another
+/// address, a fake server.</item>
 /// </list>
 /// "The old server" is today's server with <c>HttpsPort 0</c>: for a phone that is the same as a server from before task 5.4.
 /// </summary>
@@ -270,6 +271,7 @@ public sealed partial class PhoneBackupAccessCheck
         run.Check(await _d.ExistsAsync("home-connection-note"), "H9 and that nobody checked the key of a typed address");
         await _d.ShotAsync("H9-typed-address");
         _proxy.ClearRecording();
+        await DownloadOverHttpsAsync();
 
         // ---- H10 the server at another place, announced with its id ----
         var serverId = (await InfoAsync()).ServerId!.Value;
@@ -317,7 +319,93 @@ public sealed partial class PhoneBackupAccessCheck
         run.Check(_proxy.Recording.Count == 0 && oldHttps != _httpsPort, $"H11 {_proxy.Recording.Count} plain requests from the first login on");
 
         await PairByQrCodeAsync();
+        await StoppedDownloadsAsync();
     }
+
+    /// <summary>
+    /// H14 (task 5.4f): a download that is cut, and one whose app is killed. Neither leaves a half file. Over plain HTTP with an old server, because only
+    /// this check's go-between can make the link slow and cut it.
+    /// </summary>
+    private async Task StoppedDownloadsAsync()
+    {
+        var run = _run;
+        await RestartServerWithNewLibraryAsync();
+        if (!await FreshInstallAsync("for the stopped downloads"))
+        {
+            return;
+        }
+
+        // A real picture with 6 MB behind its end: big enough to be stopped in the middle.
+        var name = $"PL54-stopped-{DateTime.UtcNow:HHmmss}.jpg";
+        var picture = MakePictureWithPlace(name, 755);
+        await using (var file = File.Open(picture, FileMode.Append))
+        {
+            await file.WriteAsync(System.Security.Cryptography.RandomNumberGenerator.GetBytes(6 * 1024 * 1024), _token);
+        }
+
+        var (http, _) = await PcApiForTabAsync();
+        using (http)
+        {
+            await TusUpload.UploadAsync(http, picture, new DateTime(2024, 6, 1, 12, 0, 0, DateTimeKind.Utc), _token);
+        }
+
+        _cameraFiles.Add($"/sdcard/Download/{name}"); // when a step fails
+        await LogInAsync(PhoneAddress);
+        run.Check(await OpenFirstPhotoAsync(), "H14 the photo opens");
+
+        try
+        {
+            // The link breaks in the middle.
+            _proxy!.ResponseDelayMs = 400; // at most 64 KB each time: about 40 seconds for this file
+            await _d.TapAsync("[data-testid=viewer-download]");
+            run.Check(await UntilAsync(async () => (await HalfFilesAsync(name)).Length > 0, TimeSpan.FromSeconds(20)), $"H14 a half file is there while the download runs (\"{await _d.TextAsync("viewer-download-message")}\")");
+            await _d.ShotAsync("H14-saving");
+            _proxy.Cut();
+            run.Check(
+                await _d.WaitConditionAsync("document.querySelector('[data-testid=viewer-download-message]')?.innerText === 'The download stopped before the end. Nothing was saved. Try again.'", TimeSpan.FromSeconds(90)),
+                $"H14 the link breaks: \"{await _d.TextAsync("viewer-download-message")}\"");
+            run.Check(await FilesInDownloadsAsync(name) == "", "H14 and no file is left, not even a half one");
+            await _d.ShotAsync("H14-stopped");
+
+            // The app is killed in the middle.
+            _proxy.ResponseDelayMs = 0;
+            _proxy.Restore();
+            run.Check(await UntilAsync(async () => await HomeChipAsync() == "on", TimeSpan.FromSeconds(60)) || await _d.ExistsAsync("viewer-download"), "H14 the server is back");
+            _proxy.ResponseDelayMs = 400;
+            await _d.TapAsync("[data-testid=viewer-download]");
+            var halfAgain = await UntilAsync(async () => (await HalfFilesAsync(name)).Length > 0, TimeSpan.FromSeconds(40));
+            await _d.CloseViewAsync();
+            await _app.StopAsync(_token);
+            run.Check(halfAgain && (await HalfFilesAsync(name)).Length > 0, "H14 the app is killed in the middle: its half file is still there, hidden");
+        }
+        finally
+        {
+            _proxy!.ResponseDelayMs = 0;
+            _proxy.Restore();
+        }
+
+        await _d.StartAppAsync();
+        run.Check(await UntilAsync(async () => await FilesInDownloadsAsync(name) == "", TimeSpan.FromSeconds(20)), "H14 the next app start removes it");
+    }
+
+    private async Task<bool> OpenFirstPhotoAsync()
+    {
+        await _d.OpenTabAsync("photos");
+        if (!await _d.WaitConditionAsync("document.querySelector('[data-testid=timeline] [data-asset]') !== null", TimeSpan.FromSeconds(30)))
+        {
+            return false;
+        }
+
+        await _d.TapAsync("[data-testid=timeline] [data-asset]");
+        return await _d.WaitAsync("viewer-download");
+    }
+
+    /// <summary>Every file in Downloads with this name in it, also the hidden half ones (".pending-...").</summary>
+    private async Task<string> FilesInDownloadsAsync(string name) =>
+        (await _adb.RunAsync(["shell", $"ls -a /sdcard/Download | grep {Path.GetFileNameWithoutExtension(name)} || true"], _token)).Trim();
+
+    private async Task<string> HalfFilesAsync(string name) =>
+        await FilesInDownloadsAsync(name) is var files && files.StartsWith(".pending-", StringComparison.Ordinal) ? files : "";
 
     /// <summary>H13 (task 5.4e): a new phone scans the QR code of an encrypted server. The scan file takes the place of the camera.</summary>
     private async Task PairByQrCodeAsync()
@@ -359,6 +447,34 @@ public sealed partial class PhoneBackupAccessCheck
             "H13 Settings says \"Connection: encrypted\", without the note about a key that nobody checked");
         run.Check(_proxy.Recording.Count == 0, $"H13 {_proxy.Recording.Count} plain requests, not even \"who are you?\"");
         await _d.ShotAsync("H13-paired");
+    }
+
+    /// <summary>H12 (task 5.4f): Download goes over the encrypted connection, byte for byte, and a second one gets a number.</summary>
+    private async Task DownloadOverHttpsAsync()
+    {
+        var name = $"PL54-download-{DateTime.UtcNow:HHmmss}";
+        var original = Describe(MakePictureWithPlace(name + ".jpg", 754), hasPlace: true, isVideo: false);
+        var (http, _) = await PcApiForTabAsync();
+        using (http)
+        {
+            await TusUpload.UploadAsync(http, original.LocalPath, new DateTime(2024, 6, 1, 12, 0, 0, DateTimeKind.Utc), _token);
+        }
+
+        _run.Check(await OpenFirstPhotoAsync(), "H12 the photo opens over HTTPS");
+        foreach (var expected in new[] { $"{name}.jpg", $"{name} (1).jpg" })
+        {
+            _cameraFiles.Add($"'/sdcard/Download/{expected}'"); // with quotes for the shell of the phone; deleted at the end
+            await _d.TapAsync("[data-testid=viewer-download]");
+            var said = await _d.WaitConditionAsync(
+                $"document.querySelector('[data-testid=viewer-download-message]')?.innerText === 'Saved {expected} in Downloads.'", TimeSpan.FromSeconds(30));
+            var hash = await _adb.RunAsync(["shell", $"sha256sum '/sdcard/Download/{expected}'"], _token);
+            _run.Check(said && hash.StartsWith(original.Sha, StringComparison.OrdinalIgnoreCase), $"H12 Download: \"{await _d.TextAsync("viewer-download-message")}\", and the file is the original, byte for byte");
+        }
+
+        await _d.ShotAsync("H12-downloaded");
+        _run.Check(_proxy!.Recording.Count == 0, $"H12 {_proxy.Recording.Count} plain requests for the photo and its downloads");
+        await _app.PressBackAsync(_token);
+        await _d.OpenTabAsync("settings");
     }
 
     // =====================================================================================================================

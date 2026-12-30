@@ -112,21 +112,47 @@ public class BackAndDownloadTests
     // ----- Download -----
 
     [Fact]
-    public void Downloads_GoThroughTheDownloadManagerIntoDownloads()
+    public void Downloads_GoThroughTheAppsOwnChainIntoDownloads()
     {
-        var starter = MobileProjectFiles.Read("Connect", "AndroidDownloadStarter.cs");
+        // Task 5.4f: until then Android's download service loaded the file, and that service cannot check the server's key.
+        var folder = MobileProjectFiles.Read("Connect", "AndroidDownloadsFolder.cs");
         var program = MobileProjectFiles.Read("MauiProgram.cs");
 
-        Assert.Contains("DownloadManager.Request", starter);
-        Assert.Contains("SetDestinationInExternalPublicDir(Android.OS.Environment.DirectoryDownloads, fileName)", starter);
-        Assert.Contains("manager.Enqueue(request)", starter);
-        Assert.Contains("services.AddSingleton<IDownloadStarter, AndroidDownloadStarter>()", program);
+        Assert.Contains("MediaStore.Downloads.GetContentUri(MediaStore.VolumeExternalPrimary)", folder);
+        Assert.Contains("values.Put(\"is_pending\", 1)", folder); // nobody sees a half file
+        Assert.Matches(@"new FileDownloader\((?:[^;]|\n)*NewClient\(services\)", program); // NewClient is the guarded chain without the login
+    }
+
+    [Fact]
+    public void Manifest_HasNoDownloadManagerUse()
+    {
+        // Nothing in the app gives a link to Android's download service. The only use left cancels what an older app gave it.
+        var sources = Directory.EnumerateFiles(MobileProjectFiles.Folder, "*.*", SearchOption.AllDirectories)
+            .Where(file => file.EndsWith(".cs", StringComparison.Ordinal) || file.EndsWith(".xml", StringComparison.Ordinal) || file.EndsWith(".razor", StringComparison.Ordinal))
+            .Where(file => !Path.GetRelativePath(MobileProjectFiles.Folder, file).Split(Path.DirectorySeparatorChar)[0].StartsWith("bin", StringComparison.Ordinal)
+                && !Path.GetRelativePath(MobileProjectFiles.Folder, file).Split(Path.DirectorySeparatorChar)[0].StartsWith("obj", StringComparison.Ordinal))
+            .Select(file => (Name: Path.GetFileName(file), Text: File.ReadAllText(file)))
+            .ToList();
+
+        Assert.Equal(["AndroidDownloadsFolder.cs"], sources.Where(source => source.Text.Contains("DownloadManager", StringComparison.Ordinal)).Select(source => source.Name));
+        Assert.All(sources, source => Assert.DoesNotContain("DownloadManager.Request", source.Text));
+        Assert.All(sources, source => Assert.DoesNotMatch(@"\.Enqueue\(", source.Text));
+        Assert.DoesNotContain("DOWNLOAD", MobileProjectFiles.Read("Platforms", "Android", "AndroidManifest.xml"));
+    }
+
+    [Fact]
+    public void DownloadsOfAnOldApp_AreCancelled_BeforeTheAppCanMoveToHttps()
+    {
+        var app = MobileProjectFiles.Read("App.xaml.cs");
+
+        Assert.True(app.IndexOf("CancelOldDownloads()", StringComparison.Ordinal) is > 0 and var cancel
+            && cancel < app.IndexOf("InitializeComponent()", StringComparison.Ordinal));
     }
 
     [Fact]
     public void Downloads_NeedNoStoragePermission()
     {
-        // From Android 10 on the DownloadManager saves into Downloads by itself. The app asks for no permission to WRITE the phone's files.
+        // From Android 10 on an app may put new files into Downloads. The app asks for no permission to WRITE the phone's files.
         // (Task 3.8b added READ permissions for the photos and videos that backup copies; they do not help downloads.)
         var manifest = MobileProjectFiles.Read("Platforms", "Android", "AndroidManifest.xml");
 
@@ -142,7 +168,7 @@ public class BackAndDownloadTests
 
         Assert.Contains("OnDownload=\"Downloader.DownloadAsync\"", photos);
         Assert.Contains("@inject FileDownloader Downloader", photos);
-        Assert.Contains("services.AddSingleton<FileDownloader>()", program);
+        Assert.Contains("services.AddSingleton(services => new FileDownloader(", program);
     }
 
     [Fact]

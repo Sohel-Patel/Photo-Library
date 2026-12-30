@@ -274,14 +274,14 @@
         _downloading = true;
         _downloadFor = current.Id;
         _downloadFailed = false;
-        _downloadMessage = "Saving to Downloads...";
+        _downloadMessage = PhotoLibrary.UI.Connect.DownloadTexts.Saving(PhotoLibrary.UI.Connect.DownloadFileName.Clean(State.FileName));
         try
         {
             var outcome = await OnDownload(link, State.FileName, _stop.Token);
-            _downloadFailed = !outcome.Started;
-            _downloadMessage = outcome.Started
-                ? $"Saving {outcome.FileName} to Downloads. Watch the notification."
-                : outcome.Message ?? "The download could not be started.";
+            _downloadFailed = !outcome.Saved;
+            _downloadMessage = outcome.Saved
+                ? PhotoLibrary.UI.Connect.DownloadTexts.Saved(outcome.FileName!)
+                : outcome.Message ?? PhotoLibrary.UI.Connect.DownloadTexts.CannotSave;
         }
         catch (OperationCanceledException) when (_stop.IsCancellationRequested)
         {
