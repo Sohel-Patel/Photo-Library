@@ -83,7 +83,7 @@ else if (_state.IsEmpty)
 @code {
     /// <summary>Passed to the viewer: in the phone app the Download button asks the app to save the file (see <see cref="PhotoViewer.OnDownload"/>).</summary>
     [Parameter]
-    public Func<string, string?, CancellationToken, Task<PhotoLibrary.UI.Connect.DownloadOutcome>>? OnDownload { get; set; }
+    public Func<string, string?, Task>? OnDownload { get; set; }
 
     /// <summary>Passed to the viewer: the phone app hides the video fullscreen button (see <see cref="PhotoViewer.HideVideoFullscreen"/>).</summary>
     [Parameter]

@@ -373,7 +373,7 @@ public sealed partial class ScreenFitCheck
             await ReachAsync("viewer-download-message", async () =>
             {
                 await _d.TapAsync("[data-testid=viewer-download]");
-                return await _d.WaitAsync("viewer-download-message", 15);
+                return await _d.WaitAsync("download-message", 15);
             });
             await MeasureAsync("viewer-download-message");
 

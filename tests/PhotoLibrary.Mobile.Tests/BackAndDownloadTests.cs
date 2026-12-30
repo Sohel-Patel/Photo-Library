@@ -166,9 +166,19 @@ public class BackAndDownloadTests
         var photos = MobileProjectFiles.Read("Components", "Pages", "Photos.razor");
         var program = MobileProjectFiles.Read("MauiProgram.cs");
 
-        Assert.Contains("OnDownload=\"Downloader.DownloadAsync\"", photos);
-        Assert.Contains("@inject FileDownloader Downloader", photos);
+        Assert.Contains("OnDownload=\"Downloads.DownloadAsync\"", photos);
+        Assert.Contains("@inject DownloadMessages Downloads", photos);
+        Assert.Contains("new DownloadMessages(services.GetRequiredService<FileDownloader>().DownloadAsync", program);
         Assert.Contains("services.AddSingleton(services => new FileDownloader(", program);
+    }
+
+    [Fact]
+    public void TheDownloadMessage_StandsAboveEveryPage_AndNotInOne()
+    {
+        var routes = MobileProjectFiles.Read("Components", "Routes.razor");
+
+        Assert.True(routes.IndexOf("<DownloadMessageList />", StringComparison.Ordinal) is >= 0 and var list
+            && list < routes.IndexOf("<AppGate>", StringComparison.Ordinal)); // outside the router: another page does not take it away
     }
 
     [Fact]

@@ -157,6 +157,7 @@ public static class MauiProgram
             NewClient(services),
             services.GetRequiredService<IDownloadsFolder>(),
             services.GetRequiredService<TimeProvider>()));
+        services.AddSingleton(services => new DownloadMessages(services.GetRequiredService<FileDownloader>().DownloadAsync, services.GetRequiredService<TimeProvider>()));
 
         // The Android Back button: our rules (question open, Trash / Settings, Connect from Settings); MAUI keeps the rest.
         services.AddSingleton<BackController>();

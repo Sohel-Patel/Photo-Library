@@ -358,19 +358,31 @@ public sealed partial class PhoneBackupAccessCheck
             // The link breaks in the middle.
             _proxy!.ResponseDelayMs = 400; // at most 64 KB each time: about 40 seconds for this file
             await _d.TapAsync("[data-testid=viewer-download]");
-            run.Check(await UntilAsync(async () => (await HalfFilesAsync(name)).Length > 0, TimeSpan.FromSeconds(20)), $"H14 a half file is there while the download runs (\"{await _d.TextAsync("viewer-download-message")}\")");
+            run.Check(await UntilAsync(async () => (await HalfFilesAsync(name)).Length > 0, TimeSpan.FromSeconds(20)), $"H14 a half file is there while the download runs (\"{await _d.TextAsync("download-message")}\")");
             await _d.ShotAsync("H14-saving");
+
+            // The photo is closed and another tab is open: the message stays, so the person knows that the app must stay open.
+            await _app.PressBackAsync(_token);
+            await _d.OpenTabAsync("settings");
+            var elsewhere = await _d.TextAsync("download-message");
+            run.Check(
+                elsewhere.StartsWith($"Saving {name}", StringComparison.Ordinal) && !await _d.ExistsAsync("viewer") && !await _d.ExistsAsync("download-message-close"),
+                $"H14 the photo is closed, on the Settings tab the message is still there: \"{elsewhere}\"");
+            await _d.ShotAsync("H14-saving-on-settings");
             _proxy.Cut();
             run.Check(
-                await _d.WaitConditionAsync("document.querySelector('[data-testid=viewer-download-message]')?.innerText === 'The download stopped before the end. Nothing was saved. Try again.'", TimeSpan.FromSeconds(90)),
-                $"H14 the link breaks: \"{await _d.TextAsync("viewer-download-message")}\"");
+                await _d.WaitConditionAsync("document.querySelector('[data-testid=download-message]')?.innerText === 'The download stopped before the end. Nothing was saved. Try again.'", TimeSpan.FromSeconds(90)),
+                $"H14 the link breaks: \"{await _d.TextAsync("download-message")}\"");
             run.Check(await FilesInDownloadsAsync(name) == "", "H14 and no file is left, not even a half one");
             await _d.ShotAsync("H14-stopped");
+            await _d.TapAsync("[data-testid=download-message-close]");
+            run.Check(await UntilAsync(async () => !await _d.ExistsAsync("download-message"), TimeSpan.FromSeconds(5)), "H14 a tap on its cross closes the message");
 
             // The app is killed in the middle.
             _proxy.ResponseDelayMs = 0;
             _proxy.Restore();
-            run.Check(await UntilAsync(async () => await HomeChipAsync() == "on", TimeSpan.FromSeconds(60)) || await _d.ExistsAsync("viewer-download"), "H14 the server is back");
+            run.Check(await UntilAsync(async () => await HomeChipAsync() == "on", TimeSpan.FromSeconds(60)), "H14 the server is back");
+            run.Check(await OpenFirstPhotoAsync(), "H14 the photo opens again");
             _proxy.ResponseDelayMs = 400;
             await _d.TapAsync("[data-testid=viewer-download]");
             var halfAgain = await UntilAsync(async () => (await HalfFilesAsync(name)).Length > 0, TimeSpan.FromSeconds(40));
@@ -466,9 +478,9 @@ public sealed partial class PhoneBackupAccessCheck
             _cameraFiles.Add($"'/sdcard/Download/{expected}'"); // with quotes for the shell of the phone; deleted at the end
             await _d.TapAsync("[data-testid=viewer-download]");
             var said = await _d.WaitConditionAsync(
-                $"document.querySelector('[data-testid=viewer-download-message]')?.innerText === 'Saved {expected} in Downloads.'", TimeSpan.FromSeconds(30));
+                $"document.querySelector('[data-testid=download-message]')?.innerText === 'Saved {expected} in Downloads.'", TimeSpan.FromSeconds(30));
             var hash = await _adb.RunAsync(["shell", $"sha256sum '/sdcard/Download/{expected}'"], _token);
-            _run.Check(said && hash.StartsWith(original.Sha, StringComparison.OrdinalIgnoreCase), $"H12 Download: \"{await _d.TextAsync("viewer-download-message")}\", and the file is the original, byte for byte");
+            _run.Check(said && hash.StartsWith(original.Sha, StringComparison.OrdinalIgnoreCase), $"H12 Download: \"{await _d.TextAsync("download-message")}\", and the file is the original, byte for byte");
         }
 
         await _d.ShotAsync("H12-downloaded");

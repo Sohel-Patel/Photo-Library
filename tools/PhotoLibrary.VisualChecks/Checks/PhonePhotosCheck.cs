@@ -752,8 +752,8 @@ public sealed partial class PhonePhotosCheck : IVisualCheck
         var name = asset.OriginalFileName;
         var tapped = await d.WaitAsync("viewer-download");
         await d.TapAsync("[data-testid=viewer-download]");
-        var messageShown = await d.WaitAsync("viewer-download-message", 10);
-        var message = messageShown ? await d.TextAsync("viewer-download-message") : "";
+        var messageShown = await d.WaitAsync("download-message", 10);
+        var message = messageShown ? await d.TextAsync("download-message") : "";
         await d.ShotAsync($"{step}-download-message");
         run.Check(tapped && messageShown && message.Contains("Downloads", StringComparison.Ordinal), $"{step}. A real tap on Download shows a message (\"{(message.Length > 90 ? message[..90] + "..." : message)}\")");
 
@@ -761,7 +761,7 @@ public sealed partial class PhonePhotosCheck : IVisualCheck
         {
             var m = await d.Page.EvaluateAsync<double[]>(
                 """
-                () => { const e = document.querySelector('[data-testid=viewer-download-message]'); const r = e.getBoundingClientRect(); const s = getComputedStyle(e);
+                () => { const e = document.querySelector('[data-testid=download-message]'); const r = e.getBoundingClientRect(); const s = getComputedStyle(e);
                   const lh = parseFloat(s.lineHeight) || parseFloat(s.fontSize) * 1.2;
                   const lines = Math.round((r.height - parseFloat(s.paddingTop) - parseFloat(s.paddingBottom)) / lh);
                   return [r.left, r.right, r.top, r.bottom, innerWidth, innerHeight, lines]; }
@@ -798,8 +798,8 @@ public sealed partial class PhonePhotosCheck : IVisualCheck
             found is { } file && file.Size == asset.SizeBytes,
             $"{step}. {expected} is in /sdcard/Download with exactly {asset.SizeBytes} bytes (found: {(found is { } ff ? ff.Size.ToString(CultureInfo.InvariantCulture) : "no file")})");
         run.Check(
-            await d.WaitConditionAsync("document.querySelector('[data-testid=viewer-download-message]')?.innerText.startsWith('Saved ') === true", TimeSpan.FromSeconds(15)),
-            $"{step}. The app says that the file is saved (\"{await d.TextAsync("viewer-download-message")}\")");
+            await d.WaitConditionAsync("document.querySelector('[data-testid=download-message]')?.innerText.startsWith('Saved ') === true", TimeSpan.FromSeconds(15)),
+            $"{step}. The app says that the file is saved (\"{await d.TextAsync("download-message")}\")");
         if (found is not null)
         {
             await w.App.DeleteDownloadAsync(expected, w.Token);

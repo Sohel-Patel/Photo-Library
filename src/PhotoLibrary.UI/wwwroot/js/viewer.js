@@ -360,7 +360,7 @@ export function start(dotNet, root) {
     let tap = null;     // the finger / mouse button that is down on the picture: { id, x, y, t, moved, second }
     let pending = null; // a first tap that waits to see if a second one follows: { x, y, t, timer }
 
-    const notATapTarget = target => !!target.closest?.('button, a, dialog, video, .viewer-bar, .viewer-nav, .viewer-note, .viewer-error');
+    const notATapTarget = target => !!target.closest?.('button, a, dialog, video, .viewer-bar, .viewer-nav, .viewer-error');
 
     // The waiting first tap counts as a single tap now.
     function flushPending() {
@@ -622,7 +622,7 @@ export function start(dotNet, root) {
         }
     }
 
-    const notAZoomTarget = target => !!target.closest?.('button, a, dialog, video, .viewer-bar, .viewer-nav, .viewer-note, .viewer-error');
+    const notAZoomTarget = target => !!target.closest?.('button, a, dialog, video, .viewer-bar, .viewer-nav, .viewer-error');
 
     const onZoomDown = event => {
         if ((event.pointerType === 'mouse' && event.button !== 0) || busy || document.querySelector('dialog[open]')

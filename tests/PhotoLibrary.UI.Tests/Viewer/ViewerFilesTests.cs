@@ -263,9 +263,9 @@ public sealed class ViewerFilesTests
         var bar = Markup[Markup.IndexOf("<div class=\"viewer-bar\"", StringComparison.Ordinal)..Markup.IndexOf("@foreach (var slide", StringComparison.Ordinal)];
 
         Assert.DoesNotContain("viewer-error", bar);
-        Assert.DoesNotContain("viewer-note", bar);
+        Assert.DoesNotContain("download-message", Markup); // it belongs to the app and stays when the photo is closed (DownloadMessageList)
         Assert.DoesNotContain("data-controls-hidden", CssRuleText(".viewer-error"));
-        Assert.DoesNotContain("data-controls-hidden", CssRuleText(".viewer-note"));
+        Assert.DoesNotContain("data-controls-hidden", CssRuleText(".download-messages"));
     }
 
     // The CSS rules whose selector list contains this exact selector (the text of the whole rule, selector included).
@@ -300,7 +300,7 @@ public sealed class ViewerFilesTests
     {
         var targets = Regex.Match(Script, @"closest\?\.\('(?<list>[^']*)'\);").Groups["list"].Value;
 
-        foreach (var part in new[] { "button", "a", "dialog", "video", ".viewer-bar", ".viewer-nav", ".viewer-note", ".viewer-error" })
+        foreach (var part in new[] { "button", "a", "dialog", "video", ".viewer-bar", ".viewer-nav", ".viewer-error" })
         {
             Assert.Contains(part, targets.Split(',').Select(p => p.Trim()));
         }

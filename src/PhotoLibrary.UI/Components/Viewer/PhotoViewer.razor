@@ -113,11 +113,6 @@
     {
         <div class="viewer-error" role="alert" data-testid="viewer-error">@State.Error</div>
     }
-    else if (_downloadMessage is not null && _downloadFor == State.Current?.Id)
-    {
-        @* What happened to the last Download tap, for the photo it was for. *@
-        <div class="@(_downloadFailed ? "viewer-error" : "viewer-note")" role="@(_downloadFailed ? "alert" : "status")" data-testid="viewer-download-message">@_downloadMessage</div>
-    }
 
     @* The question before an item goes to the trash. It lies inside the viewer, so the viewer's own keys must stand still
        while it is open (viewer.js looks for an open dialog). *@
@@ -139,9 +134,6 @@
     private bool _disposed;
     private bool _asking; // the "Move to trash?" question is on the screen
     private bool _downloading;     // the phone app is starting a download
-    private string? _downloadMessage;
-    private bool _downloadFailed;
-    private Guid? _downloadFor;    // the photo the message is about: it goes away when the person moves on
 
     /// <summary>The rules and what to show. It must be open.</summary>
     [Parameter, EditorRequired]
@@ -159,11 +151,11 @@
     public EventCallback OnClose { get; set; }
 
     /// <summary>
-    /// The phone app sets this: the Download button asks the app to save the file (link as the page has it, file name, token).
+    /// The phone app sets this: the Download button asks the app to save the file (link as the page has it, file name).
     /// The web app leaves it empty and keeps the normal download link.
     /// </summary>
     [Parameter]
-    public Func<string, string?, CancellationToken, Task<PhotoLibrary.UI.Connect.DownloadOutcome>>? OnDownload { get; set; }
+    public Func<string, string?, Task>? OnDownload { get; set; }
 
 
     private string StatusText => State.IsDeleting ? "Moving to trash..." : State.IsLoading ? "Loading..." : "";
@@ -265,27 +257,15 @@
     private async Task DownloadAsync()
     {
         var link = State.DownloadUrl;
-        var current = State.Current;
-        if (OnDownload is null || link is null || current is null || _downloading)
+        if (OnDownload is null || link is null || State.Current is null || _downloading)
         {
             return;
         }
 
         _downloading = true;
-        _downloadFor = current.Id;
-        _downloadFailed = false;
-        _downloadMessage = PhotoLibrary.UI.Connect.DownloadTexts.Saving(PhotoLibrary.UI.Connect.DownloadFileName.Clean(State.FileName));
         try
         {
-            var outcome = await OnDownload(link, State.FileName, _stop.Token);
-            _downloadFailed = !outcome.Saved;
-            _downloadMessage = outcome.Saved
-                ? PhotoLibrary.UI.Connect.DownloadTexts.Saved(outcome.FileName!)
-                : outcome.Message ?? PhotoLibrary.UI.Connect.DownloadTexts.CannotSave;
-        }
-        catch (OperationCanceledException) when (_stop.IsCancellationRequested)
-        {
-            // The viewer was closed while the app was asking the server.
+            await OnDownload(link, State.FileName); // goes on when the photo is closed; DownloadMessageList shows how it goes
         }
         finally
         {

@@ -468,7 +468,7 @@
 .undo-message {
     position: fixed;
     left: 50%;
-    bottom: calc(16px + var(--safe-bottom) + var(--bottom-bar-height, 0px)); /* above the phone's bottom bar */
+    bottom: calc(16px + var(--download-room, 0px) + var(--safe-bottom) + var(--bottom-bar-height, 0px)); /* above the phone's bottom bar */
     z-index: 900;
     display: flex;
     flex-wrap: wrap;
@@ -499,6 +499,71 @@
 
 .undo-message button:hover:not(:disabled) {
     background: rgba(255, 255, 255, 0.14);
+}
+
+/* Downloads of the phone app: over every page and over the open photo (1000), above the bottom bar. Taps beside a message go to the page. */
+.download-messages {
+    position: fixed;
+    left: 16px;
+    right: 16px;
+    bottom: calc(8px + var(--safe-bottom) + var(--bottom-bar-height, 0px));
+    z-index: 1001;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    pointer-events: none;
+}
+
+.download-messages[data-over-viewer="true"] {
+    bottom: calc(24px + var(--safe-bottom));
+}
+
+.download-message {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    box-sizing: border-box;
+    max-width: 100%;
+    padding: 4px 16px;
+    background: #2b2f3a;
+    border-radius: 6px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+    color: #ffffff;
+    font-weight: 600;
+    pointer-events: auto;
+}
+
+.download-message.failed {
+    background: var(--danger-bg);
+    color: var(--danger-text);
+}
+
+.download-message p {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin: 6px 0;
+    overflow-wrap: anywhere;
+}
+
+.download-message button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 44px;
+    min-height: 44px;
+    margin-right: -12px;
+    padding: 0;
+    background: none;
+    border: 0;
+    color: inherit;
+}
+
+.download-message svg {
+    width: 24px;
+    height: 24px;
+    fill: currentColor;
 }
 
 /* ---- Photo viewer ----
@@ -557,7 +622,7 @@
 .viewer-status {
     position: absolute;
     left: 50%;
-    bottom: 24px;
+    bottom: calc(24px + var(--download-room, 0px));
     z-index: 3;
     padding: 6px 14px;
     background: rgba(43, 47, 58, 0.9);
@@ -745,26 +810,10 @@
 }
 
 /* A short word about the Download button in the phone app ("Saving ... to Downloads"). Same place as the error, calm colours. */
-.viewer-note {
-    position: absolute;
-    left: 50%;
-    bottom: 24px;
-    z-index: 3;
-    width: max-content;
-    max-width: calc(100% - 32px);
-    text-align: center;
-    padding: 10px 16px;
-    background: #2b2f3a;
-    border-radius: 6px;
-    color: #ffffff;
-    font-weight: 600;
-    transform: translateX(-50%);
-}
-
 .viewer-error {
     position: absolute;
     left: 50%;
-    bottom: 24px;
+    bottom: calc(24px + var(--download-room, 0px));
     z-index: 3;
     max-width: calc(100% - 32px);
     padding: 10px 16px;
