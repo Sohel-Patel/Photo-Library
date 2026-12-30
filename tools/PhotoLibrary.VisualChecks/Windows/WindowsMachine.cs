@@ -146,10 +146,11 @@ public sealed record FirewallRule(string Enabled, string Direction, string Actio
     private static string Text(JsonElement item, string name) =>
         item.TryGetProperty(name, out var value) && value.ValueKind != JsonValueKind.Null ? value.ToString() : "";
 
-    /// <summary>The rule the installer must make: on, inbound, allow, Private ONLY, TCP, the port, the installed program.</summary>
-    public bool IsPrivateOnlyRuleFor(int port, string program) =>
+    /// <summary>The rule the installer must make: on, inbound, allow, Private ONLY, TCP, exactly the port (and the port for HTTPS), the installed program.</summary>
+    public bool IsPrivateOnlyRuleFor(int port, string program, int? httpsPort = null) =>
         Enabled == "True" && Direction == "Inbound" && Action == "Allow" && Profile == "Private" && Protocol == "TCP"
-        && LocalPort == port.ToString(CultureInfo.InvariantCulture)
+        && LocalPort.Split(',').Order(StringComparer.Ordinal).SequenceEqual(
+            new[] { port, httpsPort }.OfType<int>().Select(number => number.ToString(CultureInfo.InvariantCulture)).Order(StringComparer.Ordinal))
         && string.Equals(Path.GetFullPath(Program), Path.GetFullPath(program), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The rule for finding the server: on, inbound, allow, Private ONLY, UDP 5353, the installed program, and only from the LOCAL SUBNET.</summary>
@@ -207,7 +208,11 @@ public sealed record MachineState(
     /// Why Part B must not start on this PC, or empty when it may. It never works next to a real installation: that one has the same
     /// service, rule and config file, and the check would change or remove them.
     /// </summary>
-    public IReadOnlyList<string> ReasonsNotToStart(int port)
+    /// <param name="installedServerIsAside">
+    /// True only while <see cref="InstalledServerKeeper"/> has put the installed server aside: then its library folder may be on this PC (the check
+    /// never touches it). Every other reason still counts: anything that is left of the installation stops the check.
+    /// </param>
+    public IReadOnlyList<string> ReasonsNotToStart(int port, bool installedServerIsAside = false)
     {
         var reasons = new List<string>();
         if (ServiceExists)
@@ -235,7 +240,7 @@ public sealed record MachineState(
             reasons.Add($"{InstalledNames.ConfigFile} already exists (the check would change it)");
         }
 
-        if (HomeLibraryExists)
+        if (HomeLibraryExists && !installedServerIsAside)
         {
             reasons.Add($"a folder {InstalledNames.HomeLibraryFolderName} exists at the root of a drive: this is the family's real server");
         }

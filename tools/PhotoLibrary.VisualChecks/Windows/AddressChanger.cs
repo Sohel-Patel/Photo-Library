@@ -56,9 +56,11 @@ public sealed class AddressChanger : IAsyncDisposable
     private readonly CheckRun _run;
     private readonly string _folder;
     private readonly Process _process;
+    private readonly InstalledServer? _installed;
 
-    private AddressChanger(CheckRun run, string folder, Process process, string testAddress)
+    private AddressChanger(CheckRun run, string folder, Process process, string testAddress, InstalledServer? installed)
     {
+        _installed = installed;
         _run = run;
         _folder = folder;
         _process = process;
@@ -69,9 +71,9 @@ public sealed class AddressChanger : IAsyncDisposable
     public string TestAddress { get; }
 
     /// <summary>The arguments for <c>powershell.exe</c>. Every value is made by the check itself.</summary>
-    public static string BuildArguments(string script, int interfaceIndex, string testAddress, string serverProgram, string folder, int processId) =>
+    public static string BuildArguments(string script, int interfaceIndex, string testAddress, string serverProgram, string folder, int processId, bool nextToInstalledServer = false) =>
         string.Create(CultureInfo.InvariantCulture,
-            $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{script}\" -InterfaceIndex {interfaceIndex} -TestAddress {testAddress} -ServerProgram \"{serverProgram}\" -Folder \"{folder}\" -CheckProcessId {processId}");
+            $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{script}\" -InterfaceIndex {interfaceIndex} -TestAddress {testAddress} -ServerProgram \"{serverProgram}\" -Folder \"{folder}\" -CheckProcessId {processId}{(nextToInstalledServer ? " -NextToInstalledServer" : "")}");
 
     /// <summary>The addresses worth trying, from the top of the /24 network down: routers usually give out the low ones first.</summary>
     public static IEnumerable<string> Candidates(string ownAddress)
@@ -88,6 +90,14 @@ public sealed class AddressChanger : IAsyncDisposable
     /// <exception cref="VisualCheckException">The answer was No, or this PC's network does not fit.</exception>
     public static async Task<AddressChanger> StartAsync(CheckRun run, string repoRoot, string ownAddress, CancellationToken cancellationToken)
     {
+        // Next to an installed server only with the owner's one-run switch. That server keeps running; it is compared at the end.
+        InstalledServer? installed = null;
+        if (OperatingSystem.IsWindows() && WindowsMachine.ServiceExists() && InstalledServerKeeper.IsAllowedNow())
+        {
+            installed = await InstalledServer.ReadAsync(withLibraryFiles: false, TimeSpan.FromSeconds(15), cancellationToken);
+            run.Note($"{InstalledServerKeeper.SwitchVariable} is today's date: the check runs next to the installed server (version {installed.Version}, port {installed.Port}), which keeps running");
+        }
+
         var index = InterfaceOf(ownAddress);
         var testAddress = await FindFreeAddressAsync(ownAddress, cancellationToken);
         var folder = Path.Combine(LocalFolders.Temp, "4.9-address-" + Guid.NewGuid().ToString("N"));
@@ -98,7 +108,7 @@ public sealed class AddressChanger : IAsyncDisposable
         Process process;
         try
         {
-            process = Process.Start(new ProcessStartInfo("powershell.exe", BuildArguments(script, index, testAddress, server, folder, Environment.ProcessId))
+            process = Process.Start(new ProcessStartInfo("powershell.exe", BuildArguments(script, index, testAddress, server, folder, Environment.ProcessId, installed is not null))
             {
                 UseShellExecute = true,
                 Verb = "runas",
@@ -111,7 +121,7 @@ public sealed class AddressChanger : IAsyncDisposable
             throw new VisualCheckException("The Administrator question was answered No (or closed): nothing was changed.");
         }
 
-        var changer = new AddressChanger(run, folder, process, testAddress);
+        var changer = new AddressChanger(run, folder, process, testAddress, installed);
         try
         {
             await changer.WaitAsync("ready", TimeSpan.FromSeconds(60), cancellationToken);
@@ -165,6 +175,27 @@ public sealed class AddressChanger : IAsyncDisposable
             ? $"This PC is as before: address {report!.After!.Address} from the router (DHCP), the same router and DNS, the test's firewall rule is gone"
             : $"This PC is NOT as before: {string.Join("; ", problems)}");
         Directory.Delete(_folder, recursive: true);
+        await CompareInstalledServerAsync();
+    }
+
+    /// <summary>The installed server was only a neighbour: version, config, service and firewall rules must be exactly as before.</summary>
+    private async Task CompareInstalledServerAsync()
+    {
+        if (_installed is null || !OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        try
+        {
+            var now = await InstalledServer.ReadAsync(withLibraryFiles: false, TimeSpan.FromSeconds(60), CancellationToken.None);
+            var differences = InstalledServer.Differences(_installed, now);
+            _run.Check(differences.Count == 0, $"The installed server is as before and answers (version {now.Version}, port {now.Port}){(differences.Count == 0 ? "" : ": " + string.Join("; ", differences))}");
+        }
+        catch (Exception ex) when (ex is VisualCheckException or IOException or UnauthorizedAccessException)
+        {
+            _run.Check(false, "The installed server is as before and answers: " + ex.Message);
+        }
     }
 
     private void Say(string name) => File.WriteAllText(Path.Combine(_folder, name), "");

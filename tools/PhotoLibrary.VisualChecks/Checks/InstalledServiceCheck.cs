@@ -23,14 +23,18 @@ namespace PhotoLibrary.VisualChecks.Checks;
 /// <item>B10b (task 4.8d) a member uploads an H.264 MP4, an HEVC MOV and a photo: the service makes their pictures with the installed FFmpeg;</item>
 /// <item>B10c (task 4.9c) the installed service announces itself on the home network, says goodbye at <c>sc stop</c>, and its key file is closed
 /// even for this Administrator check;</item>
+/// <item>B10d (task 5.4h) encrypted connections on port 5093 work under the service's own account, with the server's key;</item>
 /// <item>B11 a forced kill: the service comes back by itself (the second failure in the hour: after 60 s);</item>
 /// <item>B12 the "ffmpeg" folder is removed (an install like 0.2.1) and two new videos stay waiting; then upgrade (the installer again, WITHOUT
 /// /PORT): config, port and library kept, and the waiting videos get their pictures;</item>
 /// <item>B12r (task 4.10e) the Start menu entry "PhotoLibrary  Reset the admin password" points at the installed program with <c>reset-admin-password</c>; the
 /// installed reset refuses a password from a pipe even as Administrator (the typed reset is the owner's hand step); B13r the uninstall removes the entry;</item>
 /// <item>B13 uninstall: service, rule, Event Log source, "Installed apps" entry and FFmpeg gone; config, originals and thumbnails kept; the
-/// firewall rule for finding the server is gone too, and the service's Windows profile is gone or marked for the next restart (task 4.9c).</item>
+/// firewall rule for finding the server is gone too, and the service's Windows profile is gone or marked for the next restart (task 4.9c);</item>
+/// <item>B15 (task 5.4h) the real installer of 0.5.0 and then the new one over it: the config byte for byte the same, both ports open, HTTPS works;
+/// B16 a library copied with the README's command keeps its key; B17 uninstall.</item>
 /// </list>
+/// Next to an installed server it runs only with the one-run switch: see <see cref="InstalledServerKeeper"/> (steps B0a and B18).
 /// At the end everything is put back as it was (also after a failure): uninstall, temp library deleted, %ProgramData%\PhotoLibrary deleted only if
 /// it did not exist before, an Event Log source that existed before is put back; then the PC is compared with the state before the check.
 /// </summary>
@@ -71,6 +75,18 @@ public sealed partial class InstalledServiceCheck : IVisualCheck
             throw new VisualCheckException("Part B of check 4.1 must run as Administrator (check 4.1 starts it after the UAC prompt).");
         }
 
+        if (Environment.GetEnvironmentVariable(InstalledServerKeeper.RestoreOnlyVariable) == "1")
+        {
+            await InstalledServerKeeper.PutBackAsync(run);
+            return;
+        }
+
+        if (InstalledServerKeeper.IsAside)
+        {
+            run.Check(false, $"B0 an earlier run did not put the installed server back: run --check {InstalledServerKeeper.RestoreCheckName} first");
+            return;
+        }
+
         var version = ReleaseFiles.ReadVersion(repo);
         var installer = ReleaseFiles.Installer(repo, version);
         if (!File.Exists(installer) || !ReleaseFiles.HasVersion(installer, version))
@@ -79,8 +95,35 @@ public sealed partial class InstalledServiceCheck : IVisualCheck
             return;
         }
 
+        // The default next to an installed server is to refuse (the reasons below). Only the owner's switch of today puts that server aside.
+        if (!WindowsMachine.ServiceExists() || !InstalledServerKeeper.IsAllowedNow())
+        {
+            await RunOnCleanPcAsync(run, installer, version, installedServerIsAside: false, cancellationToken);
+            return;
+        }
+
+        try
+        {
+            if (await InstalledServerKeeper.PutAsideAsync(run, [Port, HttpsPort, DefaultHttpsPort], cancellationToken))
+            {
+                await RunOnCleanPcAsync(run, installer, version, installedServerIsAside: true, cancellationToken);
+            }
+        }
+        finally
+        {
+            if (InstalledServerKeeper.IsAside)
+            {
+                await InstalledServerKeeper.PutBackAsync(run);
+            }
+        }
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static async Task RunOnCleanPcAsync(CheckRun run, string installer, string version, bool installedServerIsAside, CancellationToken cancellationToken)
+    {
         var before = WindowsMachine.ReadState(Port);
-        var reasons = before.ReasonsNotToStart(Port);
+        var reasons = before.ReasonsNotToStart(Port, installedServerIsAside)
+            .Concat(new[] { HttpsPort, DefaultHttpsPort }.Where(WindowsMachine.PortAnswers).Select(port => $"something already answers on port {port}")).ToList();
         if (reasons.Count > 0)
         {
             run.Check(false, "B0 this PC has no PhotoLibrary installation (Part B never works next to a real one): " + string.Join("; ", reasons));
@@ -144,7 +187,7 @@ public sealed partial class InstalledServiceCheck : IVisualCheck
         bool dataFolderExisted, HashSet<string> dataFilesBefore, StorageCopy temp)
     {
         var cancel = CancellationToken.None;
-        if (WindowsMachine.UninstallEntryExists() && File.Exists(PartB.Uninstaller))
+        if (WindowsMachine.UninstallEntryExists() && File.Exists(InstalledProgram.Uninstaller))
         {
             run.Note("clean-up: the uninstaller runs (a step above failed before B13)");
             await part.UninstallAsync();
@@ -241,7 +284,6 @@ public sealed partial class InstalledServiceCheck : IVisualCheck
     {
         private static readonly Uri Address = new($"http://localhost:{Port}/");
 
-        public static string Uninstaller => Path.Combine(InstalledNames.ProgramFolder, "unins000.exe");
 
         private readonly HttpClient _http = new() { BaseAddress = Address, Timeout = TimeSpan.FromSeconds(5) };
 
@@ -249,8 +291,8 @@ public sealed partial class InstalledServiceCheck : IVisualCheck
         {
             // ---------- B1 install ----------
             var watch = Stopwatch.StartNew();
-            var (code, log) = await RunInstallerAsync("install", $"/PORT={Port}");
-            run.Check(code == 0, $"B1 silent install with /PORT={Port}: exit code 0 (got {code}, {watch.Elapsed.TotalSeconds:0} s)");
+            var (code, log) = await RunInstallerAsync("install", $"/PORT={Port}", $"/HTTPSPORT={HttpsPort}");
+            run.Check(code == 0, $"B1 silent install with /PORT={Port} /HTTPSPORT={HttpsPort}: exit code 0 (got {code}, {watch.Elapsed.TotalSeconds:0} s)");
             run.Check(!log.Contains("some steps did not work", StringComparison.Ordinal), "B1 the setup log has no \"some steps did not work\" message");
             if (code != 0 || !WindowsMachine.ServiceExists())
             {
@@ -310,6 +352,9 @@ public sealed partial class InstalledServiceCheck : IVisualCheck
             // ---------- B10c the service on the home network ----------
             await AnnouncementAsync();
 
+            // ---------- B10d encrypted connections under the service's own account ----------
+            await HttpsStepAsync();
+
             // ---------- B11 a forced kill ----------
             await KillAsync();
 
@@ -322,6 +367,10 @@ public sealed partial class InstalledServiceCheck : IVisualCheck
             // ---------- B13 uninstall ----------
             await UninstallStepAsync();
             ResetEntryGone();
+
+            // ---------- B15, B16 an update from the last version without HTTPS, and a copied library ----------
+            await UpdateFromBeforeHttpsAsync();
+            run.Check(await UninstallAsync(), "B17 silent uninstall finished");
         }
 
         private void CheckServiceSettings(string step)
@@ -346,11 +395,11 @@ public sealed partial class InstalledServiceCheck : IVisualCheck
             run.Check(settings.FailureFlag, $"{step} the failure flag is on (a stop with an error code counts as a failure)");
         }
 
-        private void CheckFirewall(string step)
+        private void CheckFirewall(string step, int httpsPort = HttpsPort)
         {
             var rules = WindowsMachine.ReadFirewallRules();
-            run.Check(rules.Count == 1 && rules[0].IsPrivateOnlyRuleFor(Port, InstalledNames.ProgramExe),
-                $"{step} ONE firewall rule PhotoLibrary: on, inbound, allow, Private ONLY, TCP {Port}, the installed exe ({string.Join(" | ", rules)})");
+            run.Check(rules.Count == 1 && rules[0].IsPrivateOnlyRuleFor(Port, InstalledNames.ProgramExe, httpsPort),
+                $"{step} ONE firewall rule PhotoLibrary: on, inbound, allow, Private ONLY, TCP {Port} and {httpsPort}, the installed exe ({string.Join(" | ", rules)})");
             var discovery = WindowsMachine.ReadFirewallRules(InstalledNames.DiscoveryRule);
             run.Check(discovery.Count == 1 && discovery[0].IsDiscoveryRuleFor(InstalledNames.ProgramExe),
                 $"{step} ONE firewall rule {InstalledNames.DiscoveryRule}: on, inbound, allow, Private ONLY, UDP 5353, LOCAL SUBNET only, the installed exe ({string.Join(" | ", discovery)})");
@@ -482,7 +531,7 @@ public sealed partial class InstalledServiceCheck : IVisualCheck
             var logLinesBefore = LibraryLog().Count;
             var configBefore = await File.ReadAllBytesAsync(InstalledNames.ConfigFile, cancellationToken);
             var pidBefore = (await WindowsMachine.QueryServiceAsync(cancellationToken)).ProcessId;
-            var (code, log) = await RunInstallerAsync("upgrade", null); // no /PORT: the port must come from the config file
+            var (code, log) = await RunInstallerAsync("upgrade"); // no /PORT: the port must come from the config file
             run.Check(code == 0 && !log.Contains("some steps did not work", StringComparison.Ordinal), $"B12 upgrade (the installer again, without /PORT): exit code 0 (got {code})");
             var configAfter = await File.ReadAllBytesAsync(InstalledNames.ConfigFile, cancellationToken);
             run.Check(configBefore.AsSpan().SequenceEqual(configAfter), "B12 the config file is exactly the same");
@@ -496,6 +545,7 @@ public sealed partial class InstalledServiceCheck : IVisualCheck
             using var login = await _http.PostAsJsonAsync("api/v1/auth/login",
                 new LoginRequest { UserName = AdminUser, Password = AdminPassword, DeviceName = "Check 4.1" }, cancellationToken);
             run.Check(login.IsSuccessStatusCode, $"B12 the admin account still logs in ({(int)login.StatusCode})");
+            await CheckHttpsAsync("B12", HttpsPort, _key);
             await CheckRepairedAsync(logLinesBefore);
         }
 
@@ -523,55 +573,13 @@ public sealed partial class InstalledServiceCheck : IVisualCheck
                 $@"B13 {InstalledNames.DataFolder} no longer gives rights to {InstalledNames.ServiceAccount}");
         }
 
-        /// <summary>Runs the uninstaller and waits until it is really done (it copies itself to TEMP and the first process ends at once).</summary>
-        public async Task<bool> UninstallAsync()
-        {
-            if (!File.Exists(Uninstaller))
-            {
-                return !WindowsMachine.UninstallEntryExists();
-            }
+        public Task<bool> UninstallAsync() => InstalledProgram.UninstallAsync(Path.Combine(tempFolder, "uninstall.log"));
 
-            using (var process = Process.Start(new ProcessStartInfo(Uninstaller)
-            {
-                ArgumentList = { "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", $"/LOG={Path.Combine(tempFolder, "uninstall.log")}" },
-                UseShellExecute = false,
-            }))
-            {
-                await process!.WaitForExitAsync(CancellationToken.None);
-            }
-
-            var giveUpAt = DateTime.UtcNow.AddSeconds(120);
-            while (DateTime.UtcNow < giveUpAt)
-            {
-                if (!WindowsMachine.UninstallEntryExists() && !WindowsMachine.ServiceExists() && !File.Exists(Uninstaller))
-                {
-                    await Task.Delay(1000, CancellationToken.None); // the last files and the folder
-                    return true;
-                }
-
-                await Task.Delay(500, CancellationToken.None);
-            }
-
-            return false;
-        }
-
-        private async Task<(int Code, string Log)> RunInstallerAsync(string name, string? portArgument)
+        private async Task<(int Code, string Log)> RunInstallerAsync(string name, params string[] ports)
         {
             var logFile = Path.Combine(tempFolder, $"{name}.log");
-            var startInfo = new ProcessStartInfo(installer) { UseShellExecute = false };
-            foreach (var argument in new[] { "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", $"/LOG={logFile}", portArgument })
-            {
-                if (argument is not null)
-                {
-                    startInfo.ArgumentList.Add(argument);
-                }
-            }
-
-            using var process = Process.Start(startInfo) ?? throw new VisualCheckException("The installer did not start.");
-            using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            limit.CancelAfter(TimeSpan.FromMinutes(5));
-            await process.WaitForExitAsync(limit.Token);
-            return (process.ExitCode, File.Exists(logFile) ? await File.ReadAllTextAsync(logFile, cancellationToken) : "");
+            var code = await InstalledProgram.InstallAsync(installer, logFile, ports, cancellationToken);
+            return (code, File.Exists(logFile) ? await File.ReadAllTextAsync(logFile, cancellationToken) : "");
         }
 
         private Task<ServiceStatus> WaitForRunningAsync(TimeSpan limit) => WaitForStateAsync(ServiceStatus.Running, limit);

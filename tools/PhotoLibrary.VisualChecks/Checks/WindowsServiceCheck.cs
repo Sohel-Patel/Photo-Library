@@ -71,7 +71,15 @@ public sealed class WindowsServiceCheck : IVisualCheck
             return;
         }
 
-        await RunElevatedAsync(run, repo, cancellationToken);
+        // The Administrator part does not get this program's variables, so the one-run switch is passed on in its command line.
+        IReadOnlyDictionary<string, string>? variables = null;
+        if (WindowsMachine.ServiceExists() && InstalledServerKeeper.IsAllowedNow())
+        {
+            run.Note($"{InstalledServerKeeper.SwitchVariable} is today's date: the installed server is put aside for the check (it is off for about 15 minutes) and put back at the end");
+            variables = new Dictionary<string, string> { [InstalledServerKeeper.SwitchVariable] = InstalledServerKeeper.Today(DateOnly.FromDateTime(DateTime.Now)) };
+        }
+
+        await RunElevatedAsync(run, repo, variables, cancellationToken);
     }
 
     // ---------- Part A ----------
@@ -312,16 +320,18 @@ public sealed class WindowsServiceCheck : IVisualCheck
     // ---------- Part B, started as Administrator ----------
 
     /// <summary>The command line that runs check 4.1-service: the same tool, the same --server and --out.</summary>
-    public static (string Program, string Arguments) BuildElevatedCommand(string toolExe, string? toolDll, Uri server, string outputFolder, string logFile)
+    public static (string Program, string Arguments) BuildElevatedCommand(
+        string toolExe, string? toolDll, Uri server, string outputFolder, string logFile, IReadOnlyDictionary<string, string>? variables = null)
     {
+        var set = string.Concat((variables ?? new Dictionary<string, string>()).Select(variable => $"set \"{variable.Key}={variable.Value}\"&& "));
         var tool = toolDll is null ? $"\"{toolExe}\"" : $"\"{toolExe}\" \"{toolDll}\"";
         var check = $"--server {server.AbsoluteUri} --check {InstalledServiceCheck.CheckName} --out \"{outputFolder}\"";
         // cmd /s /c "<command>": the outer quotes are removed and the rest runs as typed; > and 2>&1 send everything to the log file.
-        return ("cmd.exe", $"/s /c \"{tool} {check} > \"{logFile}\" 2>&1\"");
+        return ("cmd.exe", $"/s /c \"{set}{tool} {check} > \"{logFile}\" 2>&1\"");
     }
 
     [SupportedOSPlatform("windows")]
-    private static async Task RunElevatedAsync(CheckRun run, string repo, CancellationToken cancellationToken)
+    internal static async Task RunElevatedAsync(CheckRun run, string repo, IReadOnlyDictionary<string, string>? variables, CancellationToken cancellationToken)
     {
         var processPath = Environment.ProcessPath ?? throw new VisualCheckException("Cannot find this tool's own program file.");
         var dll = Path.GetFileNameWithoutExtension(processPath).Equals("dotnet", StringComparison.OrdinalIgnoreCase)
@@ -329,7 +339,7 @@ public sealed class WindowsServiceCheck : IVisualCheck
             : null;
         var logFile = Path.Combine(run.OutputFolder, "part-b.log");
         File.Delete(logFile);
-        var (program, arguments) = BuildElevatedCommand(processPath, dll, run.Server, run.OutputFolder, logFile);
+        var (program, arguments) = BuildElevatedCommand(processPath, dll, run.Server, run.OutputFolder, logFile, variables);
 
         run.Note("Part B needs Administrator: Windows shows a UAC prompt now. Click Yes.");
         Process process;

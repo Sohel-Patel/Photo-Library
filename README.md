@@ -35,7 +35,7 @@ There are two kinds of account:
 
 The installer also brings **FFmpeg**, which makes the small pictures of your videos; you install nothing else. FFmpeg is free software of the FFmpeg developers ([ffmpeg.org](https://ffmpeg.org)), under the GNU LGPL, version 2.1 or later. PhotoLibrary brings its own small build of FFmpeg 9.1. Its source, licence texts and notice are in `C:\Program Files\PhotoLibrary\ffmpeg`.
 
-The installer puts the program in `C:\Program Files\PhotoLibrary` and starts a Windows service called **PhotoLibrary**. It opens the Windows Firewall for the port, **for private networks only**.
+The installer puts the program in `C:\Program Files\PhotoLibrary` and starts a Windows service called **PhotoLibrary**. It opens the Windows Firewall for the server's two ports (`5080`, and `5443` for the encrypted connections of the phones), **for private networks only**.
 
 **Set your Wi-Fi to "Private".** In Windows: Settings, Network & internet, Wi-Fi, click your home network, and choose **Private network**. If it stays "Public", the phones cannot reach the server.
 
@@ -244,7 +244,7 @@ The port is `5080`. To change it:
 
 1. Open Notepad **as administrator** and open `C:\ProgramData\PhotoLibrary\config.json`.
 2. Add or change the line `"Port": 5090` (use your number, 1 to 65535). Keep a comma between lines. Save.
-3. Run the **installer again** (`PhotoLibrary-Setup-<version>.exe`). It reads the port from the file, opens the firewall for the new port and restarts the server. Your photos and settings stay.
+3. Run the **installer again** (`PhotoLibrary-Setup-<version>.exe`). It reads the port from the file, opens the firewall for the new port and restarts the server. Your photos and settings stay. (Is `5443` used by another program? Change the second port in the same way, with the line `"HttpsPort": 5444`.)
 4. Open `http://localhost:5090` (your number). The phones find the new port by themselves (part 3, "If the address changes").
 
 ## 11. Updating

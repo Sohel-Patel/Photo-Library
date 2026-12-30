@@ -4,7 +4,7 @@
 
 Things that must be done on a PC without real family photos: the NEW PC (the second PC), or, since 2026-12-30, also the laptop (the old PC), whose installed server holds only test photos (rule in CLAUDE.md, "The laptop's server"). **When real family photos are on the laptop's server, never do them there again.**
 
-On the laptop, check 4.1 Part B still refuses to start next to the installation (a code change is needed first).
+On the laptop, checks 4.1 Part B and 4.9 Part B refuse next to the installation, unless the owner sets the one-run switch (task 5.4h, developer guide 7.3a: what to type, and how the installed server is put back).
 
 - [ ] **Run check 4.1 Part B (including B12r/B13r) and the typed-reset hand tests from section 13 of `docs/tasks/4.10-forgot-admin-password.md`** on the NEW PC, or on the laptop while its server holds only test photos. (Added 2026-12-29; laptop allowed 2026-12-30.)
 

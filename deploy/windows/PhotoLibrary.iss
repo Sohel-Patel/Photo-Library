@@ -9,7 +9,8 @@
 ;     NT SERVICE\PhotoLibrary, recovery "restart after 5 s" on the first failure and after 60 s on later ones, and
 ;     "sc failureflag 1": the server stops with exit code 3 after the setup wizard so the service manager starts it again
 ;   - the Event Log source "PhotoLibrary" (Application log) for the server's fatal-stop line
-;   - a firewall rule for the port, PRIVATE networks only (never Public or Domain)
+;   - ONE firewall rule for the two ports (the port, and the port for encrypted connections, task 5.4h), PRIVATE networks only
+;     (never Public or Domain)
 ;   - a second firewall rule, "PhotoLibrary discovery" (task 4.9c): UDP 5353, PRIVATE networks and the LOCAL SUBNET only, so
 ;     phones can find the server again when its address changed
 ;   - Modify rights for the service account on %ProgramData%\PhotoLibrary (config file + start-up log)
@@ -44,6 +45,8 @@
 #define ResetCommand "reset-admin-password"
 ; The default port of appsettings.json; a test checks it.
 #define DefaultPort "5080"
+; The port for encrypted connections, also from appsettings.json (task 5.4h); a test checks it. 0 = switched off.
+#define DefaultHttpsPort "5443"
 
 [Setup]
 AppId={{6DD7BCDC-E4F0-4C87-89BC-47AE647EA04F}
@@ -108,6 +111,7 @@ const
 var
   PortPage: TInputQueryWizardPage;
   ChosenPort: String;
+  ChosenHttpsPort: String;
   Problems: String;
 
 function ConfigFile: String;
@@ -176,8 +180,14 @@ begin
   end;
 end;
 
-{ Finds "Port": <number> in the config file (any letter case). Empty when the file or the setting is missing. }
-function PortFromConfig: String;
+{ The port for encrypted connections: a port number, or 0 (switched off). }
+function IsValidHttpsPort(const Value: String): Boolean;
+begin
+  Result := (Value = '0') or IsValidPort(Value);
+end;
+
+{ Finds "<Name>": <number> in the config file (any letter case). Empty when the file or the setting is missing. }
+function NumberFromConfig(const Name: String): String;
 var
   Text: AnsiString;
   Lower: String;
@@ -187,10 +197,10 @@ begin
   if not LoadStringFromFile(ConfigFile, Text) then
     Exit;
   Lower := Lowercase(String(Text));
-  P := Pos('"port"', Lower);
+  P := Pos('"' + Lowercase(Name) + '"', Lower);
   if P = 0 then
     Exit;
-  P := P + Length('"port"');
+  P := P + Length(Name) + 2;
   while (P <= Length(Lower)) and ((Lower[P] = ' ') or (Lower[P] = #9) or (Lower[P] = #13) or (Lower[P] = #10) or (Lower[P] = ':')) do
     P := P + 1;
   while (P <= Length(Lower)) and (Lower[P] >= '0') and (Lower[P] <= '9') do
@@ -198,8 +208,27 @@ begin
     Result := Result + Lower[P];
     P := P + 1;
   end;
+end;
+
+function PortFromConfig: String;
+begin
+  Result := NumberFromConfig('Port');
   if not IsValidPort(Result) then
     Result := '';
+end;
+
+{ The port for encrypted connections: the one in an existing config file, else /HTTPSPORT=. A config file without it (an update from
+  0.5.0 or older) means the server's own default, so that port is opened too. The config file itself is not changed. }
+function DecideHttpsPort: String;
+begin
+  if FileExists(ConfigFile) then
+  begin
+    Result := NumberFromConfig('HttpsPort');
+    if not IsValidHttpsPort(Result) then
+      Result := '{#DefaultHttpsPort}';
+  end
+  else
+    Result := ExpandConstant('{param:HTTPSPORT|{#DefaultHttpsPort}}');
 end;
 
 { The port: the one in an existing config file (an upgrade or a reinstall keeps it), else the one chosen on the page. }
@@ -222,13 +251,20 @@ end;
 
 function InitializeSetup: Boolean;
 var
-  PortParam: String;
+  PortParam, HttpsPortParam: String;
 begin
   { /PORT=<number> on the command line (for a silent install, e.g. check 4.1 Part B). }
   PortParam := ExpandConstant('{param:PORT|{#DefaultPort}}');
   Result := IsValidPort(PortParam);
   if not Result then
     SuppressibleMsgBox('/PORT=' + PortParam + ' is not a port number (1 to 65535).', mbError, MB_OK, IDOK);
+  { /HTTPSPORT=<number>: the port for encrypted connections on a first install; 0 switches them off. }
+  HttpsPortParam := ExpandConstant('{param:HTTPSPORT|{#DefaultHttpsPort}}');
+  if Result and not IsValidHttpsPort(HttpsPortParam) then
+  begin
+    Result := False;
+    SuppressibleMsgBox('/HTTPSPORT=' + HttpsPortParam + ' is not a port number (1 to 65535, or 0 for "off").', mbError, MB_OK, IDOK);
+  end;
 end;
 
 procedure InitializeWizard;
@@ -336,12 +372,23 @@ begin
 end;
 
 procedure WriteConfigIfPortChanged;
+var
+  Lines: String;
 begin
-  { Only on a first install (no config file yet), and only when the port is not the default: the server's own
+  { Only on a first install (no config file yet), and only what is not the default: the server's own
     defaults (appsettings.json) cover everything else, and the setup wizard adds the library folder to this file later. }
-  if FileExists(ConfigFile) or (ChosenPort = '{#DefaultPort}') then
+  if FileExists(ConfigFile) or ((ChosenPort = '{#DefaultPort}') and (ChosenHttpsPort = '{#DefaultHttpsPort}')) then
     Exit;
-  if not SaveStringToFile(ConfigFile, '{' + #13#10 + '  "Port": ' + ChosenPort + #13#10 + '}' + #13#10, False) then
+  Lines := '';
+  if ChosenPort <> '{#DefaultPort}' then
+    Lines := '  "Port": ' + ChosenPort;
+  if ChosenHttpsPort <> '{#DefaultHttpsPort}' then
+  begin
+    if Lines <> '' then
+      Lines := Lines + ',' + #13#10;
+    Lines := Lines + '  "HttpsPort": ' + ChosenHttpsPort;
+  end;
+  if not SaveStringToFile(ConfigFile, '{' + #13#10 + Lines + #13#10 + '}' + #13#10, False) then
     Problems := Problems + #13#10 + '- write the port into ' + ConfigFile;
 end;
 
@@ -378,13 +425,22 @@ begin
     'give the service account Read rights on the program folder');
 end;
 
+{ The second port of the firewall rule, with a comma in front. Empty when encrypted connections are off, and when both ports are the
+  same number (the server then runs without them). }
+function HttpsPortForRule: String;
+begin
+  Result := '';
+  if (ChosenHttpsPort <> '0') and (ChosenHttpsPort <> ChosenPort) then
+    Result := ',' + ChosenHttpsPort;
+end;
+
 procedure AddFirewallRule;
 begin
-  { One rule, replaced on an upgrade (the port may have changed in the config file). Private networks only. }
+  { One rule, replaced on an upgrade (the ports may have changed in the config file). Private networks only. }
   RunTool(Netsh, 'advfirewall firewall delete rule name="{#FirewallRuleName}"');
-  RunStep(Netsh, 'advfirewall firewall add rule name="{#FirewallRuleName}" dir=in action=allow protocol=TCP localport=' + ChosenPort +
+  RunStep(Netsh, 'advfirewall firewall add rule name="{#FirewallRuleName}" dir=in action=allow protocol=TCP localport=' + ChosenPort + HttpsPortForRule +
     ' profile=private program="' + AppExe + '" enable=yes description="PhotoLibrary server: phones and browsers on your home network (Private networks only)"',
-    'add the firewall rule for port ' + ChosenPort);
+    'add the firewall rule for port ' + ChosenPort + HttpsPortForRule);
   { Phones ask "where is the server?" on UDP 5353 (mDNS). Only from the local subnet, only on Private networks. }
   RunTool(Netsh, 'advfirewall firewall delete rule name="{#DiscoveryRuleName}"');
   RunStep(Netsh, 'advfirewall firewall add rule name="{#DiscoveryRuleName}" dir=in action=allow protocol=UDP localport=5353 remoteip=localsubnet' +
@@ -405,7 +461,8 @@ begin
     Exit;
   Problems := '';
   ChosenPort := DecidePort;
-  Log('Port: ' + ChosenPort);
+  ChosenHttpsPort := DecideHttpsPort;
+  Log('Port: ' + ChosenPort + ', port for encrypted connections: ' + ChosenHttpsPort);
   WriteConfigIfPortChanged;
   { An uninstall may have left this for the next restart. The service account is used again now, so its profile stays. }
   RunTool(Schtasks, '/Delete /F /TN "{#ProfileTaskName}"');

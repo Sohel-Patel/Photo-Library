@@ -11,7 +11,8 @@ param(
     [Parameter(Mandatory)][string]$Folder,
     [Parameter(Mandatory)][int]$CheckProcessId,
     [int]$MaxMinutes = 30,
-    [int]$MaxMinutesChanged = 12
+    [int]$MaxMinutesChanged = 12,
+    [switch]$NextToInstalledServer # only with the owner's one-run switch (InstalledServerKeeper): the installed server keeps running and is not touched
 )
 
 $ErrorActionPreference = 'Stop'
@@ -66,8 +67,8 @@ function Restore-Address {
 }
 
 try {
-    # The PC with the family's real server is never touched.
-    if ((Get-Service -Name 'PhotoLibrary' -ErrorAction SilentlyContinue) -or (Test-Path (Join-Path $env:ProgramData 'PhotoLibrary\config.json'))) {
+    # The PC with the family's real server is never touched, unless the owner allowed it for today's run.
+    if (-not $NextToInstalledServer -and ((Get-Service -Name 'PhotoLibrary' -ErrorAction SilentlyContinue) -or (Test-Path (Join-Path $env:ProgramData 'PhotoLibrary\config.json')))) {
         throw 'This PC has a real PhotoLibrary installation.'
     }
 

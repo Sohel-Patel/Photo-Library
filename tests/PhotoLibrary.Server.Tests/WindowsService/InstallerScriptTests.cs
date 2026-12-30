@@ -118,6 +118,48 @@ public sealed class InstallerScriptTests
         Assert.Contains(@"program=""' + AppExe + '""", add);
     }
 
+    /// <summary>Task 5.4h: the second port is in the same rule, and only when the server uses it.</summary>
+    [Fact]
+    public void Installer_OpensBothPorts_InOneRule()
+    {
+        var add = Assert.Single(ToolCalls(), call => call.Contains("firewall add rule") && call.Contains("protocol=TCP"));
+        Assert.Contains("localport=' + ChosenPort + HttpsPortForRule +", add);
+
+        var second = CodeBlock("function HttpsPortForRule");
+        Assert.Contains("(ChosenHttpsPort <> '0') and (ChosenHttpsPort <> ChosenPort)", second); // off, or the same port: only one port
+        Assert.Contains("Result := ',' + ChosenHttpsPort;", second);
+        Assert.Contains("ChosenHttpsPort := DecideHttpsPort;", CodeBlock("procedure CurStepChanged"));
+
+        // The default is the server's own, so the port that the server really uses is the one that is opened.
+        using var settings = JsonDocument.Parse(RepoFiles.Read("src", "PhotoLibrary.Server", "appsettings.json"));
+        var port = settings.RootElement.GetProperty("HttpsPort").GetInt32();
+        Assert.Equal(port.ToString(System.Globalization.CultureInfo.InvariantCulture), Define("DefaultHttpsPort"));
+    }
+
+    [Fact]
+    public void Installer_StaysOnPrivateNetworks()
+    {
+        var adds = ToolCalls().Where(call => call.Contains("firewall add rule")).ToArray();
+        Assert.Equal(2, adds.Length); // the server's two TCP ports in one rule, and the rule for finding the server
+        Assert.All(adds, call => Assert.Contains("profile=private program=\"' + AppExe + '\"", call));
+        Assert.DoesNotContain("set rule", Iss(), StringComparison.OrdinalIgnoreCase); // and no rule is widened afterwards
+    }
+
+    [Fact]
+    public void Installer_NeverChangesAnExistingConfig()
+    {
+        var iss = Iss();
+        Assert.Single(Regex.Matches(iss, "SaveStringToFile|SaveStringsToFile|SetIniString"));
+        var write = CodeBlock("procedure WriteConfigIfPortChanged");
+        Assert.True(write.IndexOf("if FileExists(ConfigFile) or", StringComparison.Ordinal) is var guard && guard >= 0
+            && guard < write.IndexOf("SaveStringToFile(ConfigFile", StringComparison.Ordinal));
+
+        // An update from 0.5.0: no HttpsPort in the file means the default port, which is only opened, not written.
+        var decide = CodeBlock("function DecideHttpsPort");
+        Assert.Contains("NumberFromConfig('HttpsPort')", decide);
+        Assert.Contains("Result := '{#DefaultHttpsPort}';", decide);
+    }
+
     [Fact]
     public void DiscoveryRule_IsUdp5353_FromTheLocalSubnetOnly_AndOnlyForTheServerProgram()
     {

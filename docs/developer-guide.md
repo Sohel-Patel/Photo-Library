@@ -26,7 +26,7 @@ Test-Path "$env:ProgramData\PhotoLibrary\config.json"   # no family server: Fals
 
 Only when BOTH answers say so are you on a PC without a family server.
 
-**The laptop's server holds only test photos (owner, 2026-12-30).** Both answers say "installed" there, but checks may install, update, restart and uninstall its service and use its library, until the owner says that real family photos are on it (CLAUDE.md, "The laptop's server"). Then the protection rules apply again at once. Check 4.1 Part B (7.3) and check 4.9 Part B (7.4) still refuse in code next to an installation.
+**The laptop's server holds only test photos (owner, 2026-12-30).** Both answers say "installed" there, but checks may install, update, restart and uninstall its service and use its library, until the owner says that real family photos are on it (CLAUDE.md, "The laptop's server"). Then the protection rules apply again at once. Check 4.1 Part B (7.3) and check 4.9 Part B (7.4) refuse next to an installation, unless the owner sets the switch `PL_CHECK_OVER_INSTALLED_SERVER` to today's date (7.3a).
 
 - **Start every session** with `git pull --ff-only`. If it refuses, the two PCs have different commits: stop and sort that out first.
 - **End every session** with commit and push. `git status` must be clean and say "up to date with 'origin/main'".
@@ -126,6 +126,7 @@ Everything this project makes lives inside the repo. Data, logs, screenshots and
 | --- | --- |
 | `.local\shots\<check>\` | screenshots and reports of every visual check (the default of `--out`) |
 | `.local\check.lock` | the "one check at a time" lock |
+| `.local\installed-server\` | only while check 4.1 Part B runs with its one-run switch (7.3a): notes about the installed server and a copy of its config file. **Never delete it by hand** |
 | `.local\PhotoLibrary.VisualChecks\` | the checks' temp copies and small new libraries (`<prefix><id>`), `device-state\` of check 3.R, old gate logs |
 | `.local\PhotoLibrary.VisualChecks\temp\` | the small temp servers (`2.3-`, `4.2-` ...), test pages, touch scripts, `emulator.log` |
 | `.local\gate3\storage` | the default storage folder of a Phase 3 gate server (`PL_GATE_STORAGE`) |
@@ -384,11 +385,13 @@ What the installer does:
 - Files to `%ProgramFiles%\PhotoLibrary`, with our own FFmpeg in its `ffmpeg` folder (3.3g; the build stops without it). An optional page asks for the port (default 5080), only when there is no
   `%ProgramData%\PhotoLibrary\config.json` yet; a port other than 5080 is written into a new config file. With a config
   file (upgrade, reinstall) the port is read from it and the file is never changed. Silent install: `/VERYSILENT /PORT=5092`.
+  `/HTTPSPORT=5093` (task 5.4h, for checks) also writes the port for encrypted connections into a NEW config file; without it the server uses its default, 5443.
 - Windows service `PhotoLibrary`: Automatic (Delayed Start), runs as the limited virtual account `NT SERVICE\PhotoLibrary`,
   recovery "restart after 5 s" on the first failure and after 60 s on later ones (the count is reset after 1 hour without
   failures), `sc failureflag PhotoLibrary 1` (so the wizard's exit code 3 restarts it). Started at the end.
 - Event Log source `PhotoLibrary` (Application log; a registry key).
-- Firewall rule `PhotoLibrary`: inbound TCP on the port, for the server exe only, **Private networks only**.
+- Firewall rule `PhotoLibrary`: inbound TCP on the port AND on the port for encrypted connections (`HttpsPort` in the config file, else 5443; not when it is 0 or the
+  same as the port), for the server exe only, **Private networks only**. One rule with both ports: the installer deletes the old rule and makes it new, so an update from 0.5.0 opens the second port by itself.
 - Firewall rule `PhotoLibrary discovery` (task 4.9c): inbound UDP 5353, for the server exe only, **Private networks and local subnet only** (3.3i).
 - Rights for `NT SERVICE\PhotoLibrary`: Modify on `%ProgramData%\PhotoLibrary` (config file, start-up log), Read and run
   on the program folder. The library folder is made by the service itself in the setup wizard.
@@ -623,7 +626,7 @@ asks a found address only the proof question, and saves the new address only whe
 ### 3.3j Encrypted connections, the server part (task 5.4b)
 
 - Setting `HttpsPort`: **5443** in `appsettings.json`, **0 (off) in `appsettings.Development.json`**. If it is the same as `Port` (an older server may already use 5443), the server starts without HTTPS and says why.
-  The normal HTTP port works as before. No installer or firewall change yet (task 5.4h), so other devices cannot reach port 5443 on an installed PC.
+  The normal HTTP port works as before. The installer opens both ports in one firewall rule (task 5.4h, 3.3c).
 - Every test and check server gets `--HttpsPort 0` or its own free port, so none can take the family server's port. A server you start with
   `--no-launch-profile` runs as Production: add `--HttpsPort 0`.
 - The certificate is made at each start from `data\server-identity.key`; only its public key matters. Setup mode and "library not found"
@@ -930,7 +933,8 @@ or the task notes; "not timed" means nobody wrote it down.
 | `3.R` | The app on every screen size (pretend phones), rules R1 to R9, writes a report. On an emulator it first restarts the emulator **cold** (never Quick Boot; since gate 4.5a) and gives the WebView debug link 60 s instead of 20 s | phone or emulator, `dotnet build` first | `... --check 3.R --device <serial>` | about 10 min on the Oppo, much longer on the emulator (run in slices with `PL_CHECK_3R_PROFILES`; each slice adds a cold start of about 1.5 to 2 min). Since task 4.9f every pretend phone also shows the message "Your server's security key has changed" on Photos, Backup, Trash and Settings (the check puts another saved key into the app); `PL_CHECK_3R_ONLY_KEY_BOX=1` measures only that message (not a full run). Since task 5.1h also the screens of selecting many photos (`ScreenFitCheck.Selection.cs`; the camera and navigation variants only the bar and the message with Undo). Since task 5.2d also the backup choice: the card, both questions and the note "New: choose what to back up" |
 | `3.R-restore` | A helper: puts a phone back (size, density, rotation) after a killed 3.R | phone | `... --check 3.R-restore --device <serial>` | seconds |
 | `3.R-web` | The web app at 10 window sizes, zoom 200 %, bigger text; report. Since gate 4.6j it also logs in as the check server's ADMIN (a fresh browser window) and measures Users (top, end, the quota dialog), Invites (empty, with a QR, end), Report (top, end), Password and the `/invite` page at every size. Since task 5.1h also selecting many photos: the bar with the month titles as checkboxes, the sentence about the limit (its server allows 51), the end of the page, the question, the message with Undo. Since gate 4.10f also the admin's Recovery code card with a new code (top, end) and the `/forgot-password` page (with its messages; no real recovery: the other sizes still log in with the same admin password). Since task 5.4g its server runs with HTTPS, and the question "Accept only encrypted connections?" is measured too (never answered with Turn on) | nothing running | `... --server http://localhost:5091 --check 3.R-web` | not timed |
-| `4.1` | Windows server. A: the published exe on a temp config (setup and normal mode, web app at 2 sizes, writes nothing outside its temp folder; A6: with no FFmpeg on the server's PATH an uploaded video gets its picture from the `ffmpeg` folder next to the exe; A3c: HTTPS on its own free port shows the library's key). B (only with `PL_CHECK_41_OWNER_PRESENT=1`): installs the real service on port 5092, checks it (also that the service makes video pictures with the installed FFmpeg), uninstalls, puts the PC back (section 7.3) | `build-installer.ps1 -Publish` first; `ffmpeg` + `ffprobe` on the PATH (they make A6's video); for B the owner at the PC (UAC prompt) | `... --server http://localhost:5091 --check 4.1` | A about 1 min; A + B about 4 min |
+| `4.1` | Windows server. A: the published exe on a temp config (setup and normal mode, web app at 2 sizes, writes nothing outside its temp folder; A6: with no FFmpeg on the server's PATH an uploaded video gets its picture from the `ffmpeg` folder next to the exe; A3c: HTTPS on its own free port shows the library's key). B (only with `PL_CHECK_41_OWNER_PRESENT=1`): installs the real service on ports 5092 and 5093 (HTTPS), checks it (also that the service makes video pictures with the installed FFmpeg, an update from the real 0.5.0 and a copied library), uninstalls, puts the PC back (section 7.3) | `build-installer.ps1 -Publish` first; `ffmpeg` + `ffprobe` on the PATH (they make A6's video); for B the owner at the PC (UAC prompt) | `... --server http://localhost:5091 --check 4.1` | A about 1 min; A + B about 10 min (not measured yet with the new steps) |
+| `4.1-restore` | Puts the installed server back when check 4.1 Part B with the one-run switch was cut off (7.3a). Does nothing when nothing waits | the owner at the PC (UAC prompt) | `... --server http://localhost:5091 --check 4.1-restore` | about 1 min |
 | `4.2` | Library not found (task 4.2b). A real server on a temp folder: normal start (marker + `LibraryId` made), the library folder renamed away (503, the page says why at desktop and phone size, nothing created), renamed back (the open page leaves the message by itself, 3 s recheck), another library, a broken marker | `dotnet build` first; no login, no dev server | `... --server http://localhost:5091 --check 4.2` | about 1 min |
 | `4.10` | Reset of the admin password on the server PC, Part A (task 4.10d): a real temp server (`4.10-`, its own `--ConfigFile`), admin `check-admin` + one member by invite; `reset-admin-password --pretend-administrator` as its own process with the passwords typed into its input: 1 while the server RUNS (exit 0, the admin's name, no password shown, the server kept running, the new password works at once, the old admin browser goes to Login within about 30 s, the member stays logged in, no library file changed, one line in `logs/admin-reset-*.log` without the password), 2 with the server stopped (a too short password is refused with the rule), 3 the library folder renamed away (exit 3, nothing made), 4 a damaged database (exit 4, not one byte changed), 5 without the switch from a pipe (exit 5, no UAC prompt). With `PL_SERVER_EXE` (the published exe) only the refusals run (the switch is not in a Release build). The installed program: check 4.1 Part B steps B12r and B13r (second PC only); the TYPED reset on an installed service is the owner's hand step (plan 4.10, section 7) | `dotnet build` first; no login, no dev server, no Administrator; never the machine config | `... --server http://localhost:5091 --check 4.10` | about 2 min |
 | `4.9` | Finding the server (task 4.9c), Part A: a real server on a temp folder announces itself on the REAL home network and the check plays the phone. Setup mode, no account yet and "library not found": silent, also when asked; after the setup: only type, server id, port and address; a question is answered (to everybody, and straight back); Ctrl+C: goodbye; no PC name, user, server name or version in any packet. Windows may ask about the firewall: Cancel is fine. **Part C (task 4.9d, emulator only, refusals only):** the saved server goes away and pretend announcements lead to wrong networks, other server ids, broken entries, a flood and a server with another key; the saved address never changes, the pretend servers get nothing but the proof question, and the changed-key box shows. **Part B (task 4.9f, a real phone on the home Wi-Fi, the owner is at the PC):** see 7.4. `PL_CHECK_49_PARTS=A,B,C` picks parts; without it an emulator in `--device` means C, a real phone B, no device A | `dotnet build` first; A: this PC's network must be "Private" in Windows, no login; C: a running emulator, `PL_DEV_USER` / `PL_DEV_PASSWORD` for its own small server; no dev server, no Administrator; B: 7.4 | A: `... --server http://localhost:5091 --check 4.9`; C: add `--device emulator-5554`; B: add `--device <phone>` and set `PL_CHECK_49_OWNER_PRESENT=1` | A about 1.5 min; C about 4 min; B about 15 min |
@@ -989,6 +993,11 @@ Administrator PowerShell there is no prompt and Part B runs in the same process.
 2. In PowerShell: `$env:PL_CHECK_41_OWNER_PRESENT = '1'`, then
    `dotnet run --project tools/PhotoLibrary.VisualChecks -- --server http://localhost:5091 --check 4.1`.
 
+**Task 5.4h** added (Part B with these steps has not run yet): the test installation uses `/PORT=5092 /HTTPSPORT=5093`; the ONE firewall rule holds both ports; **B10d** HTTPS on
+5093 works under the service's own account and its certificate has the server's key; **B12** the same after the update; **B15** the real installer of 0.5.0 (from
+`.local\release-0.5.0`, checked against its SHA256SUMS.txt) with its own library and one photo, then the new installer over it: the config file stays byte for byte, the rule gets the second port
+(the default 5443, so that port must be free), HTTPS answers with the same key; **B16** a library copied with the README's `robocopy` line keeps its key; **B17** the uninstall takes everything away.
+
 It refuses to start next to a real installation (a `PhotoLibrary` service, `%ProgramFiles%\PhotoLibrary`, a firewall rule
 `PhotoLibrary`, `%ProgramData%\PhotoLibrary\config.json`, an "Installed apps" entry, or something on port 5092; since 4.5c also a `PhotoLibraryHome` folder at the root of any drive and anything on port 5090, the owner's real server). It uses port
 **5092** (never the dev server's 5080) and a temp library in `.local\PhotoLibrary.VisualChecks\4.1-<id>`. Steps: silent install `/PORT=5092`; Automatic (Delayed Start), `NT SERVICE\PhotoLibrary` (also read from
@@ -1009,10 +1018,37 @@ rights left for the service account, and **the service's Windows profile gone or
 **Before you run Part B on a PC that already has `%SystemRoot%\ServiceProfiles\PhotoLibrary`** (from an earlier check): the uninstall at the end
 removes that profile. Claude Code asks the owner first. If Windows still uses the profile, it goes away at the next restart (the check says so).
 
+### 7.3a Parts B of 4.1 and 4.9 on a PC with an installed server: the one-run switch (task 5.4h)
+
+Both refuse next to an installed server. **Only the owner** allows it, for one day, and only while that server holds test photos (CLAUDE.md, "The laptop's server"):
+
+```
+$env:PL_CHECK_OVER_INSTALLED_SERVER = Get-Date -Format 'yyyy-MM-dd'
+$env:PL_CHECK_41_OWNER_PRESENT = '1'
+dotnet run --project tools/PhotoLibrary.VisualChecks -- --server http://localhost:5091 --check 4.1
+```
+
+The value is a date on purpose: a variable that was forgotten does nothing the next day. One Administrator prompt: click Yes.
+
+How check 4.1 puts the installed server back (`VisualChecks/Windows/InstalledServer.cs`):
+
+1. It looks for the installer of the **same version** in `.local\release-*` and checks it against its SHA256SUMS.txt. Not there: it refuses, and nothing is changed.
+2. It writes down the version, the program's SHA-256, the service's settings, the firewall rules, the config file's SHA-256, the server id and every original and thumbnail
+   (name, size, time), and copies the config file (`.local\installed-server`).
+3. It uninstalls that server (this keeps the library and the config file) and renames `%ProgramData%\PhotoLibrary` to `PhotoLibrary.before-check-4.1`. The server is off from here.
+4. Part B runs as on an empty PC, with its own library in `.local`.
+5. **Always, also after a failure:** the folder gets its name back, the old installer runs again without `/PORT`, and everything of step 2 is read again and compared. A difference FAILS the check (step B18) and the
+   notes stay. The library folder is only listed: never written, moved or opened.
+
+Cut off in the middle (power, a killed window): run `--check 4.1-restore`, one prompt. Until then 4.1 Part B does not start again. By hand: give the folder its name back and run the old installer.
+
+Check 4.9 Part B with the same switch leaves the installed server running and untouched; at the end version, config, service and firewall rules must be as before. The PC's address
+changes for some minutes, so phones do not reach that server then.
+
 ### 7.4 Check 4.9 Part B: this PC's address really changes (task 4.9f)
 
 A real phone on the home Wi-Fi must find its server again by itself. Run it only with the owner at the PC, and **never on a PC with real family photos**. The helper refuses next to any
-installation, also next to the laptop's test server (section 0).
+installation, unless the owner set the one-run switch (7.3a).
 
 ```
 $env:PL_CHECK_49_OWNER_PRESENT = "1"
