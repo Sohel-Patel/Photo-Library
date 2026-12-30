@@ -166,7 +166,7 @@ public sealed partial class ScreenFitCheck
         _backupTemp = Directory.CreateTempSubdirectory("pl3r-backup-").FullName;
         try
         {
-            // 1. Nothing is allowed yet (the app was just installed): the card and the page with its buttons.
+            // 1. Nothing is allowed yet (the app was just installed): the Backup tab's card and the page with its buttons.
             if (await ReachAsync("backup-tab-setup", async () => await _d.OpenTabAsync("backup") && await _d.WaitAsync("backup-setup-card", 25)))
             {
                 await MeasureWithEndAsync("backup-tab-setup");
@@ -175,6 +175,17 @@ public sealed partial class ScreenFitCheck
                     await _d.TapAsync("[data-testid=backup-setup-button]");
                     return await _d.WaitAsync("setup-title", 15);
                 });
+                var needed = await SetupScreenProbe.ReadAsync(_d.Page);
+                run.Check(!needed.ChoiceShown, "3.R backup: while a permission is missing, \"Set up backup\" has no card \"What to back up\"");
+                if (_profileName == "P0")
+                {
+                    run.Check(needed.FirstButtonInView, "3.R backup: at the normal text size (P0) the first permission button is on the screen without scrolling");
+                }
+                else
+                {
+                    run.Note($"3.R backup: on {_profileName} the first permission button is {(needed.FirstButtonInView ? "" : "NOT ")}on the screen without scrolling (not judged)");
+                }
+
                 await MeasureWithEndAsync("backup-setup-needed");
             }
 
@@ -199,6 +210,10 @@ public sealed partial class ScreenFitCheck
                 await _d.TapAsync("[data-testid=backup-permissions-link]");
                 return await _d.WaitAsync("backup-choice", 25);
             });
+            await Task.Delay(800, _token); // the page scrolls to the card after it is drawn
+            var offered = await SetupScreenProbe.ReadAsync(_d.Page);
+            run.Check(offered is { ChoiceShown: true, ChoiceInView: true },
+                $"3.R backup: everything is allowed: the card \"What to back up\" is on the screen without scrolling (shown {offered.ChoiceShown}, in view {offered.ChoiceInView})");
             await MeasureWithEndAsync("backup-setup-choice");
 
             // 3. Two real rows: a picture deleted forever on the server, and a file of a kind the server does not keep.

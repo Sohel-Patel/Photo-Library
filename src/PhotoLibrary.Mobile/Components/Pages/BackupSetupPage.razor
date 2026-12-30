@@ -3,6 +3,8 @@
 @implements IDisposable
 @inject AndroidBackupPermissions Permissions
 @inject BackupController Controller
+@inject IJSRuntime Js
+@using Microsoft.JSInterop
 
 <PageTitle>Set up backup - PhotoLibrary</PageTitle>
 
@@ -13,12 +15,15 @@
     <h1 data-testid="setup-title">@BackupSetup.TitleText</h1>
     <p class="hint" data-testid="setup-intro">@BackupSetup.Intro</p>
 
-    @* The very first setup offers the choice (task 5.2d). Nothing was backed up yet, so there is nothing to ask about. *@
-    @if (_offerChoice)
+    @* The very first setup offers the choice (task 5.2d). Nothing was backed up yet, so there is nothing to ask about. The card comes when
+       backup has all it needs (BackupSetup.OffersChoice). *@
+    @if (ShowsChoice)
     {
         var busy = Controller.Status.IsBusy;
-        <BackupChoiceCard Card="new ChoiceCard(Controller.Choice, !Controller.CanChangeChoice, busy ? BackupTexts.ChoiceLocked : null, null)"
-                          Version="_choiceVersion" OnChoose="ChooseAsync" />
+        <div @ref="_choiceArea">
+            <BackupChoiceCard Card="new ChoiceCard(Controller.Choice, !Controller.CanChangeChoice, busy ? BackupTexts.ChoiceLocked : null, null)"
+                              Version="_choiceVersion" OnChoose="ChooseAsync" />
+        </div>
     }
 
     <p class="setup-headline" data-testid="setup-headline" data-ready="@(_setup.Ready ? "true" : "false")">@_setup.Headline</p>
@@ -42,15 +47,20 @@
 </div>
 
 @code {
+    private PermissionSnapshot _permissions = new(PhotoAccess.None, false, false);
     private BackupSetup _setup = BackupSetup.From(new PermissionSnapshot(PhotoAccess.None, false, false));
     private bool _busy;
     private bool _disposed;
-    private bool _offerChoice;
+    private bool? _hasRunBefore; // null until the phone's list has answered
+    private bool _choiceWasShown;
+    private ElementReference _choiceArea;
     private int _choiceVersion;
+
+    private bool ShowsChoice => _hasRunBefore is { } hasRunBefore && BackupSetup.OffersChoice(_permissions, hasRunBefore);
 
     protected override void OnInitialized()
     {
-        _setup = BackupSetup.From(Permissions.Read());
+        ReadPermissions();
         Permissions.Changed += OnChanged;
         Controller.Changed += OnChanged;
     }
@@ -59,12 +69,39 @@
     {
         try
         {
-            _offerChoice = !await Controller.HasRunBeforeAsync(CancellationToken.None);
+            _hasRunBefore = await Controller.HasRunBeforeAsync(CancellationToken.None);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            _offerChoice = false; // the list could not be opened: the Backup tab has the choice too
+            _hasRunBefore = true; // the list could not be opened: no card here, the Backup tab has the choice too
         }
+    }
+
+    // The card comes in above the permission rows, often while the person is further down (at the button they tapped last): scroll to it.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var appeared = ShowsChoice && !_choiceWasShown;
+        _choiceWasShown = ShowsChoice;
+        if (!appeared)
+        {
+            return;
+        }
+
+        try
+        {
+            await using var module = await Js.InvokeAsync<IJSObjectReference>("import", "./setup.js");
+            await module.InvokeVoidAsync("showChoice", _choiceArea);
+        }
+        catch (Exception exception) when (exception is JSException or JSDisconnectedException or OperationCanceledException)
+        {
+            // Only the scroll position is lost: the card is on the page either way.
+        }
+    }
+
+    private void ReadPermissions()
+    {
+        _permissions = Permissions.Read();
+        _setup = BackupSetup.From(_permissions);
     }
 
     private async Task ChooseAsync(BackupChoice choice)
@@ -90,7 +127,7 @@
         finally
         {
             _busy = false;
-            _setup = BackupSetup.From(Permissions.Read());
+            ReadPermissions();
         }
     }
 
@@ -104,7 +141,7 @@
 
         _ = InvokeAsync(() =>
         {
-            _setup = BackupSetup.From(Permissions.Read());
+            ReadPermissions();
             StateHasChanged();
         });
     }

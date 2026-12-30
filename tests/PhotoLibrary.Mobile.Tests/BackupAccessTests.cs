@@ -118,6 +118,17 @@ public sealed class BackupAccessTests
     }
 
     [Fact]
+    public void TheSetUpBackupPage_ShowsTheChoiceByTheRule_AboveTheRows_AndScrollsToIt()
+    {
+        var page = MobileProjectFiles.Read("Components", "Pages", "BackupSetupPage.razor");
+
+        Assert.Contains("BackupSetup.OffersChoice(", page);
+        Assert.True(page.IndexOf("<BackupChoiceCard", StringComparison.Ordinal) < page.IndexOf("data-testid=\"setup-headline\"", StringComparison.Ordinal));
+        Assert.Contains("\"./setup.js\"", page);
+        Assert.Contains("export function showChoice(", MobileProjectFiles.Read("wwwroot", "setup.js"));
+    }
+
+    [Fact]
     public void TheSetUpBackupPage_HasNoRedAndNoErrorBox()
     {
         // A missing permission is a thing to do, not an error: no error words and no error box.

@@ -215,6 +215,9 @@ public sealed partial class PhoneBackupAccessCheck
 
         run.Check(_api >= 34 || view.Row("location").Explain.Contains("Android removes the place", StringComparison.Ordinal), "A1. The location row says why it matters (Android removes the place from every photo)");
         run.Check(await d.ExistsAsync("setup-intro"), "A1. The screen explains what backup does");
+        var sight = await SetupScreenProbe.ReadAsync(d.Page);
+        run.Check(!sight.ChoiceShown, "A1. A permission is missing: no card \"What to back up\"");
+        run.Check(sight.FirstButtonInView, "A1. The first permission button is on the screen without scrolling");
         run.Check(await d.Page.EvaluateAsync<bool>("() => !document.querySelector('.error-box') && !document.querySelector('[role=alert]')"), "A1. No red error box (a missing permission is a thing to do, not an error)");
 
         // Back goes back to the Backup tab.
@@ -254,6 +257,7 @@ public sealed partial class PhoneBackupAccessCheck
             run.Check(some is not null && some.Row("location").Button is null && some.Row("location").Explain.Contains("Allow all photos and videos first", StringComparison.Ordinal),
                 "A2. With only some photos the location row has no button (Android shows no place question then) and says to allow all first");
             await d.ShotAsync("A2-only-some");
+            run.Check(!(await SetupScreenProbe.ReadAsync(d.Page)).ChoiceShown, "A2. With only some photos allowed there is no card \"What to back up\"");
             await d.TapAsync("[data-testid=setup-button-photos]");
             await AnswerDialogAsync("A2-photos-all", PermissionButton.AllowAll, PermissionButton.Allow);
             await BackInTheAppAsync();
@@ -373,8 +377,16 @@ public sealed partial class PhoneBackupAccessCheck
         var location = await WaitSetupAsync(v => v.Row("location").Ok, TimeSpan.FromSeconds(15));
         run.Check(location is not null, "A3. Location in photos: \"Allowed\"");
 
-        // Notifications: Android 13+ asks; before that they are on already.
+        // Everything a backup needs is allowed now: the choice comes, above the rows and in sight, also while notifications are still off.
+        await Task.Delay(800, _token); // the page scrolls to the card after it is drawn
         var notifications = await ReadSetupAsync();
+        var offered = await SetupScreenProbe.ReadAsync(d.Page);
+        run.Note($"A3. before notifications: {notifications}; {offered}");
+        run.Check(offered is { ChoiceShown: true, ChoiceInView: true }, "A3. The card \"What to back up\" comes and is on the screen without scrolling");
+        run.Check(offered.CameraOnlyChosen, "A3. A new install has \"Camera only\" chosen");
+        await d.ShotAsync("A3-choice");
+
+        // Notifications: Android 13+ asks; before that they are on already.
         if (!notifications.Row("notifications").Ok && notifications.Row("notifications").Button is not null)
         {
             await d.TapAsync("[data-testid=setup-button-notifications]");
@@ -406,6 +418,7 @@ public sealed partial class PhoneBackupAccessCheck
 
         await d.BackAsync();
         run.Check(await d.WaitAsync("backup-page"), "A3. Back goes back to the Backup tab");
+        run.Check(await d.WaitAsync("backup-start", 20) && !await d.ExistsAsync("backup-stop"), "A3. No backup started by itself");
     }
 
     /// <summary>

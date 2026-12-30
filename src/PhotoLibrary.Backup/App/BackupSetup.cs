@@ -83,6 +83,17 @@ public sealed record BackupSetup(string Headline, IReadOnlyList<SetupRow> Rows, 
         return new BackupSetup(ready ? ReadyHeadline : NotReadyHeadline, rows, ready);
     }
 
+    /// <summary>
+    /// Whether "Set up backup" shows the card "What to back up" (task 5.2d). Only until the first backup has run, and only when everything a
+    /// backup needs is allowed (notifications are not needed). While a permission is missing the permission rows follow the intro, so their
+    /// buttons are on the first screen.
+    /// </summary>
+    public static bool OffersChoice(PermissionSnapshot permissions, bool hasRunBefore)
+    {
+        ArgumentNullException.ThrowIfNull(permissions);
+        return !hasRunBefore && permissions.AllowsBackup;
+    }
+
     private static SetupRow PhotosRow(PermissionSnapshot permissions)
     {
         var (state, explain, button) = permissions.Photos switch

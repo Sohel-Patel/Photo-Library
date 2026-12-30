@@ -113,6 +113,51 @@ public sealed class BackupSetupTests
         }
     }
 
+    [Theory]
+    [InlineData(PhotoAccess.None, false)]
+    [InlineData(PhotoAccess.None, true)]
+    [InlineData(PhotoAccess.All, false)] // only the photo location is missing
+    public void APermissionIsMissing_TheChoiceIsNotShown(PhotoAccess photos, bool location)
+    {
+        var permissions = new PermissionSnapshot(photos, location, Notifications: true);
+
+        Assert.False(BackupSetup.OffersChoice(permissions, hasRunBefore: false));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OnlySomePhotosAllowed_TheChoiceIsNotShown(bool location)
+    {
+        var permissions = new PermissionSnapshot(PhotoAccess.SelectedOnly, location, Notifications: true);
+
+        Assert.False(BackupSetup.OffersChoice(permissions, hasRunBefore: false));
+    }
+
+    [Fact]
+    public void EverythingAllowed_BeforeTheFirstBackup_TheChoiceIsShown()
+    {
+        var permissions = new PermissionSnapshot(PhotoAccess.All, PhotoLocation: true, Notifications: true);
+
+        Assert.True(BackupSetup.OffersChoice(permissions, hasRunBefore: false));
+    }
+
+    [Fact]
+    public void NotificationsOff_DoesNotHideTheChoice()
+    {
+        var permissions = new PermissionSnapshot(PhotoAccess.All, PhotoLocation: true, Notifications: false);
+
+        Assert.True(BackupSetup.OffersChoice(permissions, hasRunBefore: false));
+    }
+
+    [Fact]
+    public void ABackupHasRunBefore_TheChoiceIsNotShown()
+    {
+        var permissions = new PermissionSnapshot(PhotoAccess.All, PhotoLocation: true, Notifications: true);
+
+        Assert.False(BackupSetup.OffersChoice(permissions, hasRunBefore: true));
+    }
+
     [Fact]
     public void OnNewAndroid_LocationHasNoButton_UntilAllPhotosAreAllowed()
     {
