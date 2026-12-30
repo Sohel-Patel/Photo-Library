@@ -107,6 +107,7 @@ public sealed class BackupController : IDisposable
     private readonly SemaphoreSlim _scanGate = new(1, 1);
     private readonly Lock _lock = new();
 
+    private readonly Action? _wifiOnlyChanged; // the automatic backup's jobs are planned again
     private BackupEngine? _engine;
     private BackupStatus _status = new(BackupPhase.Idle, null, null, null, null);
     private bool _pausedForBattery;
@@ -131,8 +132,10 @@ public sealed class BackupController : IDisposable
         IBackupSettings settings,
         IBackupHost host,
         IBackupLocks locks,
-        TimeProvider? time = null)
+        TimeProvider? time = null,
+        Action? wifiOnlyChanged = null)
     {
+        _wifiOnlyChanged = wifiOnlyChanged;
         _engineFactory = engineFactory;
         _account = account;
         _server = server;
@@ -170,6 +173,7 @@ public sealed class BackupController : IDisposable
         {
             _settings.WifiOnly = value;
             ApplyPauseRules();
+            _wifiOnlyChanged?.Invoke();
         }
     }
 

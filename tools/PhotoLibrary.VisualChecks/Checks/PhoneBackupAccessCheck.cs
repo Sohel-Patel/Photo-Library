@@ -74,8 +74,8 @@ public sealed partial class PhoneBackupAccessCheck : IVisualCheck
         var onEmulator = Emulator.IsEmulator(run.Device ?? "");
         var formalParts = onEmulator ? new[] { "A", "B", "C" } : ["A", "B", "C", "D", "R"];
         // Check 4.9 Part B (task 4.9f) uses this class for the phone, the test files and the clean-up, with its own steps only.
-        var parts = _encryption ? ["H"] : _newAddress ? ["N"] : (Environment.GetEnvironmentVariable("PL_CHECK_38_PARTS") ?? string.Join(",", formalParts)).ToUpperInvariant().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        var ownStepsOnly = _newAddress || _encryption;
+        var parts = _encryption ? ["H"] : _automatic ? ["J"] : _newAddress ? ["N"] : (Environment.GetEnvironmentVariable("PL_CHECK_38_PARTS") ?? string.Join(",", formalParts)).ToUpperInvariant().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var ownStepsOnly = _newAddress || _encryption || _automatic;
         if (!ownStepsOnly && parts.Except(["A", "B", "C", "D", "R"]).Any())
         {
             run.Note($"parts {string.Join(", ", parts.Except(["A", "B", "C", "D", "R"]))} do not exist (the parts are A, B, C, D, R)");
@@ -111,7 +111,7 @@ public sealed partial class PhoneBackupAccessCheck : IVisualCheck
         string? oldDnd = null;
         try
         {
-            await (_encryption ? PrepareEncryptionServerAsync() : _newAddress ? PrepareHomeServerAsync() : PrepareServerAsync());
+            await (_encryption ? PrepareEncryptionServerAsync() : _automatic ? PrepareAutomaticServerAsync() : _newAddress ? PrepareHomeServerAsync() : PrepareServerAsync());
 
             oldStayAwake = await _app.StayAwakeSettingAsync(cancellationToken);
             await _app.KeepScreenOnWhilePluggedInAsync(cancellationToken);
@@ -137,6 +137,11 @@ public sealed partial class PhoneBackupAccessCheck : IVisualCheck
                 if (_encryption)
                 {
                     await EncryptionStepsAsync();
+                }
+
+                if (_automatic)
+                {
+                    await AutomaticStepsAsync();
                 }
 
                 if (parts.Contains("A"))

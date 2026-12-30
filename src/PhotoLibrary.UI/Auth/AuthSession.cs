@@ -92,7 +92,9 @@ public sealed partial class AuthSession(
     public string? LoggedOutNotice { get; private set; }
 
     private readonly SemaphoreSlim _refreshInThisTab = new(1, 1);
+    private Task _runningRefresh = Task.CompletedTask;
     private ITimer? _timer;
+    private volatile bool _timerPaused;
 
     /// <summary>Raised after login, logout, and when a refused refresh logs the person out.</summary>
     public event Action? LoginStateChanged;
@@ -306,9 +308,58 @@ public sealed partial class AuthSession(
     /// <param name="oldAccessToken">The access token that is too old or that the server refused.</param>
     /// <returns>The new access token, or null if the person is logged out now.</returns>
     /// <exception cref="HttpRequestException">The server cannot be reached. The tokens are kept.</exception>
+    /// <remarks>
+    /// A refresh that has begun is always finished, also when the caller is cancelled (task 5.3c, risk R3): the server gives a new refresh token
+    /// for the old one only once. Cut between the server's answer and the saving, the phone would keep the old one, and the login would be lost.
+    /// </remarks>
     public async Task<string?> RefreshAsync(string oldAccessToken, CancellationToken cancellationToken)
     {
         await _refreshInThisTab.WaitAsync(cancellationToken);
+        var refresh = RefreshToTheEndAsync(oldAccessToken); // lets go of _refreshInThisTab itself
+        _runningRefresh = refresh;
+        _ = refresh.ContinueWith(
+            static ended => _ = ended.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+        return await refresh.WaitAsync(cancellationToken);
+    }
+
+    /// <summary>Ends when no refresh is on its way any more, however it ended. For a background job, which must not let the phone sleep before.</summary>
+    public async Task WaitForRefreshAsync()
+    {
+        try
+        {
+            await _runningRefresh;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            // The one who asked for it hears about it.
+        }
+    }
+
+    /// <summary>
+    /// No refresh by the clock until <see cref="ResumeTimerAsync"/>. For the phone app while it is not on the screen: Android can freeze or end it at
+    /// any moment, also between the server's answer and the saving, and then the login is lost (seen in check 5.3). Nothing else changes: every
+    /// request refreshes first when it is time.
+    /// </summary>
+    public void PauseTimer()
+    {
+        _timerPaused = true;
+        _timer?.Dispose();
+        _timer = null;
+    }
+
+    /// <summary>The app is on the screen again: refresh by the clock, at once when it is overdue.</summary>
+    public async Task ResumeTimerAsync()
+    {
+        _timerPaused = false;
+        if (await store.ReadAsync(CancellationToken.None) is { } tokens)
+        {
+            ScheduleRefresh(tokens);
+        }
+    }
+
+    private async Task<string?> RefreshToTheEndAsync(string oldAccessToken)
+    {
+        var cancellationToken = CancellationToken.None;
         try
         {
             await using var otherTabsWait = await crossTabLock.AcquireAsync(RefreshLockName, cancellationToken);
@@ -409,6 +460,11 @@ public sealed partial class AuthSession(
     /// <summary>Plans the timer for the moment the pair should be refreshed.</summary>
     private void ScheduleRefresh(StoredTokens tokens)
     {
+        if (_timerPaused)
+        {
+            return;
+        }
+
         var wait = tokens.RefreshAtUtc - time.GetUtcNow();
         if (wait < TimeSpan.Zero)
         {
@@ -442,7 +498,7 @@ public sealed partial class AuthSession(
         {
             // Server not reachable now: the next request (or the next timer) tries again.
             _timer?.Dispose();
-            _timer = time.CreateTimer(_ => _ = OnTimerAsync(), null, RetryAfterError, Timeout.InfiniteTimeSpan);
+            _timer = _timerPaused ? null : time.CreateTimer(_ => _ = OnTimerAsync(), null, RetryAfterError, Timeout.InfiniteTimeSpan);
         }
     }
 

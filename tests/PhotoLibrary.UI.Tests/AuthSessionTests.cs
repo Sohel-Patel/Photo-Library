@@ -253,6 +253,59 @@ public sealed class AuthSessionTests : IDisposable
     }
 
     [Fact]
+    public async Task ARefreshThatHasBegun_IsFinished_AlsoWhenTheCallerIsStopped()
+    {
+        await _app.LoginAsync();
+        _app.Server.RefreshGate = new TaskCompletionSource();
+        using var job = new CancellationTokenSource();
+        var refresh = _app.Session.RefreshAsync("access-1", job.Token);
+
+        await job.CancelAsync(); // Android stops the job while the server's answer is on its way
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => refresh);
+        var finished = _app.Session.WaitForRefreshAsync();
+        Assert.False(finished.IsCompleted);
+        _app.Server.RefreshGate.SetResult();
+        await finished;
+
+        Assert.Equal("refresh-2", _app.Store.Tokens?.RefreshToken); // the server's new one: the old one would log the phone out
+        Assert.Equal("access-2", await _app.Session.GetAccessTokenAsync(CancellationToken.None));
+        Assert.Equal(1, _app.Server.RefreshCalls);
+    }
+
+    [Fact]
+    public async Task AppNotOnTheScreen_NoRefreshByTheClock_ButTheNextRequestRefreshes()
+    {
+        await _app.LoginAsync();
+        _app.Session.PauseTimer();
+
+        _app.Clock.Advance(TimeSpan.FromMinutes(20));
+        await Task.Delay(50);
+        Assert.Equal(0, _app.Server.RefreshCalls);
+
+        Assert.Equal("access-2", await _app.Session.GetAccessTokenAsync(CancellationToken.None));
+        _app.Clock.Advance(TimeSpan.FromMinutes(20)); // that refresh did not start the clock again
+        await Task.Delay(50);
+        Assert.Equal(1, _app.Server.RefreshCalls);
+    }
+
+    [Fact]
+    public async Task AppBackOnTheScreen_TheClockRefreshesAgain()
+    {
+        await _app.LoginAsync();
+        _app.Session.PauseTimer();
+        _app.Clock.Advance(TimeSpan.FromMinutes(20));
+
+        await _app.Session.ResumeTimerAsync();
+        _app.Clock.Advance(TimeSpan.FromSeconds(1));
+        for (var i = 0; i < 100 && _app.Server.RefreshCalls == 0; i++)
+        {
+            await Task.Delay(20);
+        }
+
+        Assert.Equal(1, _app.Server.RefreshCalls);
+    }
+
+    [Fact]
     public async Task Logout_CallsServer_AndDeletesTokens()
     {
         await _app.LoginAsync();

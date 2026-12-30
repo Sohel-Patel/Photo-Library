@@ -40,5 +40,6 @@ public static class CheckList
         new FamilyAccountsCheck(),
         new SelectPhotosCheck(),
         new EncryptionCheck(),
+        new AutomaticBackupCheck(),
     ];
 }

@@ -111,7 +111,10 @@ public static class BackupServiceProbe
     public static string? NotificationBlock(string dumpsysNotification, string package, int id)
     {
         var blocks = Regex.Split(dumpsysNotification, @"(?=\n\s*NotificationRecord\()");
-        return blocks.FirstOrDefault(b => b.Contains($"pkg={package}", StringComparison.Ordinal) && Regex.IsMatch(b, $@"\bid={id}\b"));
+
+        // Only the record's own first line counts: Android 10 lists the notifications that are gone ("Archive") behind the last record.
+        return blocks.FirstOrDefault(b => b.TrimStart().Split('\n')[0] is var record && record.StartsWith("NotificationRecord(", StringComparison.Ordinal)
+            && Regex.IsMatch(record, $@"\bpkg={Regex.Escape(package)}\s") && Regex.IsMatch(record, $@"\bid={id}\b"));
     }
 
     /// <summary>Android's download app: it posts the "Download complete" notices of the downloads the checks make (check 3.3).</summary>

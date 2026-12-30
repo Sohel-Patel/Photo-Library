@@ -2,6 +2,7 @@
 using System.Globalization;
 using PhotoLibrary.Backup.App;
 using PhotoLibrary.Mobile.PhoneBackup;
+using PhotoLibrary.UI.Connect;
 
 namespace PhotoLibrary.Mobile.DebugBackup;
 
@@ -12,7 +13,9 @@ namespace PhotoLibrary.Mobile.DebugBackup;
 // the answers from the log (tag PLBACKUP, one line "#<id> <answer>"). Nothing here is in the Release app.
 
 /// <summary>Runs one Debug backup command and gives the answer as one line of text.</summary>
-public sealed class DebugBackupHost(BackupController controller, AndroidBackupLocks locks, AndroidDeviceConditions conditions)
+public sealed class DebugBackupHost(
+    BackupController controller, AndroidBackupLocks locks, AndroidDeviceConditions conditions,
+    AutoBackupSwitch auto, AndroidAutoBackupPlan plan, PhonePairing pairing)
 {
     public async Task<string> RunCommandAsync(string command)
     {
@@ -62,6 +65,18 @@ public sealed class DebugBackupHost(BackupController controller, AndroidBackupLo
             case "wifi-only":
                 controller.WifiOnly = argument is "on" or "true";
                 return $"wifiOnly={controller.WifiOnly}";
+
+            case "auto": // task 5.3c: check 5.3 switches it before the screens of 5.3e exist
+                if (argument is "on" or "off")
+                {
+                    auto.Set(argument == "on");
+                }
+
+                return $"auto={auto.IsOn} jobs={plan.Describe()}";
+
+            case "pair": // the text of a QR code: an Android 10 emulator can not show the app's page, so nobody can log in there by hand
+                var paired = await pairing.PairAsync(argument, "Check phone", confirmed: true, CancellationToken.None);
+                return $"pair={paired.Outcome} {paired.Message}";
 
             case "battery-help":
                 return BatteryHelp.Open(Android.App.Application.Context) ? "opened" : "no page opened";

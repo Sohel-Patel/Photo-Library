@@ -45,6 +45,9 @@ public static class MauiProgram
 #if ANDROID
         // Task 5.2d: a new install starts with "Camera only", an updated one keeps "Everything". Decided before the app saves anything.
         ((PreferencesBackupSettings)app.Services.GetRequiredService<IBackupSettings>()).DecideChoiceAtStart();
+
+        // Task 5.3c: every start of the app, also one without a screen, plans the automatic backup's jobs again (or removes them).
+        app.Services.GetRequiredService<AutoBackupSwitch>().Apply();
 #endif
 
         return app;
@@ -73,12 +76,17 @@ public static class MauiProgram
         services.AddSingleton<ServerTrust>();
 
         // Login and refresh: no token handler in front (they need no token), but the same chain behind it.
-        services.AddSingleton(services => new AuthSession(
-            NewClient(services),
-            services.GetRequiredService<ITokenStore>(),
-            services.GetRequiredService<ICrossTabLock>(),
-            services.GetRequiredService<TimeProvider>(),
-            client: LoginClients.Phone)); // task 4.6g: the admin account is refused on the phone
+        services.AddSingleton(services =>
+        {
+            var session = new AuthSession(
+                NewClient(services),
+                services.GetRequiredService<ITokenStore>(),
+                services.GetRequiredService<ICrossTabLock>(),
+                services.GetRequiredService<TimeProvider>(),
+                client: LoginClients.Phone); // task 4.6g: the admin account is refused on the phone
+            session.LoginStateChanged += () => _ = TellTheSwitchAsync(services, session);
+            return session;
+        });
 
         // The HttpClients for pages: they add the access token and refresh it when needed. The photo grid and the Trash page
         // use the very same chain as ApiClient (address, home network, identity, token): no call goes around it.
@@ -213,13 +221,37 @@ public static class MauiProgram
                 services.GetRequiredService<IDeviceConditions>(),
                 services.GetRequiredService<IBackupSettings>(),
                 services.GetRequiredService<IBackupHost>(),
-                services.GetRequiredService<IBackupLocks>());
+                services.GetRequiredService<IBackupLocks>(),
+                wifiOnlyChanged: services.GetRequiredService<AutoBackupSwitch>().Apply);
+        });
+
+        // Automatic backup (task 5.3c): Android's jobs, the switch that plans them, and what a job does when no screen is open.
+        services.AddSingleton<AndroidAutoBackupPlan>();
+        services.AddSingleton<IAutoBackupPlan>(services => services.GetRequiredService<AndroidAutoBackupPlan>());
+        services.AddSingleton(services => new AutoBackupSwitch(
+            services.GetRequiredService<IBackupSettings>(),
+            services.GetRequiredService<IAutoBackupPlan>(),
+            () => services.GetRequiredService<BackupController>().StopAutomatic()));
+        services.AddSingleton(services =>
+        {
+            var watch = services.GetRequiredService<ServerStatusWatch>(); // exists before the first question, like in App
+            return new BackgroundStart(
+                services.GetRequiredService<ServerConnection>(),
+                services.GetRequiredService<ServerTrust>(),
+                services.GetRequiredService<AuthSession>(),
+                services.GetRequiredService<IBackupAccount>(),
+                services.GetRequiredService<BackupController>(),
+                services.GetRequiredService<IBackupPermissions>(),
+                services.GetRequiredService<IDeviceConditions>(),
+                services.GetRequiredService<IBackupSettings>(),
+                () => watch.IsOnTheScreen);
         });
 
 #if DEBUG
         // The Debug-only commands of check 3.8 parts B and C (task 3.8c): start, stop and read the backup without the Backup tab (3.8d).
         services.AddSingleton(services => new DebugBackup.DebugBackupHost(
-            services.GetRequiredService<BackupController>(), services.GetRequiredService<AndroidBackupLocks>(), services.GetRequiredService<AndroidDeviceConditions>()));
+            services.GetRequiredService<BackupController>(), services.GetRequiredService<AndroidBackupLocks>(), services.GetRequiredService<AndroidDeviceConditions>(),
+            services.GetRequiredService<AutoBackupSwitch>(), services.GetRequiredService<AndroidAutoBackupPlan>(), services.GetRequiredService<PhonePairing>()));
 
         // The Debug-only engine page of task 3.7d (check 3.7): the real backup engine on a folder of test files, through the same guarded chain.
         services.AddSingleton(services => new DebugEngine.DebugEngineHost(
@@ -229,6 +261,19 @@ public static class MauiProgram
         services.AddSingleton(services => new DebugMedia.DebugMediaHost(
             Android.App.Application.Context, services.GetRequiredService<AndroidBackupPermissions>()));
 #endif
+    }
+
+    // A login or a logout: the automatic backup's jobs are planned or removed (task 5.3c).
+    private static async Task TellTheSwitchAsync(IServiceProvider services, AuthSession session)
+    {
+        try
+        {
+            services.GetRequiredService<AutoBackupSwitch>().LoginChanged(await session.IsLoggedInAsync(CancellationToken.None));
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            // The saved login can not be read now: the jobs stay as they are, and a job that finds nobody ends at once.
+        }
     }
 
     private static HttpMessageHandler NewChain(IServiceProvider services) =>

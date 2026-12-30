@@ -37,8 +37,9 @@
     <Compile Include="..\PhotoLibrary.Core.Tests\Video\FakeVideoFrameReader.cs" Link="Shared\FakeVideoFrameReader.cs" />
   </ItemGroup>
 
-  <!-- Plain C# of the phone app (the app itself only builds for Android): who backs up to which server. -->
+  <!-- Plain C# of the phone app (the app itself only builds for Android): who backs up to which server, and a backup without a screen. -->
   <ItemGroup>
+    <Compile Include="..\..\src\PhotoLibrary.Mobile\BackgroundStart.cs" Link="Shared\BackgroundStart.cs" />
     <Compile Include="..\..\src\PhotoLibrary.Mobile\AppBackupAccount.cs" Link="Shared\AppBackupAccount.cs" />
   </ItemGroup>
 

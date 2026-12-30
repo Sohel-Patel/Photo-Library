@@ -63,7 +63,11 @@ public sealed class PhoneApp(Adb adb)
     public static async Task<(bool Ok, string Tail)> InstallAsync(string repoRoot, Adb device, CancellationToken cancellationToken, bool release = false)
     {
         // Always upload: the device may not have what this computer last sent it (see UploadFlagPath).
-        File.Delete(UploadFlagPath(repoRoot, device.Serial, release));
+        // In a fresh checkout the folder is not there yet, and then there is nothing to delete.
+        if (File.Exists(UploadFlagPath(repoRoot, device.Serial, release)))
+        {
+            File.Delete(UploadFlagPath(repoRoot, device.Serial, release));
+        }
 
         // AdbTarget makes the Install target use this device even when a phone and an emulator are both connected.
         return await RunDotnetAsync(repoRoot, InstallArguments(device.Serial, release), cancellationToken);

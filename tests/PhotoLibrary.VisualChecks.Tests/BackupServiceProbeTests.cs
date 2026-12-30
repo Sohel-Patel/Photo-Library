@@ -81,6 +81,16 @@ public sealed class BackupServiceProbeTests
     }
 
     [Fact]
+    public void ANotificationThatIsGone_IsNotFound_InTheArchiveOfAndroid10()
+    {
+        var dump =
+            "\n    NotificationRecord(0x1: pkg=android user=UserHandle{-1} id=26 tag=null importance=2)\n      icon=x\n" +
+            "\n  Archive:\n    StatusBarNotification(pkg=com.suhel.photos user=UserHandle{0} id=3801 tag=null key=0|com.suhel.photos|3801|null|10155)\n";
+
+        Assert.Null(BackupServiceProbe.NotificationBlock(dump, "com.suhel.photos", 3801));
+    }
+
+    [Fact]
     public void AButtonInTheShade_IsFoundByItsText_AndTappedInTheMiddle()
     {
         var xml = "<hierarchy><node index=\"0\" text=\"Backing up photos\" bounds=\"[10,100][500,160]\" /><node index=\"1\" text=\"STOP\" bounds=\"[100,300][300,400]\" /></hierarchy>";

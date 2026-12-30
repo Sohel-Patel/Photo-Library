@@ -28,8 +28,23 @@ public sealed class SecureTokenStore : ITokenStore
         }
     }
 
-    public Task SaveAsync(StoredTokens tokens, CancellationToken cancellationToken) =>
-        SecureStorage.Default.SetAsync(Key, JsonSerializer.Serialize(tokens));
+    public async Task SaveAsync(StoredTokens tokens, CancellationToken cancellationToken)
+    {
+        await SecureStorage.Default.SetAsync(Key, JsonSerializer.Serialize(tokens));
+        WriteToDiskNow();
+    }
+
+    /// <summary>
+    /// MAUI only tells Android to write the file "soon". A refresh token works once, so the new one must not be lost when Android ends the app in the
+    /// next moment (task 5.3c): an empty Commit on the same file waits until everything before it is on the disk.
+    /// </summary>
+    private static void WriteToDiskNow()
+    {
+#if ANDROID
+        var file = $"{AppInfo.Current.PackageName}.microsoft.maui.essentials.preferences"; // SecureStorage's own file name
+        Android.App.Application.Context.GetSharedPreferences(file, Android.Content.FileCreationMode.Private)?.Edit()?.Commit();
+#endif
+    }
 
     public Task DeleteAsync(CancellationToken cancellationToken)
     {

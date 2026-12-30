@@ -91,12 +91,20 @@ public sealed class ServerConnection(IServerStore store)
     /// <summary>Reads the saved server (call it when the app starts, before the first request).</summary>
     public async Task LoadAsync(CancellationToken cancellationToken)
     {
-        var saved = await store.ReadAsync(cancellationToken);
+        await _gate.WaitAsync(cancellationToken); // a background job may load it while the person saves another server
+        try
+        {
+            var saved = await store.ReadAsync(cancellationToken);
 
-        // Address, key and mark are written in one step, so they always fit. If they ever do not, the app does not use the address: connect again.
-        Current = saved is null || EncryptedOnlyRule.MaySave(saved, await store.ReadMarkAsync(saved.ServerId, cancellationToken), keyWasChecked: false)
-            ? saved
-            : null;
+            // Address, key and mark are written in one step, so they always fit. If they ever do not, the app does not use the address: connect again.
+            Current = saved is null || EncryptedOnlyRule.MaySave(saved, await store.ReadMarkAsync(saved.ServerId, cancellationToken), keyWasChecked: false)
+                ? saved
+                : null;
+        }
+        finally
+        {
+            _gate.Release();
+        }
     }
 
     /// <summary>The key that this server had when the phone last used an encrypted connection with it, or null.</summary>
