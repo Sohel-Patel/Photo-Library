@@ -141,9 +141,16 @@ If the phone is already logged in to an account, scanning an invite asks **Make 
 
 **Backup.** Open the app and tap the **Backup** tab.
 
-1. The first time, tap **Set up backup** and allow access to your photos and videos. Choose **Allow all** (the backup copies all photos and videos, so it needs all of them). It also needs the photo location permission, so the place stays inside your photos.
+1. The first time, tap **Set up backup** and allow access to your photos and videos. Choose **Allow all** (the app needs to see all photos and videos, also when you back up only the camera photos). It also needs the photo location permission, so the place stays inside your photos.
 2. Tap **Backup now**. The photos and videos are sent to your PC. You can tap **Stop** at any time: next time it goes on where it stopped.
 3. When it is done the tab says **Backup complete**. If some items could not be backed up, it says **Backup finished** and shows how many. The lists on the tab say why.
+
+**What to back up.** You can choose this on the Backup tab, and on the **Set up backup** screen the first time:
+
+- **Camera only**: photos and videos from your phone's camera folder. No WhatsApp, screenshots or downloads. A newly installed app starts with this.
+- **Everything**: all photos and videos on this phone.
+
+A phone that **updates** from an older version keeps **Everything**, so nothing changes by itself. The tab shows the note **New: choose what to back up** once. Changing the choice deletes nothing, on your PC or on your phone: what is already backed up stays. With **Camera only**, the line **Not backed up** names folders that have photos your PC does not have. This needs app version 0.5 or newer (PC version 0.4.1 works too).
 
 By default the app backs up over **Wi-Fi only**. You can change this on the Backup tab (**Back up over**). Mobile data can cost money, because photos and videos are big.
 

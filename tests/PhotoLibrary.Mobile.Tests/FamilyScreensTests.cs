@@ -6,11 +6,11 @@ namespace PhotoLibrary.Mobile.Tests;
 public sealed class FamilyScreensTests
 {
     [Fact]
-    public void TheVersionCode_IsNine_AndTheShownVersionIsZeroPointFour()
+    public void TheVersionCode_IsTen_AndTheShownVersionIsZeroPointFive()
     {
-        // 4 was 0.2.0; 5 was 0.2.1; 6 is 0.2.2 (the installer brings FFmpeg; the phone app is unchanged, but every release raises the code); 7 is 0.3.0; 8 is 0.4.0 (select many photos); 9 is 0.4.1 ("Forgot password?", task 4.10).
-        Assert.Equal("9", MobileProjectFiles.Setting("ApplicationVersion"));
-        Assert.Equal("0.4", MobileProjectFiles.Setting("ApplicationDisplayVersion"));
+        // 4 was 0.2.0; 5 was 0.2.1; 6 is 0.2.2 (the installer brings FFmpeg; the phone app is unchanged, but every release raises the code); 7 is 0.3.0; 8 is 0.4.0 (select many photos); 9 is 0.4.1 ("Forgot password?", task 4.10); 10 is 0.5.0 ("What to back up", task 5.2).
+        Assert.Equal("10", MobileProjectFiles.Setting("ApplicationVersion"));
+        Assert.Equal("0.5", MobileProjectFiles.Setting("ApplicationDisplayVersion"));
     }
 
     [Fact]
