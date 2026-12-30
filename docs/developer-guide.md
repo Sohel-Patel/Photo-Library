@@ -746,7 +746,7 @@ from the web page "Connect a phone".
 - **An install that takes more than 3 minutes: look at the phone.** Google Play Protect may be asking **"Send app for a
   security check?"** about PhotoLibrary (our builds are unknown to it). The install, and a phone check with it, waits
   until the question is answered; left alone, it took 60 minutes. "Don't send" keeps the app on this phone and the
-  install goes on at once. So be near the phone during the phone checks. **Never turn Play Protect off**, and do not
+  install goes on at once. On the Oppo, Claude Code may tap "Don't send" on this question about our app (owner, 2026-12-30). **Never turn Play Protect off**, and do not
   change any other security setting. Any other window (for example "Unsafe app blocked") is not this case: do not tap
   it away, find out why first.
 - Unplugging and replugging often shows `unauthorized`: unlock the phone and accept the prompt again. If no prompt
