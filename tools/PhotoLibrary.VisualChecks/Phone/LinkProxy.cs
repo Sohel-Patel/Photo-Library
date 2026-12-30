@@ -3,6 +3,9 @@ using System.Net.Sockets;
 
 namespace PhotoLibrary.VisualChecks.Phone;
 
+/// <summary>One plain HTTP request that went through a <see cref="LinkProxy"/>: its first line, and whether a login was in it.</summary>
+public sealed record PlainRequest(DateTime TimeUtc, string Line, bool HasLogin);
+
 /// <summary>
 /// A small go-between on this computer: the phone's <c>adb reverse</c> link points at the proxy, the proxy passes every connection on to
 /// the server. It exists because <c>adb reverse --remove</c> alone does NOT cut a connection that is already open (task 3.4 learned that
@@ -76,6 +79,45 @@ public sealed class LinkProxy : IAsyncDisposable
     private static readonly byte[] StartPrefix = "POST /api/v1/uploads "u8.ToArray();
     private static readonly byte[] RefusalAnswer =
         "HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\nContent-Length: 38\r\nConnection: keep-alive\r\n\r\nThe check's go-between refuses this.\r\n"u8.ToArray();
+
+    private readonly List<PlainRequest> _recording = [];
+
+    /// <summary>Every request the phone sent through this go-between since <see cref="ClearRecording"/> (check 5.4: nothing private over plain HTTP).</summary>
+    public IReadOnlyList<PlainRequest> Recording
+    {
+        get
+        {
+            lock (_recording)
+            {
+                return [.. _recording];
+            }
+        }
+    }
+
+    public void ClearRecording()
+    {
+        lock (_recording)
+        {
+            _recording.Clear();
+        }
+    }
+
+    /// <summary>The request that starts in this piece, or null when the piece is something else (the body of an upload).</summary>
+    public static PlainRequest? ReadRequest(ReadOnlySpan<byte> piece, DateTime timeUtc)
+    {
+        var text = System.Text.Encoding.Latin1.GetString(piece[..Math.Min(piece.Length, 16 * 1024)]);
+        var end = text.IndexOf("\r\n", StringComparison.Ordinal);
+        if (end < 0 || !System.Text.RegularExpressions.Regex.IsMatch(text[..end], @"^[A-Z]{3,7} \S+ HTTP/1\.[01]$"))
+        {
+            return null;
+        }
+
+        // The signature of a photo's link is as good as a login for that photo: it counts too, and never gets into a log.
+        var line = text[..end];
+        var signed = line.IndexOf('?', StringComparison.Ordinal);
+        return new PlainRequest(
+            timeUtc, signed < 0 ? line : line[..signed] + "?...", signed >= 0 || text.Contains("\r\nAuthorization:", StringComparison.OrdinalIgnoreCase));
+    }
 
     /// <summary>Bytes passed from the phone to the server so far.</summary>
     public long BytesToServer => Interlocked.Read(ref _toServer);
@@ -213,6 +255,14 @@ public sealed class LinkProxy : IAsyncDisposable
                 if (read == 0)
                 {
                     return;
+                }
+
+                if (toServer && ReadRequest(buffer.AsSpan(0, read), DateTime.UtcNow) is { } request)
+                {
+                    lock (_recording)
+                    {
+                        _recording.Add(request);
+                    }
                 }
 
                 if (toServer && Volatile.Read(ref _refuseStarts) == 1 && buffer.AsSpan(0, read).StartsWith(StartPrefix))

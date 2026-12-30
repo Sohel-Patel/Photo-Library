@@ -74,19 +74,20 @@ public sealed partial class PhoneBackupAccessCheck : IVisualCheck
         var onEmulator = Emulator.IsEmulator(run.Device ?? "");
         var formalParts = onEmulator ? new[] { "A", "B", "C" } : ["A", "B", "C", "D", "R"];
         // Check 4.9 Part B (task 4.9f) uses this class for the phone, the test files and the clean-up, with its own steps only.
-        var parts = _newAddress ? ["N"] : (Environment.GetEnvironmentVariable("PL_CHECK_38_PARTS") ?? string.Join(",", formalParts)).ToUpperInvariant().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (!_newAddress && parts.Except(["A", "B", "C", "D", "R"]).Any())
+        var parts = _encryption ? ["H"] : _newAddress ? ["N"] : (Environment.GetEnvironmentVariable("PL_CHECK_38_PARTS") ?? string.Join(",", formalParts)).ToUpperInvariant().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var ownStepsOnly = _newAddress || _encryption;
+        if (!ownStepsOnly && parts.Except(["A", "B", "C", "D", "R"]).Any())
         {
             run.Note($"parts {string.Join(", ", parts.Except(["A", "B", "C", "D", "R"]))} do not exist (the parts are A, B, C, D, R)");
         }
 
-        if (!_newAddress && !parts.Intersect(["A", "B", "C", "D", "R"]).Any())
+        if (!ownStepsOnly && !parts.Intersect(["A", "B", "C", "D", "R"]).Any())
         {
             run.Skip("No part of A, B, C, D, R was asked for (PL_CHECK_38_PARTS)");
             return;
         }
 
-        if (!_newAddress && formalParts.Except(parts).Any())
+        if (!ownStepsOnly && formalParts.Except(parts).Any())
         {
             run.Note($"NOT a formal run: only the parts {string.Join(", ", parts)} were asked for (PL_CHECK_38_PARTS)");
         }
@@ -110,7 +111,7 @@ public sealed partial class PhoneBackupAccessCheck : IVisualCheck
         string? oldDnd = null;
         try
         {
-            await (_newAddress ? PrepareHomeServerAsync() : PrepareServerAsync());
+            await (_encryption ? PrepareEncryptionServerAsync() : _newAddress ? PrepareHomeServerAsync() : PrepareServerAsync());
 
             oldStayAwake = await _app.StayAwakeSettingAsync(cancellationToken);
             await _app.KeepScreenOnWhilePluggedInAsync(cancellationToken);
@@ -131,6 +132,11 @@ public sealed partial class PhoneBackupAccessCheck : IVisualCheck
                 if (_newAddress)
                 {
                     await GuardTestFilesAsync(NewAddressStepsAsync, dropAlways: true);
+                }
+
+                if (_encryption)
+                {
+                    await EncryptionStepsAsync();
                 }
 
                 if (parts.Contains("A"))
@@ -285,6 +291,7 @@ public sealed partial class PhoneBackupAccessCheck : IVisualCheck
 
             // The test pictures on the phone: the files go, and so do their rows in Android's photo list.
             await RemoveTestMediaAsync(CancellationToken.None);
+            await RemoveCameraFilesAsync(CancellationToken.None);
 
             // The app is put back as a fresh install: no permissions, no saved settings. (A reinstall is the only way on a phone that does not let
             // the shell take a permission away.)
@@ -328,6 +335,11 @@ public sealed partial class PhoneBackupAccessCheck : IVisualCheck
         {
             await _server.DisposeAsync();
             run.Check(_server.ProcessGone && _server.PortFree && _server.FolderDeleted, "The server is stopped, its port is free and its temp folder is deleted");
+        }
+
+        foreach (var copy in _encryptionCopies)
+        {
+            copy.Delete(); // the libraries of check 5.4 (the last one is gone with its server already)
         }
 
         foreach (var stopped in _stoppedServers)

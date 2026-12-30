@@ -64,11 +64,14 @@ public sealed class StorageCopy
     /// <summary>Check 5.1 (select many photos and delete them): its own small new library.</summary>
     public const string PrefixOfCheck51 = "5.1-";
 
+    /// <summary>Check 5.4 Part A: the small servers of the move from HTTP to HTTPS (also a copied library, and one without its key file).</summary>
+    public const string PrefixOfCheck54 = "5.4-";
+
     /// <summary>
     /// Every folder this class makes starts with one of these, so a leftover one is easy to find and safe to delete.
     /// The folders of other checks (2.3-...) are never touched.
     /// </summary>
-    public static readonly IReadOnlyList<string> KnownPrefixes = [PrefixOfCheck24, PrefixOfCheck26, PrefixOfCheck27, PrefixOfCheck32, PrefixOfCheck33, PrefixOfCheck34, PrefixOfCheck35, PrefixOfCheck37, PrefixOfCheck38, PrefixOfCheck3R, PrefixOfCheck41, PrefixOfCheck46, PrefixOfCheck49, PrefixOfCheck51];
+    public static readonly IReadOnlyList<string> KnownPrefixes = [PrefixOfCheck24, PrefixOfCheck26, PrefixOfCheck27, PrefixOfCheck32, PrefixOfCheck33, PrefixOfCheck34, PrefixOfCheck35, PrefixOfCheck37, PrefixOfCheck38, PrefixOfCheck3R, PrefixOfCheck41, PrefixOfCheck46, PrefixOfCheck49, PrefixOfCheck51, PrefixOfCheck54];
 
     // The database inside a storage root (StorageLayout in Core builds the same path; this tool does not reference Core).
     private static readonly string DatabaseRelativePath = Path.Combine("data", "library.db");

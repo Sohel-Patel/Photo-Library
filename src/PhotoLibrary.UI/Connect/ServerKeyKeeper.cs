@@ -77,6 +77,12 @@ public sealed class ServerKeyKeeper : IDisposable
     {
         if (answer == TrustAnswer.Verified)
         {
+            if (_connection.Current is { Encrypted: true, KeyChanged: true } saved)
+            {
+                // It answered over a connection that only the saved key can open: whoever had another key was a stranger.
+                _ = _connection.SaveKeyStateAsync(saved, saved.PublicKey, keyChanged: false, CancellationToken.None);
+            }
+
             AskIfNeeded();
         }
     }

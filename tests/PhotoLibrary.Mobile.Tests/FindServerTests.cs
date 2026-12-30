@@ -46,6 +46,9 @@ public class FindServerTests
     {
         // new ServerProofQuestion(<the bare network handler>, ...): not a page client, not the chain of the saved server.
         Assert.Matches(new Regex(@"new ServerProofQuestion\(\s*services\.GetRequiredService<HttpMessageHandler>\(\)"), Program);
+
+        // And that handler is the one that checks the server's key of an encrypted connection (task 5.4d).
+        Assert.Contains("services.AddSingleton(_ => AppNetwork.CreateHandler());", Program);
     }
 
     [Fact]

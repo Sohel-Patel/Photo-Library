@@ -28,6 +28,10 @@ public sealed class AuthorizingHandler(AuthSession session) : DelegatingHandler
             return response;
         }
 
+        // Read to its end now (it is a short text): over plain HTTP the request counts as running until then, and the refresh may have to wait for the
+        // move to the encrypted address (task 5.4d), which waits for running requests.
+        await response.Content.LoadIntoBufferAsync(MaxRefusalBytes, cancellationToken);
+
         var newAccessToken = await session.RefreshAsync(accessToken, cancellationToken);
         if (newAccessToken is null)
         {
@@ -40,12 +44,20 @@ public sealed class AuthorizingHandler(AuthSession session) : DelegatingHandler
         return await base.SendAsync(secondTry, cancellationToken);
     }
 
+    private const long MaxRefusalBytes = 64 * 1024;
+
     private static HttpRequestMessage Copy(HttpRequestMessage request, byte[]? body)
     {
         var copy = new HttpRequestMessage(request.Method, request.RequestUri) { Version = request.Version };
         foreach (var (name, values) in request.Headers)
         {
             copy.Headers.TryAddWithoutValidation(name, values);
+        }
+
+        // Which server the request was made for (see ServerAddressHandler): the second try may need it.
+        foreach (var (name, value) in request.Options)
+        {
+            ((IDictionary<string, object?>)copy.Options)[name] = value;
         }
 
         if (body is not null && request.Content is not null)

@@ -70,6 +70,9 @@ public sealed class ServerTrust
         }
     }
 
+    /// <summary>The encrypted port that the saved server named with its last yes (task 5.4d), or null.</summary>
+    public int? EncryptedPort { get; private set; }
+
     /// <summary>Raised when another server answered; the text is the message for the person.</summary>
     public event Action<string>? DifferentServerFound;
 
@@ -248,6 +251,7 @@ public sealed class ServerTrust
             if (answer == TrustAnswer.Verified && stillCurrent)
             {
                 _verified = true;
+                EncryptedPort = result.Info!.HttpsPort;
             }
         }
 

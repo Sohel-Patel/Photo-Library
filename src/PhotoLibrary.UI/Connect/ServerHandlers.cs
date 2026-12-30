@@ -27,6 +27,11 @@ public sealed class ServerAddressHandler(ServerConnection connection) : Delegati
         if (uri.IsAbsoluteUri && uri.Host == PlaceholderBase.Host)
         {
             request.RequestUri = new Uri(address, uri.PathAndQuery.TrimStart('/'));
+            request.Options.Set(MeantFor, saved.ServerId);
+        }
+        else if (TryAimAtEncrypted(request, saved))
+        {
+            // The app moved to the encrypted address of the same server between the first and the second try of this request (task 5.4d).
         }
         else if (!uri.IsAbsoluteUri || uri.GetLeftPart(UriPartial.Authority) != address.GetLeftPart(UriPartial.Authority))
         {
@@ -36,6 +41,30 @@ public sealed class ServerAddressHandler(ServerConnection connection) : Delegati
 
         ServerKeyRouter.UsePin(request, saved.Pin);
         return base.SendAsync(request, cancellationToken);
+    }
+
+    /// <summary>The id of the server that a request was made for. Only this class writes it, so an address from anywhere else never has one.</summary>
+    private static readonly HttpRequestOptionsKey<Guid> MeantFor = new("PhotoLibrary.MeantFor");
+
+    /// <summary>
+    /// A request that this class aimed at the plain address of a server, and the app has moved to the encrypted address of the SAME server meanwhile:
+    /// aim it there, with the key check. Only in this direction, and never for another server. False: nothing was changed.
+    /// </summary>
+    internal static bool TryAimAtEncrypted(HttpRequestMessage request, SavedServer now)
+    {
+        if (!now.Encrypted
+            || now.Pin is not { } key
+            || request.RequestUri is not { IsAbsoluteUri: true } uri
+            || uri.Scheme != Uri.UriSchemeHttp
+            || !request.Options.TryGetValue(MeantFor, out var id)
+            || id != now.ServerId)
+        {
+            return false;
+        }
+
+        request.RequestUri = new Uri(now.Address, uri.PathAndQuery.TrimStart('/'));
+        ServerKeyRouter.UsePin(request, key);
+        return true;
     }
 }
 
@@ -86,6 +115,39 @@ public sealed class ServerIdentityHandler(ServerTrust trust, ServerConnection co
     {
         await trust.EnsureVerifiedAsync(cancellationToken);
 
+        // Counted until its answer was read, so the app never moves to the encrypted address while a plain request is on its way (task 5.4d).
+        if (ServerKeyRouter.PinOf(request) is not null)
+        {
+            return await SendAsync(request, null, cancellationToken);
+        }
+
+        var plain = await connection.BeginPlainRequestAsync(cancellationToken);
+        var answered = false;
+        try
+        {
+            if (connection.Current is { } moved && ServerAddressHandler.TryAimAtEncrypted(request, moved))
+            {
+                plain.Dispose(); // it is not a plain request any more
+                await trust.EnsureVerifiedAsync(cancellationToken); // the yes above was about the plain address
+                return await SendAsync(request, null, cancellationToken);
+            }
+
+            var response = await SendAsync(request, plain, cancellationToken);
+            PlainRequestBody.Watch(response, plain);
+            answered = true; // the body lets go of it
+            return response;
+        }
+        finally
+        {
+            if (!answered)
+            {
+                plain.Dispose();
+            }
+        }
+    }
+
+    private async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, PlainRequest? plain, CancellationToken cancellationToken)
+    {
         // The saved address can change while a request is on its way through this chain (task 4.9d: the app found its server at a new address).
         // The yes above is then about the NEW address, and this request still carries the old one: another computer may be there now. The same question
         // also keeps a request with a plain address, or with another key check, away from a server that is encrypted now (task 5.4c).
@@ -94,9 +156,15 @@ public sealed class ServerIdentityHandler(ServerTrust trust, ServerConnection co
             throw new HttpRequestException("The server's address changed. The request was not sent.");
         }
 
+        using var cut = plain is null ? null : CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, plain.Cut);
         try
         {
-            return await base.SendAsync(request, cancellationToken);
+            return await base.SendAsync(request, cut?.Token ?? cancellationToken);
+        }
+        catch (Exception exception) when (plain is { Cut.IsCancellationRequested: true } && !cancellationToken.IsCancellationRequested)
+        {
+            // The app moved to the encrypted address and did not wait. For the caller the network failed: it tries again, over the new address.
+            throw new HttpRequestException("The app uses the encrypted connection now. The plain request was ended.", exception);
         }
         catch (HttpRequestException)
         {

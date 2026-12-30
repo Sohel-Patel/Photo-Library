@@ -38,5 +38,6 @@ public static class CheckList
         new FindServerCheck(),
         new FamilyAccountsCheck(),
         new SelectPhotosCheck(),
+        new EncryptionCheck(),
     ];
 }

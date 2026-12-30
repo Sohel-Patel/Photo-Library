@@ -185,7 +185,7 @@ internal sealed class FinderTestApp : IDisposable
         Keeper = new ServerKeyKeeper(App.Connection, App.Trust, App.Session, Watch, App.NewPageClient(), checker);
         Finder = new ServerFinder(
             App.Connection, App.Trust, App.Connector, App.Session, Watch, Discovery, Wifi, Backup,
-            new ServerProofQuestion(Server, checker, App.Clock), App.Clock, line => Log.Add(line));
+            new ServerProofQuestion(App.Network, checker, App.Clock), App.Clock, line => Log.Add(line)); // like the app: the handler that checks the key
         App.Trust.DifferentServerFound += DifferentServerMessages.Add;
     }
 

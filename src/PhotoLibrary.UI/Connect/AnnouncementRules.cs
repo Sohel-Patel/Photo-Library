@@ -16,6 +16,9 @@ public enum Refusal
     NoProof,
     WrongProof,
     NotReady,
+
+    /// <summary>The phone uses this server only encrypted, and the announcement names no encrypted port.</summary>
+    NotEncrypted,
 }
 
 /// <summary>
@@ -26,6 +29,7 @@ public static class AnnouncementRules
 {
     public const string NamePrefix = "PhotoLibrary-";
     public const string IdKey = "id";
+    public const string TlsKey = "tls";
     public const int MaxNameBytes = 63;
     public const int MaxTextEntries = 4;
     public const int MaxTextBytes = 256;
@@ -88,6 +92,14 @@ public static class AnnouncementRules
             && hostPart != 0 // the network itself
             && hostPart != ~mask; // "everybody on the network"
     }
+
+    /// <summary>The encrypted port of an announcement that passed <see cref="Judge"/> (task 5.4d), or null when it names none, or no real port.</summary>
+    public static int? ReadTlsPort(AnnouncementDetails details) =>
+        details.Text.Where(entry => entry.Key == TlsKey).ToList() is [{ Value: { Length: > 0 and <= 5 } value }]
+        && value.All(b => char.IsAsciiDigit((char)b))
+        && int.Parse(Encoding.ASCII.GetString(value), System.Globalization.CultureInfo.InvariantCulture) is > 0 and <= IPEndPoint.MaxPort and var port
+            ? port
+            : null;
 
     private static Guid? ReadId(IReadOnlyList<KeyValuePair<string, byte[]?>> text)
     {

@@ -122,6 +122,11 @@ public sealed partial class PhoneBackupAccessCheck
         }
 
         await TapAtAsync(fields[fieldNumber]);
+
+        // The keyboard slides in now. On the emulator its first drawing can hold the app for seconds; a letter typed into that moment is entered twice
+        // and Android says "isn't responding" (check 5.4, 2026-12-30). Reading the screen only works when the app answers again.
+        await Task.Delay(1500, _token);
+        await WaitScreenNodeAsync(n => n.IsField, 30);
         await _app.TypeTextAsync(text, _token);
         await Task.Delay(500, _token);
     }

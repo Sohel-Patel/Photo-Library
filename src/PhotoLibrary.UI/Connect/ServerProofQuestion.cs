@@ -41,7 +41,13 @@ public sealed class ServerProofQuestion
         _time = time;
     }
 
-    public async Task<ProofAnswer> AskAsync(IPEndPoint endPoint, Guid serverId, byte[] publicKey, CancellationToken cancellationToken)
+    /// <param name="overTls">
+    /// True for a server that the phone uses only encrypted (task 5.4d): the connection itself then proves the key, and a wrong key ends it before the
+    /// question is sent. The answer is only needed for the start number. Its signature is not looked at: it holds the address that the SERVER sees,
+    /// which behind a router or an emulator is another one than the phone called.
+    /// </param>
+    public async Task<ProofAnswer> AskAsync(
+        IPEndPoint endPoint, Guid serverId, byte[] publicKey, CancellationToken cancellationToken, bool overTls = false)
     {
         var random = RandomNumberGenerator.GetBytes(ServerProof.RandomBytes); // new for every question, used once
         var asked = _time.GetTimestamp();
@@ -52,7 +58,11 @@ public sealed class ServerProofQuestion
         {
             try
             {
-                proof = await SendAsync(endPoint, random, linked.Token);
+                proof = await SendAsync(endPoint, random, overTls ? Convert.ToBase64String(publicKey) : null, linked.Token);
+            }
+            catch (WrongServerKeyException)
+            {
+                return new ProofAnswer(Refusal.WrongProof);
             }
             catch (Exception exception) when (exception is not (OperationCanceledException or OutOfMemoryException))
             {
@@ -72,17 +82,18 @@ public sealed class ServerProofQuestion
         }
 
         var message = ServerProof.BuildMessage(random, serverId, endPoint.Address, endPoint.Port, proof.StartNumber);
-        return _checker.IsSignedBy(publicKey, message, proof.Signature)
+        return overTls || _checker.IsSignedBy(publicKey, message, proof.Signature)
             ? new ProofAnswer(Refusal.None, Convert.ToHexString(proof.StartNumber))
             : new ProofAnswer(Refusal.WrongProof);
     }
 
-    private async Task<ServerProofResponse?> SendAsync(IPEndPoint endPoint, byte[] random, CancellationToken cancellationToken)
+    private async Task<ServerProofResponse?> SendAsync(IPEndPoint endPoint, byte[] random, string? pin, CancellationToken cancellationToken)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri($"http://{endPoint}/api/v1/server/prove"))
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri($"{(pin is null ? "http" : "https")}://{endPoint}/api/v1/server/prove"))
         {
             Content = new ByteArrayContent(JsonSerializer.SerializeToUtf8Bytes(new ServerProofRequest { Random = random }, JsonSerializerOptions.Web)),
         };
+        ServerKeyRouter.UsePin(request, pin);
         request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
 
         using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);

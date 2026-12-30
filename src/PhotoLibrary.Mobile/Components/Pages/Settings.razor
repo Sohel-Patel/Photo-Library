@@ -27,6 +27,14 @@
         <ServerStatusChip />
     </div>
     <p class="hint" data-testid="home-server-address">@Connection.Current?.Address.Authority</p>
+    @if (Connection.Current is { } server)
+    {
+        <p class="hint" data-testid="home-connection">@EncryptionTexts.For(server)</p>
+        @if (EncryptionTexts.NoteFor(server) is { } note)
+        {
+            <p class="hint" data-testid="home-connection-note">@note</p>
+        }
+    }
 
     @if (view.UserName is not null)
     {
@@ -111,6 +119,7 @@
         _details.Changed += OnDetailsChanged;
         Watch.Changed += OnWatchChanged;
         Watch.CameBackOnline += OnCameBackOnline;
+        Connection.Changed += OnWatchChanged; // "encrypted" shows at once when the app has moved
         _details.Start();
     }
 
@@ -203,5 +212,6 @@
         _details.Changed -= OnDetailsChanged;
         Watch.Changed -= OnWatchChanged;
         Watch.CameBackOnline -= OnCameBackOnline;
+        Connection.Changed -= OnWatchChanged;
     }
 }

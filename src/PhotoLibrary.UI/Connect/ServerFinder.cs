@@ -21,6 +21,11 @@ namespace PhotoLibrary.UI.Connect;
 /// <para>
 /// <b>A wrong key</b> never changes the address: it sets <see cref="SavedServer.KeyChanged"/>, and the searches end until the person types the address.
 /// </para>
+/// <para>
+/// <b>A server that the phone uses only encrypted</b> (task 5.4d) is looked for at the encrypted port of the announcement (<c>tls</c>), and every
+/// question goes over a connection that only the saved key can open. Nothing is asked over plain HTTP. Here the searches go on after a wrong key: a
+/// stranger who shows one must not keep the phone from finding its real server.
+/// </para>
 /// </summary>
 public sealed class ServerFinder : IDisposable
 {
@@ -160,8 +165,9 @@ public sealed class ServerFinder : IDisposable
     private bool TryStart(bool tellDifferentServer = false)
     {
         // The cheap questions first, outside the lock: they go to other classes.
-        if (_connection.Current is not { PublicKey: { } key, KeyChanged: false } saved
-            || !IsReplaceable(saved.Address)
+        if (_connection.Current is not { PublicKey: { } key } saved
+            || (saved.KeyChanged && !saved.Encrypted)
+            || !IsReplaceable(saved)
             || (!_watch.IsOnTheScreen && !_backup.IsWaitingForServer)
             || _wifi.Read() is not { } wifi)
         {
@@ -194,9 +200,13 @@ public sealed class ServerFinder : IDisposable
         }
     }
 
-    /// <summary>Only "http://a number": the member chose https or a name on purpose, and the app never puts anything weaker in its place.</summary>
-    private static bool IsReplaceable(Uri address) =>
-        address.Scheme == Uri.UriSchemeHttp && address.HostNameType is UriHostNameType.IPv4 or UriHostNameType.IPv6;
+    /// <summary>
+    /// Only a number address, and only plain http or our own encrypted connection: the member chose a name, or https with a certificate that Android
+    /// checks, on purpose, and the app never puts anything weaker in its place.
+    /// </summary>
+    private static bool IsReplaceable(SavedServer saved) =>
+        (saved.Encrypted || saved.Address.Scheme == Uri.UriSchemeHttp)
+        && saved.Address.HostNameType is UriHostNameType.IPv4 or UriHostNameType.IPv6;
 
     private async Task RunAsync(SavedServer saved, byte[] key, WifiNetwork wifi, CancellationTokenSource stop)
     {
@@ -284,12 +294,16 @@ public sealed class ServerFinder : IDisposable
                 // The last look, just before the change. A stop (the server is back at its old address) also counts.
                 stop.ThrowIfCancellationRequested();
                 moved = wifi.Equals(finder._wifi.Read())
-                    && await finder._connection.MoveAsync(saved, new Uri($"http://{ready}/"), CancellationToken.None);
+                    && await finder._connection.MoveAsync(saved, AddressOf(ready), CancellationToken.None);
                 result = moved ? "found" : "found, but the network or the chosen server changed meanwhile";
             }
             else if (wrongProof && copies == 0)
             {
-                await finder._connection.SaveKeyStateAsync(saved, saved.PublicKey, keyChanged: true, CancellationToken.None);
+                if (!saved.KeyChanged)
+                {
+                    await finder._connection.SaveKeyStateAsync(saved, saved.PublicKey, keyChanged: true, CancellationToken.None);
+                }
+
                 result = "another key, nothing changed";
             }
             else
@@ -300,6 +314,8 @@ public sealed class ServerFinder : IDisposable
             finder._log($"Server search: {result}{RefusedText()}");
             return moved;
         }
+
+        private Uri AddressOf(IPEndPoint endPoint) => new($"{(saved.Encrypted ? "https" : "http")}://{endPoint}/");
 
         private async Task ListenAsync(CancellationToken stop)
         {
@@ -379,12 +395,24 @@ public sealed class ServerFinder : IDisposable
                 return;
             }
 
+            if (saved.Encrypted)
+            {
+                if (AnnouncementRules.ReadTlsPort(details!) is not { } port)
+                {
+                    Refuse(Refusal.NotEncrypted);
+                    return;
+                }
+
+                endPoints = [.. endPoints.Select(endPoint => new IPEndPoint(endPoint.Address, port))];
+            }
+
             foreach (var endPoint in endPoints)
             {
                 lock (_lock)
                 {
-                    // The saved address did not answer just now: the normal "is it on?" question looks after it.
-                    if (new Uri($"http://{endPoint}/") == saved.Address || _asked.Contains(endPoint))
+                    // The saved address did not answer just now: the normal "is it on?" question looks after it. An encrypted one is asked all the
+                    // same: perhaps it did answer, with another key, and only this search can say so.
+                    if ((!saved.Encrypted && AddressOf(endPoint) == saved.Address) || _asked.Contains(endPoint))
                     {
                         continue;
                     }
@@ -406,7 +434,7 @@ public sealed class ServerFinder : IDisposable
             await Task.Yield(); // not inside the caller's lock
             try
             {
-                var proof = await finder._question.AskAsync(endPoint, saved.ServerId, key, stop);
+                var proof = await finder._question.AskAsync(endPoint, saved.ServerId, key, stop, overTls: saved.Encrypted);
                 if (proof.Refusal != Refusal.None)
                 {
                     Refuse(proof.Refusal);
@@ -419,7 +447,7 @@ public sealed class ServerFinder : IDisposable
                 }
 
                 // It is our server. Is it ready for use? (No login is sent for this question either.)
-                var info = await finder._connector.ProbeAsync(new Uri($"http://{endPoint}/"), stop, ServerProofQuestion.AnswerLimit);
+                var info = await finder._connector.ProbeAsync(AddressOf(endPoint), stop, ServerProofQuestion.AnswerLimit, saved.Pin);
                 if (info is not { Succeeded: true, Info.ServerId: { } id } || id != saved.ServerId)
                 {
                     Refuse(Refusal.NotReady);
@@ -502,6 +530,7 @@ public sealed class ServerFinder : IDisposable
             Refusal.TooMany => "too many",
             Refusal.WrongProof => "wrong proof",
             Refusal.NotReady => "not ready",
+            Refusal.NotEncrypted => "not encrypted",
             _ => "no proof",
         };
     }

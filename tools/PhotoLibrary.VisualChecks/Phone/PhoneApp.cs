@@ -65,6 +65,13 @@ public sealed class PhoneApp(Adb adb)
         // Always upload: the device may not have what this computer last sent it (see UploadFlagPath).
         File.Delete(UploadFlagPath(repoRoot, device.Serial, release));
 
+        // AdbTarget makes the Install target use this device even when a phone and an emulator are both connected.
+        return await RunDotnetAsync(repoRoot, InstallArguments(device.Serial, release), cancellationToken);
+    }
+
+    /// <summary>Runs <c>dotnet</c> in the repository; gives its last 12 lines.</summary>
+    public static async Task<(bool Ok, string Tail)> RunDotnetAsync(string repoRoot, IEnumerable<string> arguments, CancellationToken cancellationToken)
+    {
         var info = new ProcessStartInfo("dotnet")
         {
             WorkingDirectory = repoRoot,
@@ -73,8 +80,7 @@ public sealed class PhoneApp(Adb adb)
             UseShellExecute = false,
             CreateNoWindow = true,
         };
-        // AdbTarget makes the Install target use this device even when a phone and an emulator are both connected.
-        foreach (var argument in InstallArguments(device.Serial, release))
+        foreach (var argument in arguments)
         {
             info.ArgumentList.Add(argument);
         }

@@ -131,6 +131,16 @@ public static class MauiProgram
             services.GetRequiredService<TimeProvider>(),
             line => Android.Util.Log.Info("PhotoLibrary", line)));
 
+        // The move from the plain address to the encrypted one (task 5.4d), by itself, never in the middle of a backup.
+        services.AddSingleton(services => new EncryptionMove(
+            services.GetRequiredService<ServerConnection>(),
+            services.GetRequiredService<ServerTrust>(),
+            services.GetRequiredService<ServerConnector>(),
+            services.GetRequiredService<ServerStatusWatch>(),
+            () => services.GetRequiredService<BackupController>().Status.IsBusy,
+            services.GetRequiredService<TimeProvider>(),
+            line => Android.Util.Log.Info("PhotoLibrary", line)));
+
         // Photos and videos: the page asks the APP's address (https://0.0.0.1/api/v1/files/...: the server's links stay short,
         // see FileLinks) and the app fetches the file from the chosen server, through the same chain but with no token
         // handler (a signed link needs none). Android's WebView would block a plain-http picture in an https page.
