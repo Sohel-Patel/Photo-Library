@@ -1117,7 +1117,7 @@ Never: type the password in a command, write it in a file, a script, a commit me
 
 ### 8.2 Raise the version code
 
-Open `src/PhotoLibrary.Mobile/PhotoLibrary.Mobile.csproj` and raise `<ApplicationVersion>` by one (it is a whole number; now 6).
+Open `src/PhotoLibrary.Mobile/PhotoLibrary.Mobile.csproj` and raise `<ApplicationVersion>` by one (it is a whole number; now 11).
 Android only installs a higher number and never lets it go down (a test fails if it goes below 6). Change
 `<ApplicationDisplayVersion>` (the text people see, now `0.2`) when you want. Never change `<ApplicationId>`
 (`com.suhel.photos`): a new id is a new app.

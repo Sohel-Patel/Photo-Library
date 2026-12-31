@@ -25,7 +25,7 @@ public class AppSettingsTests
         // code 10 is release 0.5.0 (task 5.2: "What to back up": Camera only or Everything).
         // Raise it with every release; this test fails if it is ever set back.
         Assert.True(int.TryParse(MobileProjectFiles.Setting("ApplicationVersion"), out var code));
-        Assert.True(code >= 10, $"ApplicationVersion is {code}; it must never go below 10.");
+        Assert.True(code >= 11, $"ApplicationVersion is {code}; it must never go below 11.");
     }
 
     [Fact]
