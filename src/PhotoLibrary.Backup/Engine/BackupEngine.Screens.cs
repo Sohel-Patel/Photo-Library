@@ -46,6 +46,11 @@ public sealed partial class BackupEngine
         {
             NotBackedUpAlbums = choice.NotBackedUpAlbums,
             LastRunWasBeforeChoice = lastRun is not null && lastRun.RunId <= runOfAnotherChoice,
+            // "Camera only" with no camera photo: a run may have ended well, but not one photo is safe.
+            LastFullBackup = choice is { Inside: 0, Outside: > 0 }
+                ? null
+                : await _store.LastFullBackupOfTheListAsync(runOfAnotherChoice, cancellationToken),
+            RanByHand = await _store.HasRunByHandOfTheListAsync(cancellationToken),
         };
     }
 

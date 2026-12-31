@@ -4,6 +4,7 @@
 @inject AndroidBackupPermissions Permissions
 @inject BackupController Controller
 @inject IJSRuntime Js
+@inject AutoBackupSwitch Auto
 @using Microsoft.JSInterop
 
 <PageTitle>Set up backup - PhotoLibrary</PageTitle>
@@ -44,6 +45,16 @@
             }
         </section>
     }
+
+    @* The automatic backup comes after the permissions: without them nothing is backed up (task 5.3e). *@
+    <section class="setup-row" data-testid="setup-auto">
+        <h2>@BackupTexts.AutoTitle</h2>
+        <p class="hint" data-testid="setup-auto-text">@BackupSetup.AutomaticTextFor(Auto.IsOn)</p>
+        <label class="backup-radio">
+            <input type="checkbox" role="switch" data-testid="setup-auto-switch" checked="@Auto.IsOn" @onchange="args => Auto.Set(args.Value is true)" />
+            <span>@BackupTexts.AutoSwitch</span>
+        </label>
+    </section>
 </div>
 
 @code {

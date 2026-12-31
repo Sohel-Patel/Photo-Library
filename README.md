@@ -168,11 +168,18 @@ A phone that **updates** from an older version keeps **Everything**, so nothing 
 
 By default the app backs up over **Wi-Fi only**. You can change this on the Backup tab (**Back up over**). Mobile data can cost money, because photos and videos are big.
 
+**Automatic backup.** The phone can also back up new photos by itself. A newly installed app has it on; it starts after you tap **Backup now** once. On a phone that **updates**, it is off: the Backup tab shows **New: automatic backup** with **Turn on**. The switch **Back up new photos by itself** on the Backup tab turns it on or off at any time, and **Backup now** always stays.
+
+- It works **about once a day, not at once**. Android decides when. The PC must be on, and the phone at home on Wi-Fi.
+- The Backup tab always shows **Last full backup**. **Look there once a week**, and before you delete photos from the phone.
+- Some phones stop apps in the background. Then tap **If it does not back up by itself** on the Backup tab and follow the steps.
+- If nothing worked for 5 days while photos wait, the app tells you once. Allow notifications for that.
+
 **"Server is off".** At the top of Photos, Trash and Settings the app shows **Server is on** or **Server is off · last seen …**. "Off" means the phone cannot reach the PC. That is normal when the PC is off, or when you are away from home Wi-Fi. Nothing is lost. Turn on the PC, connect the phone to the home Wi-Fi, and the message goes away by itself (it can take up to half a minute).
 
 **Delete many photos at once.** In the app: press long on a photo, then tap more photos, or keep your finger down and drag over them. While you select, a tap on the name of a month takes the whole month. In the web app: click the small checkbox on a photo (or **Select**), and use Shift+click to select everything in between. Then choose **Delete**. The photos go to the Trash, and a message with **Undo** shows for about 10 seconds. After that you can still restore them from the Trash for 30 days. Update the PC **and** the phones: this needs version 0.4.0 or newer on both.
 
-**The PC must be on** for a backup. Photos you take while the PC is off are backed up the next time you tap **Backup now** with the PC on.
+**The PC must be on** for a backup. Photos you take while the PC is off are backed up later, by the automatic backup or when you tap **Backup now**, with the PC on.
 
 **On the PC** open `http://localhost:5080` in a browser and log in with your own family account to look at your photos. Deleted photos stay in the Trash for 30 days. The admin account does not show photos.
 

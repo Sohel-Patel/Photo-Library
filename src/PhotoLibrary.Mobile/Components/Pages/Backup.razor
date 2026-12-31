@@ -6,6 +6,7 @@
 @inject BackupController Controller
 @inject IBackupSettings Settings
 @inject AndroidBackupPermissions Permissions
+@inject AutoBackupSwitch Auto
 @inject PhotoLibrary.Mobile.PhoneBackup.AppBackupAccount Account
 @inject ServerStatusWatch Watch
 @inject ServerStatusClient StatusApi
@@ -43,6 +44,18 @@
                 {
                     <p class="hint">@reminder.Text</p>
                 }
+            </section>
+        }
+
+        @if (Auto.ShowNote)
+        {
+            <section class="calm-box backup-auto-new" data-testid="backup-auto-new">
+                <h2>@BackupTexts.NewAutoNoteTitle</h2>
+                <p class="hint">@BackupTexts.NewAutoNoteText</p>
+                <div class="backup-note-buttons">
+                    <button type="button" data-testid="backup-auto-turn-on" @onclick="() => AnswerAutoNote(true)">@BackupTexts.TurnOnButton</button>
+                    <button type="button" class="button-secondary" data-testid="backup-auto-not-now" @onclick="() => AnswerAutoNote(false)">@BackupTexts.NotNowButton</button>
+                </div>
             </section>
         }
 
@@ -107,10 +120,57 @@
             <section class="calm-box backup-battery-card" data-testid="backup-battery-card">
                 <h2>@BackupTexts.BatteryHelpTitle</h2>
                 <p class="hint">@BackupTexts.BatteryHelpText</p>
+                <ol class="hint backup-steps" data-testid="backup-battery-steps">
+                    @foreach (var step in Steps)
+                    {
+                        <li>@step</li>
+                    }
+                </ol>
                 <button type="button" class="button-secondary" data-testid="backup-battery-button" @onclick="OpenBatterySettings">@BackupTexts.BatteryHelpButton</button>
                 @if (_batteryNote is not null)
                 {
                     <p class="hint" data-testid="backup-battery-note">@_batteryNote</p>
+                }
+            </section>
+        }
+
+        if (screen.Auto is { } auto)
+        {
+            <section class="backup-card backup-auto" data-testid="backup-auto" data-on="@(auto.On ? "true" : "false")">
+                <h2>@BackupTexts.AutoTitle</h2>
+                <label class="backup-radio">
+                    <input type="checkbox" role="switch" data-testid="backup-auto-switch" checked="@auto.On" @onchange="args => SetAuto(args.Value is true)" />
+                    <span>@BackupTexts.AutoSwitch</span>
+                </label>
+                <p class="hint backup-note" data-testid="backup-auto-text">@auto.Text</p>
+                @if (auto.StartsAfter is not null)
+                {
+                    <p class="hint backup-note" data-testid="backup-auto-starts">@auto.StartsAfter</p>
+                }
+                @if (auto.LastFullLine is not null)
+                {
+                    <p class="backup-last-full" data-testid="backup-last-full">@auto.LastFullLine</p>
+                }
+                @if (auto.WaitingLine is not null)
+                {
+                    <p class="hint backup-note" data-testid="backup-auto-waiting">@auto.WaitingLine</p>
+                }
+                @if (auto.On)
+                {
+                    <details class="backup-help" data-testid="backup-auto-help">
+                        <summary>@BackupTexts.AutoHelpTitle</summary>
+                        <ol class="hint backup-steps">
+                            @foreach (var step in Steps)
+                            {
+                                <li>@step</li>
+                            }
+                        </ol>
+                        <button type="button" class="button-secondary" data-testid="backup-auto-settings" @onclick="OpenBatterySettings">@BackupTexts.BatteryHelpButton</button>
+                        @if (_batteryNote is not null)
+                        {
+                            <p class="hint">@_batteryNote</p>
+                        }
+                    </details>
                 }
             </section>
         }
@@ -254,7 +314,8 @@
 
     private void Build()
     {
-        _screen = BackupScreen.From(Controller.Status, Controller.WhyNotStart(), Permissions.Read(), _room, Time, CultureInfo.CurrentCulture, Controller.Choice);
+        _screen = BackupScreen.From(Controller.Status, Controller.WhyNotStart(), Permissions.Read(), _room, Time, CultureInfo.CurrentCulture, Controller.Choice,
+            new AutoBackupView(Auto.IsOn, Controller.WifiOnly));
 
         // "New: choose what to back up" is shown once, at the first visit that has the card.
         if (!_newNote && _screen.Choice is not null && Controller.ShowNewChoiceNote)
@@ -340,6 +401,21 @@
         {
             _ = InvokeAsync(LoadRoomAsync);
         }
+    }
+
+    private static IReadOnlyList<string> Steps => BackgroundSteps.For(Android.OS.Build.Manufacturer);
+
+    // Off also stops a running automatic backup and removes Android's jobs (AutoBackupSwitch).
+    private void SetAuto(bool on)
+    {
+        Auto.Set(on);
+        Build();
+    }
+
+    private void AnswerAutoNote(bool turnOn)
+    {
+        Auto.AnswerNote(turnOn);
+        Build();
     }
 
     private void StartBackup()

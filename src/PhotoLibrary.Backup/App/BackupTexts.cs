@@ -109,6 +109,44 @@ public static class BackupTexts
     public static string LastBackup(DateTimeOffset ended, TimeProvider time, CultureInfo culture) =>
         $"Last backup {When(ended, time, culture)}";
 
+    // ---------------------------------------------------------------- the automatic backup (task 5.3e)
+
+    public const string AutoTitle = "Automatic backup";
+    public const string AutoSwitch = "Back up new photos by itself";
+
+    public const string AutoOnText =
+        "Your phone tries about once a day, not at once. Android decides when. " +
+        "Your server PC must be on, and your phone at home on Wi-Fi.";
+
+    public const string AutoOnAnyNetworkText =
+        "Your phone tries about once a day, not at once. Android decides when. " +
+        "Your server PC must be on, and your phone must be able to reach it.";
+
+    public const string AutoOffText = "Off. Your photos are backed up only when you tap \"Backup now\".";
+
+    public const string AutoStartsAfterFirst = "It starts after you tap \"Backup now\" once.";
+
+    public const string NewAutoNoteTitle = "New: automatic backup";
+
+    public const string NewAutoNoteText = "Your phone can back up new photos by itself, about once a day. Android decides when.";
+
+    public const string TurnOnButton = "Turn on";
+    public const string NotNowButton = "Not now";
+
+    public const string AutoHelpTitle = "If it does not back up by itself";
+
+    public static string LastFullBackup(DateTimeOffset ended, TimeProvider time, CultureInfo culture) =>
+        $"Last full backup {When(ended, time, culture)}";
+
+    public const string NoFullBackupYet = "Last full backup: none yet";
+
+    public static string WaitingLine(int waiting) => waiting switch
+    {
+        0 => "Nothing is waiting.",
+        1 => "1 item is waiting.",
+        _ => $"{Items(waiting)} are waiting.",
+    };
+
     /// <summary>What the engine is doing, in plain words.</summary>
     public static string Stage(BackupProgress progress)
     {
@@ -161,7 +199,7 @@ public static class BackupTexts
     public const string MoreThanTheRoom =
         "This is more than your server has room for. What fits is sent; then the backup stops and says why.";
 
-    public const string NotificationsOff = "Notifications are off, so you will not see the progress outside the app.";
+    public const string NotificationsOff = "Notifications are off, so you will not see the progress outside the app, and the app cannot tell you when the backup does not work.";
 
     // ---------------------------------------------------------------- the page's buttons and the Wi-Fi setting (task 3.8d)
 
@@ -264,9 +302,7 @@ public static class BackupTexts
     public const string BatteryHelpTitle = "Did your phone stop the backup?";
 
     public const string BatteryHelpText =
-        "Some phones close apps to save battery, even during a backup. To let the backup run with the screen off, allow the app to " +
-        "run in the background. On Oppo, OnePlus and Realme phones (ColorOS): Settings › Apps › PhotoLibrary › Battery usage › " +
-        "\"Allow background activity\". It also helps to lock the app in the recent apps.";
+        "Some phones close apps to save battery, even during a backup. Allow this app to run in the background:";
 
     public const string BatteryHelpButton = "Open battery settings";
 

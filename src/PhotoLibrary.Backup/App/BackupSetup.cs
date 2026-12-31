@@ -48,6 +48,14 @@ public sealed record BackupSetup(string Headline, IReadOnlyList<SetupRow> Rows, 
 
     public const string NotReadyHeadline = "Backup needs a permission before it can start.";
 
+    /// <summary>The setup page's words about the automatic backup (task 5.3e), above the switch.</summary>
+    public const string AutomaticText =
+        "Backup is automatic. After your first \"Backup now\", your phone backs up new photos by itself, about once a day. " +
+        "Not at once: Android decides when.";
+
+    /// <summary>The words above the setup page's switch: they follow it, so an updated phone (off) is not told that backup is automatic.</summary>
+    public static string AutomaticTextFor(bool on) => on ? AutomaticText : BackupTexts.AutoOffText;
+
     public const string PhotosTitle = "Photos and videos";
     public const string LocationTitle = "Location in photos";
     public const string NotificationsTitle = "Notifications";

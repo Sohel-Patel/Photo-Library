@@ -23,6 +23,17 @@ public sealed record BackupCount(string Label, int Count, BackupListKind Opens);
 /// <param name="NotBackedUpLine">What "Camera only" leaves out, or null.</param>
 public sealed record ChoiceCard(BackupChoice Selected, bool Locked, string? LockedNote, string? NotBackedUpLine);
 
+/// <summary>What the Backup tab knows about the automatic backup (task 5.3e).</summary>
+public sealed record AutoBackupView(bool On, bool WifiOnly);
+
+/// <summary>The card "Automatic backup" (task 5.3e). It is always on the tab, so "Last full backup" is always in sight.</summary>
+/// <param name="On">The switch.</param>
+/// <param name="Text">What on or off means, in plain words.</param>
+/// <param name="LastFullLine">"Last full backup yesterday at 21:40"; null only while the phone's list is not read yet.</param>
+/// <param name="WaitingLine">How many wait; null when that is not known.</param>
+/// <param name="StartsAfter">On, but "Backup now" was never tapped; else null.</param>
+public sealed record AutoBackupCard(bool On, string Text, string? LastFullLine, string? WaitingLine, string? StartsAfter);
+
 /// <summary>
 /// What the Backup tab shows, worked out from the controller's <see cref="BackupStatus"/> and the facts around it. Plain C#, so every
 /// rule of the screen is tested on the PC; the Razor page (task 3.8d) only draws these fields.
@@ -57,7 +68,8 @@ public sealed record BackupScreen(
     string? NotificationsNote,
     bool ShowBatteryHelp,
     ChoiceCard? Choice = null,
-    bool NoCameraPhotos = false)
+    bool NoCameraPhotos = false,
+    AutoBackupCard? Auto = null)
 {
     /// <param name="status">The controller's status now.</param>
     /// <param name="whyNotStart">The controller's <see cref="BackupController.WhyNotStart"/> now.</param>
@@ -70,7 +82,8 @@ public sealed record BackupScreen(
         long? roomBytes,
         TimeProvider time,
         CultureInfo culture,
-        BackupChoice choice = BackupChoice.Everything)
+        BackupChoice choice = BackupChoice.Everything,
+        AutoBackupView? auto = null)
     {
         ArgumentNullException.ThrowIfNull(status);
         ArgumentNullException.ThrowIfNull(permissions);
@@ -140,8 +153,19 @@ public sealed record BackupScreen(
             NotificationsNote: permissions.Notifications ? null : BackupTexts.NotificationsOff,
             ShowBatteryHelp: !busy && summary is { LastRunInterrupted: true },
             Choice: card,
-            NoCameraPhotos: noCameraPhotos && checkText is null);
+            NoCameraPhotos: noCameraPhotos && checkText is null,
+            Auto: auto is null ? null : AutoCard(auto, summary, checkText is null && !noCameraPhotos, time, culture));
     }
+
+    private static AutoBackupCard AutoCard(AutoBackupView auto, BackupSummary? summary, bool numbersAreAboutThePhone, TimeProvider time, CultureInfo culture) =>
+        new(
+            auto.On,
+            !auto.On ? BackupTexts.AutoOffText : auto.WifiOnly ? BackupTexts.AutoOnText : BackupTexts.AutoOnAnyNetworkText,
+            summary is null ? null
+                : summary.LastFullBackup is { } full ? BackupTexts.LastFullBackup(full, time, culture)
+                : BackupTexts.NoFullBackupYet,
+            summary is null || !numbersAreAboutThePhone ? null : BackupTexts.WaitingLine(summary.Waiting),
+            auto.On && summary is { RanByHand: false } ? BackupTexts.AutoStartsAfterFirst : null);
 
     private static (string Headline, string? Detail, double? Percent) Running(BackupStatus status)
     {

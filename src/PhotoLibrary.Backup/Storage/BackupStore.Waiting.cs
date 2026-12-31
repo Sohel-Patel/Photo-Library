@@ -30,6 +30,29 @@ public sealed partial class BackupStore
             $"SELECT MAX(EndedUtc) FROM Runs WHERE Result = '{nameof(BackupRunKind.Complete)}' AND ServerId = $server AND UserName = $user COLLATE NOCASE",
             target, cancellationToken);
 
+    /// <summary>
+    /// The same for the server and account the list belongs to now, without the runs up to <paramref name="afterRunId"/> (they were about another
+    /// backup choice). For the Backup tab (task 5.3e).
+    /// </summary>
+    public Task<DateTimeOffset?> LastFullBackupOfTheListAsync(long afterRunId, CancellationToken cancellationToken) =>
+        InGateAsync(async () =>
+        {
+            await using var command = _connection.CreateCommand();
+            command.CommandText =
+                $"SELECT MAX(EndedUtc) FROM Runs WHERE Result = '{nameof(BackupRunKind.Complete)}' AND RunId > $after AND {OfTheList}";
+            command.Parameters.AddWithValue("$after", afterRunId);
+            return await command.ExecuteScalarAsync(cancellationToken) is string text ? ParseDate(text) : (DateTimeOffset?)null;
+        }, cancellationToken);
+
+    /// <summary>True when "Backup now" was tapped for the server and account the list belongs to now.</summary>
+    public async Task<bool> HasRunByHandOfTheListAsync(CancellationToken cancellationToken) =>
+        await ReadDateAsync(
+            $"SELECT MIN(StartedUtc) FROM Runs WHERE StartedBy = '{nameof(RunStarter.ByHand)}' AND {OfTheList}",
+            null, cancellationToken) is not null;
+
+    private const string OfTheList =
+        $"ServerId = (SELECT Value FROM Meta WHERE Key = '{ServerIdKey}') AND UserName = (SELECT Value FROM Meta WHERE Key = '{UserNameKey}') COLLATE NOCASE";
+
     /// <summary>True when "Backup now" was tapped at least once for this server and account.</summary>
     public async Task<bool> HasRunByHandAsync(BackupTarget target, CancellationToken cancellationToken) =>
         await ReadDateAsync(

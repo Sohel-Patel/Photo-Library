@@ -42,6 +42,12 @@ public sealed record BackupSummary(
     /// <summary>The newest backup ran with another choice than the one the numbers are about: its sentence is not shown (task 5.2d).</summary>
     public bool LastRunWasBeforeChoice { get; init; }
 
+    /// <summary>When a run to this server and account last ended with everything backed up, or null (task 5.3e).</summary>
+    public DateTimeOffset? LastFullBackup { get; init; }
+
+    /// <summary>"Backup now" was tapped at least once here: only then does the automatic backup start (question A5).</summary>
+    public bool RanByHand { get; init; }
+
     public int NotAccepted => NotAcceptedType + NotAcceptedRefused;
 
     /// <summary>The name a run gets in the record when the app was closed during it (written by <c>BackupStore.BeginRunAsync</c>).</summary>

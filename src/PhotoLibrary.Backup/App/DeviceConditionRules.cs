@@ -48,6 +48,37 @@ public static class DeviceConditionRules
     public static readonly TimeSpan NotificationMinGap = TimeSpan.FromSeconds(1);
 }
 
+/// <summary>
+/// The steps that let the app work in the background, in the words of the phone's maker (task 5.3e). No app can switch this itself.
+/// </summary>
+public static class BackgroundSteps
+{
+    public const string NeverForceStop = "Do not use \"Force stop\" on PhotoLibrary: the automatic backup then stops until you open the app.";
+
+    /// <param name="manufacturer">Android's own name for the maker: "samsung", "OPPO", "realme", "OnePlus", "Google"...</param>
+    public static IReadOnlyList<string> For(string? manufacturer) => (manufacturer ?? "").Trim().ToUpperInvariant() switch
+    {
+        "SAMSUNG" =>
+        [
+            "Open Settings, then Battery, then \"Background usage limits\".",
+            "Tap \"Never sleeping apps\" and add PhotoLibrary.",
+            NeverForceStop,
+        ],
+        "OPPO" or "REALME" or "ONEPLUS" =>
+        [
+            "Tap \"Open battery settings\" below, then \"Battery usage\".",
+            "Turn on \"Allow background activity\" and \"Allow auto-launch\".",
+            NeverForceStop,
+        ],
+        _ =>
+        [
+            "Tap \"Open battery settings\" below, then look for \"Battery\".",
+            "Choose \"Unrestricted\" or \"Don't optimise\", if your phone has it.",
+            NeverForceStop,
+        ],
+    };
+}
+
 /// <summary>Where the battery help card (shown only after a backup the phone stopped, owner answer 3) sends the person.</summary>
 public enum BatteryHelpTarget
 {

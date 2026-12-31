@@ -12,9 +12,23 @@ public sealed class AutoBackupSwitch(IBackupSettings settings, IAutoBackupPlan p
 
     public bool IsOn => settings.AutoBackup;
 
+    /// <summary>The box "New: automatic backup" (a phone that updated) still waits for an answer.</summary>
+    public bool ShowNote => settings.ShowAutoBackupNote && !settings.AutoBackup;
+
+    /// <summary>"Turn on" or "Not now". Either way the box does not come again.</summary>
+    public void AnswerNote(bool turnOn)
+    {
+        settings.ShowAutoBackupNote = false;
+        if (turnOn)
+        {
+            Set(true);
+        }
+    }
+
     public void Set(bool on)
     {
         settings.AutoBackup = on;
+        settings.ShowAutoBackupNote = false; // the person has seen the switch and used it
         Apply();
         if (!on)
         {

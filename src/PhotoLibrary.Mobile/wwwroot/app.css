@@ -484,6 +484,44 @@ button:disabled {
     margin-top: max(0px, calc(0.75em - 11px));
 }
 
+.backup-auto h2 {
+    margin: 0 0 8px;
+    font-size: 1.05rem;
+}
+
+.backup-auto-new h2 {
+    margin: 0 0 8px;
+    font-size: 1.05rem;
+}
+
+.backup-note-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.backup-note-buttons button {
+    min-height: 44px;
+}
+
+.backup-last-full {
+    margin: 8px 0 0;
+    font-weight: 600;
+}
+
+.backup-steps {
+    margin: 8px 0;
+    padding-left: 24px;
+}
+
+.backup-help summary {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    margin-top: 8px;
+    text-decoration: underline;
+}
+
 .backup-choice-new h2,
 .backup-reminder h2 {
     margin: 0 0 8px;

@@ -188,6 +188,21 @@ public sealed class AutomaticRunTests
     }
 
     [Fact]
+    public async Task TheTabKnowsTheLastFullBackup_OfThisServerAndAccountOnly()
+    {
+        await using var s = await Setup.StartAsync();
+        s.H.AddPhoto("a.jpg", seed: 1);
+        await RunAsync(s);
+
+        var summary = await s.H.Engine.GetSummaryAsync(default);
+        Assert.NotNull(summary.LastFullBackup);
+        Assert.False(summary.RanByHand); // an automatic run is not "Backup now"
+
+        await s.H.Kit.Store.BindTargetAsync(new BackupTarget("another-server", s.H.Target.UserName), default);
+        Assert.Null((await s.H.Engine.GetSummaryAsync(default)).LastFullBackup);
+    }
+
+    [Fact]
     public async Task StoppedByAndroid_LetsTheLocksGo()
     {
         await using var s = await Setup.StartAsync();

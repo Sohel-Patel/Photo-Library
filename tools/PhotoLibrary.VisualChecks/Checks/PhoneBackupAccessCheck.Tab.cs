@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -120,6 +121,7 @@ public sealed partial class PhoneBackupAccessCheck
             ("B10", StepB10LogOutAndChangeServerAsync),
             ("B11", StepB11NotificationOpensTheTabAsync),
             ("B12", StepB12BackupChoiceAsync),
+            ("B13", StepB13AutomaticBackupAsync),
         })
         {
             if (onlySteps.Length > 0 && !onlySteps.Contains(name))
@@ -189,6 +191,8 @@ public sealed partial class PhoneBackupAccessCheck
         {
             Describe(MakePictureWithPlace("PL38b-tab-1.jpg", 511), hasPlace: true, isVideo: false),
             Describe(MakePictureWithoutPlace("PL38b-tab-2.jpg", 512), hasPlace: false, isVideo: false),
+            Describe(MakePictureWithoutPlace("PL38b-tab-3.jpg", 513), hasPlace: false, isVideo: false), // five files with the big one: B6 counts them
+            Describe(MakePictureWithoutPlace("PL38b-tab-4.jpg", 514), hasPlace: false, isVideo: false),
         };
         var big = MakeBigPicture("PL38b-big-2.jpg", 521, BigMegabytes);
         foreach (var file in small.Append(big))
@@ -499,7 +503,12 @@ public sealed partial class PhoneBackupAccessCheck
 
         run.Check(await WaitTextAsync("backup-headline", "was stopped before it ended", 60), $"B9. The headline says the last backup was stopped: \"{await TextOfAsync("backup-headline")}\"");
         run.Check(await d.ExistsAsync("backup-battery-card"), "B9. The battery help card is shown");
-        run.Check(await TextOfAsync("backup-battery-card") is { } card && card.Contains("Did your phone stop the backup?", StringComparison.Ordinal) && card.Contains("Allow background activity", StringComparison.Ordinal), "B9. It explains what to switch on (ColorOS words)");
+        // Task 5.3e: the steps are those of this phone's maker.
+        var maker = (await _adb.RunAsync(["shell", "getprop", "ro.product.manufacturer"], _token)).Trim();
+        var words = maker.ToUpperInvariant() switch { "SAMSUNG" => "Never sleeping apps", "OPPO" or "REALME" or "ONEPLUS" => "Allow background activity", _ => "Unrestricted" };
+        run.Check(await TextOfAsync("backup-battery-card") is { } card && card.Contains("Did your phone stop the backup?", StringComparison.Ordinal)
+            && card.Contains(words, StringComparison.Ordinal) && card.Contains("Force stop", StringComparison.Ordinal),
+            $"B9. It explains what to switch on (the steps for this phone's maker, {maker}: \"{words}\")");
         await d.ShotAsync("B9-battery-card");
 
         await d.TapAsync("[data-testid=backup-battery-button]");
@@ -771,6 +780,9 @@ public sealed partial class PhoneBackupAccessCheck
     /// B11 (owner's review of 3.8d): a REAL tap on the backup notification opens the Backup tab. Once while the app runs in the background
     /// (it was on Settings), once on a cold start (the app process was killed, the "Backup ended" notification is still there).
     /// </summary>
+    /// <summary>Android's "SERVICE_ADJ": "am kill" ends a process only from this rank up.</summary>
+    private const int BackgroundRank = 500;
+
     private async Task StepB11NotificationOpensTheTabAsync()
     {
         var run = _run;
@@ -833,7 +845,22 @@ public sealed partial class PhoneBackupAccessCheck
         await Task.Delay(1500, _token);
         var pid = await _app.ProcessIdAsync(_token);
         await d.CloseViewAsync();
-        // "am kill" ends only a background process and leaves the notifications alone (force-stop would remove them).
+        // "am kill" ends only a background process and leaves the notifications alone (force-stop would remove them). Android ranks the app
+        // as background a few seconds after it left the screen (longer after a backup), and until then it ignores "am kill": wait for the rank.
+        var rank = 0;
+        var waited = Stopwatch.StartNew();
+        while (waited.Elapsed < TimeSpan.FromSeconds(60))
+        {
+            _ = int.TryParse((await QuietShellAsync($"cat /proc/{pid}/oom_score_adj")).Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out rank);
+            if (rank >= BackgroundRank)
+            {
+                break;
+            }
+
+            await Task.Delay(500, _token);
+        }
+
+        run.Check(rank >= BackgroundRank, $"B11. Android ranks the app as a background process (rank {rank}, after {waited.Elapsed.TotalSeconds:0.0} s more)");
         await _adb.RunAsync(["shell", "am", "kill", PhoneApp.PackageId], _token);
         run.Note($"B11. am kill sent to the app process {pid}");
         await Task.Delay(2500, _token);
