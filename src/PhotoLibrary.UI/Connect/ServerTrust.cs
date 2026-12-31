@@ -73,6 +73,15 @@ public sealed class ServerTrust
     /// <summary>The encrypted port that the saved server named with its last yes (task 5.4d), or null.</summary>
     public int? EncryptedPort { get; private set; }
 
+    /// <summary>
+    /// The server at the saved plain address said with its last yes that it accepts only encrypted connections (from version 0.6). Nothing
+    /// private is sent there (<see cref="ServerIdentityHandler"/>): the app moves to the encrypted address first.
+    /// </summary>
+    public bool PlainRefused { get; private set; }
+
+    /// <summary>Set by <see cref="EncryptionMove"/>: tries the move now and ends when that try is over.</summary>
+    public Func<Task>? MoveNow { get; set; }
+
     /// <summary>Raised when another server answered; the text is the message for the person.</summary>
     public event Action<string>? DifferentServerFound;
 
@@ -252,6 +261,7 @@ public sealed class ServerTrust
             {
                 _verified = true;
                 EncryptedPort = result.Info!.HttpsPort;
+                PlainRefused = result.Info.HttpsOnly && saved.Address.Scheme == Uri.UriSchemeHttp && !_connector.MayStayPlain(saved.Address);
             }
         }
 

@@ -210,7 +210,8 @@ public sealed class ServerConnection(IServerStore store)
     /// while this runs, and the ones that are being sent end first, so none is on its way when "encrypted only" is saved.
     /// </summary>
     /// <param name="waitLimit">How long the plain requests may take to end.</param>
-    public async Task<EncryptOutcome> EncryptAsync(SavedServer expected, Uri httpsAddress, CancellationToken waitLimit)
+    /// <param name="seenKey">The key at <paramref name="httpsAddress"/>. Saved only when the phone had none: then it is marked as not checked.</param>
+    public async Task<EncryptOutcome> EncryptAsync(SavedServer expected, Uri httpsAddress, CancellationToken waitLimit, string? seenKey = null)
     {
         if (TryCloseDoor(out _) is not { } ended)
         {
@@ -221,7 +222,16 @@ public sealed class ServerConnection(IServerStore store)
         {
             await ended.WaitAsync(waitLimit);
             if (!await ChangeAsync(
-                    current => current == expected ? current with { Address = httpsAddress, Encrypted = true } : null, CancellationToken.None))
+                    current => current == expected && (current.PublicKey ?? seenKey) is { } key
+                        ? current with
+                        {
+                            Address = httpsAddress,
+                            Encrypted = true,
+                            PublicKey = key,
+                            KeyFromFirstContact = current.KeyFromFirstContact || current.PublicKey is null,
+                        }
+                        : null,
+                    CancellationToken.None))
             {
                 return EncryptOutcome.ServerChanged;
             }

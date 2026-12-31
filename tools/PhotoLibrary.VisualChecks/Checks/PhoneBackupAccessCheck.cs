@@ -336,6 +336,11 @@ public sealed partial class PhoneBackupAccessCheck : IVisualCheck
             await _proxy.DisposeAsync();
         }
 
+        if (_secureProxy is not null)
+        {
+            await _secureProxy.DisposeAsync();
+        }
+
         if (_server is not null)
         {
             await _server.DisposeAsync();

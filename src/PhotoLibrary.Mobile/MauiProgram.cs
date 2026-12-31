@@ -70,9 +70,16 @@ public static class MauiProgram
         services.AddSingleton<ConnectNotice>();
 
         services.AddSingleton(_ => AppNetwork.CreateHandler());
+#if DEBUG
+        // Debug builds only: the phone checks reach their small plain servers at 127.0.0.1 (adb reverse, over the cable).
+        Func<Uri, bool>? mayStayPlain = address => address.IsLoopback;
+#else
+        Func<Uri, bool>? mayStayPlain = null; // no login and no code without encryption
+#endif
         services.AddSingleton(services => new ServerConnector(
             services.GetRequiredService<HttpMessageHandler>(), services.GetRequiredService<HomeNetwork>(), services.GetRequiredService<TimeProvider>(),
-            services.GetRequiredService<ServerConnection>())); // it knows which servers are "encrypted only" (task 5.4c)
+            services.GetRequiredService<ServerConnection>(), // it knows which servers are "encrypted only" (task 5.4c)
+            mayStayPlain));
         services.AddSingleton<ServerTrust>();
 
         // Login and refresh: no token handler in front (they need no token), but the same chain behind it.

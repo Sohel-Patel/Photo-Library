@@ -1,4 +1,6 @@
 using System.Net;
+using System.Text;
+using System.Text.Json;
 
 namespace PhotoLibrary.UI.Connect;
 
@@ -107,10 +109,14 @@ public sealed class HomeNetworkOnlyHandler(HomeNetwork home) : DelegatingHandler
 /// Before anything leaves the app (a password, an access token, a refresh token, even a request for a photo), asks the server
 /// who it is and compares its id: see <see cref="ServerTrust"/>. Another server: nothing is sent and the request fails with
 /// <see cref="DifferentServerException"/>. A request that fails because the server cannot be reached makes the next request
-/// ask again.
+/// ask again. A server that accepts only encrypted connections gets nothing over plain HTTP (<see cref="ServerTrust.PlainRefused"/>).
 /// </summary>
 public sealed class ServerIdentityHandler(ServerTrust trust, ServerConnection connection) : DelegatingHandler
 {
+    /// <summary>What the person reads when the server wants encryption and this phone cannot make it.</summary>
+    public const string PlainRefusedText =
+        "This server accepts only encrypted connections, and this phone cannot make one. Check the server PC and its firewall.";
+
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         await trust.EnsureVerifiedAsync(cancellationToken);
@@ -118,6 +124,23 @@ public sealed class ServerIdentityHandler(ServerTrust trust, ServerConnection co
         // Counted until its answer was read, so the app never moves to the encrypted address while a plain request is on its way (task 5.4d).
         if (ServerKeyRouter.PinOf(request) is not null)
         {
+            return await SendAsync(request, null, cancellationToken);
+        }
+
+        // Not even the refused request goes out: it would carry the password or the token in the open. Move first.
+        if (trust.PlainRefused && request.RequestUri!.Scheme == Uri.UriSchemeHttp)
+        {
+            if (trust.MoveNow is { } move)
+            {
+                await move().WaitAsync(cancellationToken);
+            }
+
+            if (connection.Current is not { } now || !ServerAddressHandler.TryAimAtEncrypted(request, now))
+            {
+                return Refused(request);
+            }
+
+            await trust.EnsureVerifiedAsync(cancellationToken); // the yes above was about the plain address
             return await SendAsync(request, null, cancellationToken);
         }
 
@@ -145,6 +168,16 @@ public sealed class ServerIdentityHandler(ServerTrust trust, ServerConnection co
             }
         }
     }
+
+    /// <summary>The same kind of answer as the server's own "not now" (503): the app waits and keeps its login.</summary>
+    private static HttpResponseMessage Refused(HttpRequestMessage request) => new(HttpStatusCode.ServiceUnavailable)
+    {
+        RequestMessage = request,
+        Content = new StringContent(
+            JsonSerializer.Serialize(new { title = PlainRefusedText, detail = PlainRefusedText, status = 503 }),
+            Encoding.UTF8,
+            "application/problem+json"),
+    };
 
     private async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, PlainRequest? plain, CancellationToken cancellationToken)
     {

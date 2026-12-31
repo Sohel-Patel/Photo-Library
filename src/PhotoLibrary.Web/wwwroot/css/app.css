@@ -550,7 +550,7 @@ input[type=checkbox] {
 
 /* ---- The admin's pages and "Change password" (task 4.6e) ---- */
 
-/* "Phone connections" and the security warnings of the admin's pages (task 5.4g). */
+/* "Phone connections" and the security warnings of the admin's pages (task 5.4). */
 .security-warning p {
     margin: 0 0 0.75rem;
 }
@@ -570,9 +570,26 @@ input[type=checkbox] {
     overflow-wrap: anywhere;
 }
 
-.connection-names {
-    margin: 0.75rem 0 0;
+.web-addresses {
+    list-style: none;
+    margin: 0 0 0.75rem;
+    padding: 0;
     overflow-wrap: anywhere;
+}
+
+/* A finger must hit it: at least 44 px high. */
+.web-addresses a {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+}
+
+.web-qr {
+    display: block;
+    width: 12rem;
+    max-width: 100%;
+    height: auto;
+    image-rendering: pixelated;
 }
 
 /* A calm good-news box (the opposite of .error-box). */

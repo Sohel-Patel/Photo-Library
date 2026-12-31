@@ -24,16 +24,20 @@ else
 }
 
 <h2 class="phone-heading">Open it on your phone</h2>
+<p data-testid="same-day">
+    Phones use the PhotoLibrary app, over an encrypted connection. Every phone needs version 0.6 or newer of the app.
+    When you update this server later, update all phones on the same day.
+</p>
 @if (Wizard.PhoneAddresses is { Addresses.Count: > 0 } phone)
 {
-    <p>On your phone, connect to the same Wi-Fi as this computer and open:</p>
+    <p>Connect the phone to the same Wi-Fi as this computer. In the app, scan the QR code of your invite. If you type the address instead, it is:</p>
     @foreach (var address in phone.Addresses)
     {
         <p class="phone-address" data-testid="phone-address"><strong>@address</strong></p>
     }
     <p class="hint">
-        If the phone cannot open it, the computer's firewall may block the port @phone.Port.
-        Allow it for private networks only.
+        If the app cannot connect, the computer's firewall may block the server's ports (@phone.Port and the encrypted one).
+        Allow them for private networks only.
     </p>
 }
 else if (Wizard.PhoneAddresses is { ListenOnNetwork: false })

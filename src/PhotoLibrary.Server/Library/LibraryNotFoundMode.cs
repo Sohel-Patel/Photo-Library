@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using PhotoLibrary.Contracts.Server;
 using PhotoLibrary.Core.Configuration;
 using PhotoLibrary.Core.Storage;
+using PhotoLibrary.Server.Networking;
 using PhotoLibrary.Server.Setup;
 using Serilog;
 
@@ -75,9 +76,15 @@ public static class LibraryNotFoundMode
     public static void Map(WebApplication app)
     {
         // 503 (not 200 with ServerId = null): the phone app must see "the server is off", never "this is another server".
-        app.MapGet("/api/v1/server/info", (LibraryProblemState state, HttpContext http) =>
+        app.MapGet("/api/v1/server/info", IResult (LibraryProblemState state, HttpContext http) =>
         {
             http.Response.Headers.RetryAfter = state.RecheckSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            // The folder and the steps are for the server PC. From the network, over plain HTTP, only "not working now" (task 5.4).
+            if (PlainHttpGuard.IsPlainFromTheNetwork(http))
+            {
+                return TypedResults.Problem(title: Title, statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
+
             return TypedResults.Json(state.ToResponse(), statusCode: StatusCodes.Status503ServiceUnavailable);
         });
     }

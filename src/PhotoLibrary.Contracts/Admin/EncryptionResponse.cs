@@ -1,19 +1,14 @@
 namespace PhotoLibrary.Contracts.Admin;
 
-/// <summary>Answer of <c>GET /api/v1/admin/encryption</c> (task 5.4g): which phones use an encrypted connection, and the switch.</summary>
-/// <param name="IsRunning">The server's encrypted port answers now.</param>
-/// <param name="OnlyEncrypted">The switch "Only encrypted connections for phones".</param>
-/// <param name="Phones">Every phone that is logged in now. No browsers.</param>
-/// <param name="HttpPort">The normal port: the web page on the server PC is <c>http://localhost:HttpPort</c>.</param>
-public sealed record EncryptionResponse(bool IsRunning, bool OnlyEncrypted, IReadOnlyList<PhoneConnection> Phones, int HttpPort);
+/// <summary>Answer of <c>GET /api/v1/admin/encryption</c> (task 5.4): the phones that still need the update, and where other devices open the web page.</summary>
+/// <param name="PhonesToUpdate">
+/// Logged-in phones whose last login or renewal did not come over an encrypted connection: an app older than 0.6.0 cannot connect any more. No browsers.
+/// </param>
+/// <param name="WebAddresses">
+/// <c>https://address:port/</c> of this server for a browser on another device at home. Empty when encrypted connections do not run.
+/// </param>
+public sealed record EncryptionResponse(IReadOnlyList<PhoneConnection> PhonesToUpdate, IReadOnlyList<string> WebAddresses);
 
 /// <param name="UserName">The member the phone belongs to.</param>
 /// <param name="PhoneName">The name the phone gave itself.</param>
-/// <param name="IsEncrypted">Its last login or renewal came over an encrypted connection.</param>
-public sealed record PhoneConnection(string UserName, string PhoneName, bool IsEncrypted, DateTimeOffset? LastSeenUtc);
-
-/// <summary>Body of <c>PUT /api/v1/admin/encryption</c>.</summary>
-public sealed class SetEncryptedOnlyRequest
-{
-    public bool OnlyEncrypted { get; init; }
-}
+public sealed record PhoneConnection(string UserName, string PhoneName, DateTimeOffset? LastSeenUtc);

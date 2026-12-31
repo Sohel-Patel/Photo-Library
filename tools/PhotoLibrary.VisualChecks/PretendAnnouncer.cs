@@ -19,17 +19,18 @@ public sealed class PretendAnnouncer : IAsyncDisposable
     private readonly byte[] _goodbye;
 
     /// <param name="ownAddress">This PC's address on the home network: the packets go out there.</param>
-    public PretendAnnouncer(IPAddress ownAddress, string name, Guid serverId, int port)
+    public PretendAnnouncer(IPAddress ownAddress, string name, Guid serverId, int port, int? tlsPort = null)
     {
         _socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp) { ExclusiveAddressUse = false };
         _socket.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
         _socket.Bind(new IPEndPoint(ownAddress, Group.Port)); // mDNS programs believe only packets that come from port 5353
         _socket.SetSocketOption(SocketOptionLevel.IP, SocketOptionName.MulticastInterface, IPAddress.HostToNetworkOrder(IndexOf(ownAddress)));
-        _goodbye = Build(name, serverId, ownAddress, port, TimeSpan.Zero);
-        _loop = SayEverySecondAsync(Build(name, serverId, ownAddress, port, TimeSpan.FromSeconds(20)));
+        _goodbye = Build(name, serverId, ownAddress, port, TimeSpan.Zero, tlsPort);
+        _loop = SayEverySecondAsync(Build(name, serverId, ownAddress, port, TimeSpan.FromSeconds(20), tlsPort));
     }
 
-    public static byte[] Build(string name, Guid serverId, IPAddress address, int port, TimeSpan lifetime)
+    /// <param name="tlsPort">The announced encrypted port, or none.</param>
+    public static byte[] Build(string name, Guid serverId, IPAddress address, int port, TimeSpan lifetime, int? tlsPort = null)
     {
         var instance = $"{name}.{MdnsListener.ServiceType}";
         var host = $"{name.ToLowerInvariant()}.local";
@@ -37,7 +38,7 @@ public sealed class PretendAnnouncer : IAsyncDisposable
         var message = new Message { QR = true, AA = true };
         message.Answers.Add(new PTRRecord { Name = MdnsListener.ServiceType, DomainName = instance, TTL = lifetime });
         message.Answers.Add(new SRVRecord { Name = instance, Class = single, Port = (ushort)port, Target = host, TTL = lifetime });
-        message.Answers.Add(new TXTRecord { Name = instance, Class = single, Strings = [$"id={serverId:N}"], TTL = lifetime });
+        message.Answers.Add(new TXTRecord { Name = instance, Class = single, Strings = tlsPort is { } tls ? [$"id={serverId:N}", $"tls={tls}"] : [$"id={serverId:N}"], TTL = lifetime });
         message.Answers.Add(new ARecord { Name = host, Class = single, Address = address, TTL = lifetime });
         return message.ToByteArray();
     }

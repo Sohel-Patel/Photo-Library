@@ -75,7 +75,6 @@ public sealed class AccessLevelTests
         ["POST /api/v1/admin/users/{id:guid}/sign-out"] = AccessPolicies.AdminOnly,
         ["DELETE /api/v1/admin/users/{id:guid}"] = AccessPolicies.AdminOnly,
         ["GET /api/v1/admin/encryption"] = AccessPolicies.AdminOnly,
-        ["PUT /api/v1/admin/encryption"] = AccessPolicies.AdminOnly,
         ["POST /api/v1/admin/new-key-warning/close"] = AccessPolicies.AdminOnly,
         ["GET /api/v1/admin/recovery-code"] = AccessPolicies.AdminOnly,
         ["POST /api/v1/admin/recovery-code"] = AccessPolicies.AdminOnly,

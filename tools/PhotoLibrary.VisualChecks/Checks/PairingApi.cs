@@ -24,7 +24,8 @@ internal sealed class PairingApi(Uri server, DevCredentials credentials) : IDisp
     /// <summary>The device name of this helper's own logins, so the check can tell them from the phone's devices in the database.</summary>
     public const string HelperDeviceName = "PC check helper";
 
-    private readonly HttpClient _http = new() { BaseAddress = server };
+    // The header: a server of check 5.4 treats everything else on this computer as the home network (plain HTTP is then refused).
+    private readonly HttpClient _http = new() { BaseAddress = server, DefaultRequestHeaders = { { "X-Check-On-The-Server-PC", "1" } } };
 
     public async Task<Guid> ServerIdAsync(CancellationToken token) =>
         (await _http.GetFromJsonAsync<ServerInfoResponse>("api/v1/server/info", token))?.ServerId

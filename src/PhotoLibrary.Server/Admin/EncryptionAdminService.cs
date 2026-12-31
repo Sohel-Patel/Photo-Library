@@ -1,9 +1,6 @@
-using System.Net;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Options;
 using PhotoLibrary.Contracts.Admin;
 using PhotoLibrary.Contracts.Auth;
-using PhotoLibrary.Core.Configuration;
 using PhotoLibrary.Data;
 using PhotoLibrary.Server.Auth;
 using PhotoLibrary.Server.Networking;
@@ -11,22 +8,16 @@ using PhotoLibrary.Server.Settings;
 
 namespace PhotoLibrary.Server.Admin;
 
-/// <summary>The admin's part of the encrypted connections (task 5.4g): the phones, the switch, and closing the "new security key" warning.</summary>
+/// <summary>The admin's part of the encrypted connections (task 5.4): the phones to update, the web address, and the "new security key" warning.</summary>
 public sealed class EncryptionAdminService(
     PhotoLibraryDbContext db,
     HttpsEndpoint https,
-    EncryptedOnlySwitch encryptedOnly,
+    PhoneAddressService phoneAddresses,
     ServerSettingsService settings,
     ServerIdentityKey identityKey,
-    IOptions<PhotoLibraryOptions> options,
     TimeProvider time,
     ILogger<EncryptionAdminService> logger)
 {
-    public const string NotRunning = "Encrypted connections are not running on this server, so every phone would be refused. Put that right first.";
-
-    public const string NotFromHere =
-        "Turn this on in the web page on the server PC. On this computer the page would stop working at once.";
-
     public async Task<EncryptionResponse> ReadAsync(CancellationToken cancellationToken)
     {
         // The same phones as the number on the users page: a login that is not revoked and not over, no browsers.
@@ -39,37 +30,20 @@ public sealed class EncryptionAdminService(
             .ToListAsync(cancellationToken);
 
         return new EncryptionResponse(
-            https.Port is not null,
-            encryptedOnly.IsOn,
             [.. phones
+                .Where(p => !(p.LastEncryptedUtc is { } encrypted && encrypted >= (p.LastSeenUtc ?? encrypted)))
                 .Select(p => new PhoneConnection(
                     p.UserName ?? "",
                     p.Name,
-                    p.LastEncryptedUtc is { } encrypted && encrypted >= (p.LastSeenUtc ?? encrypted),
                     p.LastSeenUtc is { } seen ? new DateTimeOffset(DateTime.SpecifyKind(seen, DateTimeKind.Utc)) : null))
-                .OrderBy(p => p.IsEncrypted).ThenBy(p => p.UserName, StringComparer.OrdinalIgnoreCase).ThenBy(p => p.PhoneName, StringComparer.OrdinalIgnoreCase)],
-            options.Value.Port);
+                .OrderBy(p => p.UserName, StringComparer.OrdinalIgnoreCase).ThenBy(p => p.PhoneName, StringComparer.OrdinalIgnoreCase)],
+            WebAddresses());
     }
 
-    /// <summary>Null when done, else why not. Turning it off always works.</summary>
-    /// <param name="remote">The address of the connection.</param>
-    public async Task<string?> SetAsync(bool onlyEncrypted, IPAddress? remote, string? byAdmin, CancellationToken cancellationToken)
-    {
-        if (onlyEncrypted && https.Port is null)
-        {
-            return NotRunning;
-        }
-
-        if (onlyEncrypted && !EncryptedOnlyRule.IsFromThisComputer(remote))
-        {
-            return NotFromHere;
-        }
-
-        await settings.SetEncryptedOnlyAsync(onlyEncrypted, cancellationToken);
-        encryptedOnly.IsOn = onlyEncrypted; // after the database: a failed save changes nothing
-        logger.LogInformation("Admin '{AdminName}' turned 'Only encrypted connections for phones' {State}", byAdmin, onlyEncrypted ? "on" : "off");
-        return null;
-    }
+    private IReadOnlyList<string> WebAddresses() =>
+        https.Port is { } port
+            ? [.. phoneAddresses.Get().Addresses.Select(a => new UriBuilder(Uri.UriSchemeHttps, new Uri(a).Host, port).Uri.AbsoluteUri)]
+            : [];
 
     /// <summary>The admin knows that every phone must be connected again. The warning comes back only when the key changes again.</summary>
     public async Task CloseNewKeyWarningAsync(string? byAdmin, CancellationToken cancellationToken)

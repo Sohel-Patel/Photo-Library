@@ -79,12 +79,17 @@ internal static class ServerSearch
                     // The server also has an encrypted port (task 5.4c): the code must go there. A server that this phone used encrypted before is
                     // never used without it, whatever address the code names.
                     var encrypted = await connector.EncryptAsync(probe, cancellationToken);
-                    if (encrypted.Succeeded || key is null)
+                    if (encrypted.Succeeded)
                     {
-                        return encrypted.Succeeded ? new ServerSearchResult(encrypted, null) : new ServerSearchResult(null, encrypted.Message);
+                        return new ServerSearchResult(encrypted, null);
                     }
 
-                    otherProblem ??= encrypted.Message; // the code has a key: another address may still show it
+                    if (key is null && encrypted.Problem != ConnectProblem.NoEncryption)
+                    {
+                        return new ServerSearchResult(null, encrypted.Message);
+                    }
+
+                    otherProblem ??= encrypted.Message; // another address may still answer encrypted
                     continue;
                 }
 

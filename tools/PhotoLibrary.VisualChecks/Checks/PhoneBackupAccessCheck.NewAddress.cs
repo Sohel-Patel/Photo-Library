@@ -16,9 +16,10 @@ namespace PhotoLibrary.VisualChecks.Checks;
 /// Check 4.9 <b>Part B</b> (task 4.9f): a REAL phone on the REAL home Wi-Fi finds its server again by itself. It lives in this class because it needs the
 /// same phone, the same real backup and the same clean-up as check 3.8.
 /// <para>
-/// The check's own small server (temp folder prefix <c>3.8-</c>, never <c>.devdata</c>) listens on the home network on port 5080 or 5081 (the two test ports with a
-/// firewall rule) and announces itself with real mDNS. Only with <c>PL_CHECK_49_OWNER_PRESENT=1</c>: Windows asks for Administrator ONCE (see
-/// <see cref="AddressChanger"/>), for the firewall rule that the installer would make and for this PC's other address.
+/// The check's own small server (temp folder prefix <c>3.8-</c>, never <c>.devdata</c>) listens on the home network on port 5080 or 5081, with HTTPS
+/// 400 above, and announces itself with real mDNS. The phone types the plain address and so ends up on the encrypted one (HTTPS only). Only with
+/// <c>PL_CHECK_49_OWNER_PRESENT=1</c>: Windows asks for Administrator ONCE (see <see cref="AddressChanger"/>), for the firewall rules that the
+/// installer would make and for this PC's other address.
 /// </para>
 /// <list type="number">
 /// <item>B1 log in over the Wi-Fi; the app saves the server's key.</item>
@@ -26,8 +27,8 @@ namespace PhotoLibrary.VisualChecks.Checks;
 /// <item>B3 the server moves while the app is closed: "Server is on" at most 30 s after the app is opened.</item>
 /// <item>B4 THIS PC gets another IP address, and later its old one again in the middle of a backup: found both times.</item>
 /// <item>B5 battery: no search and no MulticastLock while the server is on; one search a minute while it is off; none after the Home key.</item>
-/// <item>B6 five fakes on the real network: another id, the copied id without a proof, an old proof, a passed-on proof, another key. Each gets only the
-/// proof question, and the saved address never changes.</item>
+/// <item>B6 three fakes on the real network: another id, the copied id without encryption, the copied id with another key. None gets any request at
+/// all, and the saved address never changes.</item>
 /// </list>
 /// </summary>
 public sealed partial class PhoneBackupAccessCheck
@@ -36,7 +37,7 @@ public sealed partial class PhoneBackupAccessCheck
 
     private const int FirstHomePort = 5080;
     private const int SecondHomePort = 5081;
-    private const int RelayedPort = 5091; // the real server while a fake passes the question on to it; the phone never hears of it
+    private const int HttpsAbove = 400; // 5480 and 5481: not the ports of a real installation
 
     /// <summary>Long enough over a fast Wi-Fi that the server can move in the middle.</summary>
     private const int MovingBackupMegabytes = 400;
@@ -124,7 +125,20 @@ public sealed partial class PhoneBackupAccessCheck
     }
 
     private Task<CopyServer> StartHomeServerAsync(int port, bool announce = true) =>
-        CopyServer.StartAsync(_repoRoot, _copy!, ["--ListenOnNetwork", "true", "--AnnounceOnNetwork", announce ? "true" : "false"], _token, port: port);
+        CopyServer.StartAsync(
+            _repoRoot, _copy!,
+            [
+                "--ListenOnNetwork", "true", "--AnnounceOnNetwork", announce ? "true" : "false",
+                "--HttpsPort", (port + HttpsAbove).ToString(CultureInfo.InvariantCulture),
+            ],
+            _token, port: port);
+
+    /// <summary>The encrypted address of the server whose plain port is named ("192.168.1.5:5080").</summary>
+    private static Uri Encrypted(string plainAddress)
+    {
+        var plain = new Uri($"http://{plainAddress}/");
+        return new Uri($"https://{plain.Host}:{plain.Port + HttpsAbove}/");
+    }
 
     /// <summary>The server is off, like after a power cut: no goodbye.</summary>
     private async Task HomeServerOffAsync()
@@ -158,7 +172,7 @@ public sealed partial class PhoneBackupAccessCheck
     private async Task NewAddressStepsAsync()
     {
         await using var changer = await AddressChanger.StartAsync(_run, _repoRoot, _pcAddress, _token);
-        _run.Check(true, $"The firewall rule for the check's server is there (UDP 5353, Private, local subnet); a free address was found ({changer.TestAddress})");
+        _run.Check(true, $"The firewall rule for the check's server is there (Private, local subnet); a free address was found ({changer.TestAddress})");
 
         // After the rule, so Windows has no reason to ask about the firewall.
         await HomeServerOnAsync(FirstHomePort);
@@ -181,15 +195,13 @@ public sealed partial class PhoneBackupAccessCheck
             $"B1. The app is logged in at {_homeAddress} and saved the server's public key");
         _loginsAtTheStart = LoginsSoFar();
 
-        byte[]? oldProof = null;
-        var oldRandom = RandomNumberGenerator.GetBytes(ServerProof.RandomBytes);
         foreach (var (name, step) in new (string, Func<Task>)[]
         {
-            ("B2", async () => oldProof = await StepMoveDuringABackupAsync(oldRandom)),
+            ("B2", StepMoveDuringABackupAsync),
             ("B3", StepMoveWhileTheAppIsClosedAsync),
             ("B4", () => StepRealAddressChangeAsync(changer)),
             ("B5", StepBatteryAsync),
-            ("B6", () => StepFakesAsync(oldRandom, oldProof)),
+            ("B6", StepFakesAsync),
         })
         {
             try
@@ -209,13 +221,13 @@ public sealed partial class PhoneBackupAccessCheck
     /// <summary>The phone has the new address, the server is on, and the login, the key and the page are as before.</summary>
     private async Task<bool> CheckFoundAsync(string label, string address, TimeSpan limit, Stopwatch clock)
     {
-        var expected = $"http://{address}/";
+        var expected = Encrypted(address).AbsoluteUri;
         var found = await UntilAsync(async () => FindServerCheck.SavedText(await SavedSettingsAsync(), "server.address") == expected, limit - clock.Elapsed);
         var on = await UntilAsync(async () => await HomeChipAsync() == "on", TimeSpan.FromSeconds(10));
         var seconds = clock.Elapsed.TotalSeconds;
         if (found && on)
         {
-            _phoneLooksAtPort = new Uri(expected).Port;
+            _phoneLooksAtPort = new Uri($"http://{address}/").Port;
             _serverStops.BackAgain(DateTime.UtcNow);
         }
 
@@ -290,13 +302,13 @@ public sealed partial class PhoneBackupAccessCheck
 
     // ---- B2 ----
 
-    private async Task<byte[]?> StepMoveDuringABackupAsync(byte[] random)
+    private async Task StepMoveDuringABackupAsync()
     {
         _run.Note("---- B2. The server moves to another port in the middle of a backup ----");
         await _adb.RunAsync(["logcat", "-c"], _token);
         if (await StartBigBackupAsync("B2.", "PL49-move.jpg", 491) is not { } big)
         {
-            return null;
+            return;
         }
 
         await HomeServerOffAsync();
@@ -307,11 +319,6 @@ public sealed partial class PhoneBackupAccessCheck
         await WaitEndedAsync("B2.", "Complete");
         CheckSentOnce("B2.", big);
         await SaveScreenAsync("B2-found");
-
-        // A real proof for exactly the address and port where a fake will stand later (B6): the old random number is all that is wrong with it.
-        using var http = new HttpClient();
-        using var answer = await http.PostAsJsonAsync($"http://{_pcAddress}:{SecondHomePort}/api/v1/server/prove", new ServerProofRequest { Random = random }, _token);
-        return await answer.Content.ReadAsByteArrayAsync(_token);
     }
 
     // ---- B3 ----
@@ -427,99 +434,56 @@ public sealed partial class PhoneBackupAccessCheck
 
     // ---- B6 ----
 
-    private async Task StepFakesAsync(byte[] oldRandom, byte[]? oldProof)
+    private async Task StepFakesAsync()
     {
-        _run.Note("---- B6. Five fakes on the real network ----");
+        _run.Note("---- B6. Three fakes on the real network ----");
         var here = IPAddress.Parse(_pcAddress);
         var fakes = new List<PretendFoundServer>();
         var lines = new List<string>();
-        var saved = $"http://{_homeAddress}/";
+        var saved = Encrypted(_homeAddress!).AbsoluteUri;
 
-        async Task<PretendFoundServer> OneAsync(int number, string what, string expected, Guid id, Func<PretendFoundServer> make, bool changesTheNote, int port = SecondHomePort)
+        async Task OneAsync(int number, string what, string expected, Guid id, Func<PretendFoundServer> make, bool changesTheNote, bool announcesTls)
         {
             await using var fake = make();
             fakes.Add(fake);
-            await using var announcer = new PretendAnnouncer(here, $"PhotoLibrary-fake{number}", id, port);
+            await using var announcer = new PretendAnnouncer(here, $"PhotoLibrary-fake{number}", id, SecondHomePort, announcesTls ? SecondHomePort : null);
             await _adb.RunAsync(["logcat", "-c"], _token);
             await _d.TapAsync("[data-testid=server-chip]"); // "check now"
             string? line = null;
             await UntilAsync(async () => (line = (await SearchLinesAsync()).FirstOrDefault(text => text.Contains(expected, StringComparison.Ordinal))) is not null, TimeSpan.FromSeconds(80));
             lines.AddRange(await SearchLinesAsync());
             var settings = await SavedSettingsAsync();
-            var asked = fake.Requests.Count;
-            _run.Check(line is not null && (expected.Contains("other server", StringComparison.Ordinal) ? asked == 0 : asked > 0),
-                $"B6.{number} {what}: refused after {asked} proof question(s) (\"{line ?? string.Join(" | ", await SearchLinesAsync())}\")");
+            _run.Check(line is not null && fake.Requests.Count == 0,
+                $"B6.{number} {what}: refused without a single request (\"{line ?? string.Join(" | ", await SearchLinesAsync())}\", {fake.Requests.Count} requests)");
             _run.Check(FindServerCheck.SavedText(settings, "server.address") == saved && FindServerCheck.SavedText(settings, "server.key") == _homeKey && KeyChangedIsSaved(settings) == changesTheNote,
                 $"B6.{number} The saved address and key are the same as before");
-            return fake;
         }
-
-        // A wrong signature leaves the note "the key changed". The real server at the saved address takes it back at the next app start.
-        async Task RealServerAgainAsync(string label)
-        {
-            await HomeServerOnAsync(FirstHomePort);
-            await _d.RestartAppAsync();
-            _run.Check(await UntilAsync(async () => await HomeChipAsync() == "on" && !KeyChangedIsSaved(await SavedSettingsAsync()), TimeSpan.FromSeconds(60)),
-                $"{label} The real server is back at the saved address: \"Server is on\", the note about the key is gone");
-        }
-
-        await _d.OpenTabAsync("settings");
-        await HomeServerOffAsync();
-        await OneAsync(1, "Another server's id", "1 other server", Guid.NewGuid(), () => new PretendFoundServer(here, _homeServerId, homePort: SecondHomePort), changesTheNote: false);
-        await OneAsync(2, "The copied id, no proof", "1 no proof", _homeServerId, () => new PretendFoundServer(here, _homeServerId, homePort: SecondHomePort), changesTheNote: false);
-
-        // The old proof is a right one, for this very address: only its random number is old.
-        var old = oldProof is null ? null : JsonSerializer.Deserialize<ServerProofResponse>(oldProof, JsonSerializerOptions.Web);
-        using (var key = ECDsa.Create())
-        {
-            key.ImportSubjectPublicKeyInfo(Convert.FromBase64String(_homeKey), out _);
-            _run.Check(old is not null && key.VerifyData(ServerProof.BuildMessage(oldRandom, _homeServerId, here, SecondHomePort, old.StartNumber), old.Signature, HashAlgorithmName.SHA256),
-                "B6.3 The recorded proof was really a right one for this address, port and server");
-        }
-
-        await OneAsync(3, "An old proof played back", "another key", _homeServerId, () => new PretendFoundServer(here, _homeServerId, answer: _ => Task.FromResult(oldProof), homePort: SecondHomePort), changesTheNote: true);
-        await RealServerAgainAsync("B6.3");
-
-        // The real server runs, but not at the saved place; the fake asks IT for the proof.
-        await _d.OpenTabAsync("settings");
-        await HomeServerOffAsync();
-        await HomeServerOnAsync(RelayedPort, announce: false);
-        var relayed = 0;
-        using (var http = new HttpClient())
-        {
-            async Task<byte[]?> PassOnAsync(string question)
-            {
-                using var body = new StringContent(question, System.Text.Encoding.UTF8, "application/json");
-                using var answer = await http.PostAsync($"http://{_pcAddress}:{RelayedPort}/api/v1/server/prove", body, _token);
-                relayed += answer.IsSuccessStatusCode ? 1 : 0;
-                return answer.IsSuccessStatusCode ? await answer.Content.ReadAsByteArrayAsync(_token) : null;
-            }
-
-            await OneAsync(4, "The question passed on to the real server", "another key", _homeServerId, () => new PretendFoundServer(here, _homeServerId, answer: PassOnAsync, homePort: SecondHomePort), changesTheNote: true);
-        }
-
-        _run.Check(relayed > 0, $"B6.4 The real server really signed the passed-on question ({relayed} times), for its own port, not for the fake's");
-        await HomeServerOffAsync();
-        await RealServerAgainAsync("B6.4");
 
         await _d.OpenTabAsync("settings");
         await HomeServerOffAsync();
         using (var stranger = ECDsa.Create(ECCurve.NamedCurves.nistP256))
         {
-            await OneAsync(5, "The copied id and another key", "another key", _homeServerId, () => new PretendFoundServer(here, _homeServerId, stranger, homePort: SecondHomePort), changesTheNote: true);
+            await OneAsync(1, "Another server's id", "1 other server", Guid.NewGuid(),
+                () => new PretendFoundServer(here, _homeServerId, stranger, homePort: SecondHomePort, encrypted: true), changesTheNote: false, announcesTls: true);
+            await OneAsync(2, "The copied id, no encrypted port", "1 not encrypted", _homeServerId,
+                () => new PretendFoundServer(here, _homeServerId, stranger, homePort: SecondHomePort), changesTheNote: false, announcesTls: false);
+            await OneAsync(3, "The copied id and another key", "another key", _homeServerId,
+                () => new PretendFoundServer(here, _homeServerId, stranger, homePort: SecondHomePort, encrypted: true), changesTheNote: true, announcesTls: true);
         }
 
         var box = await _d.WaitAsync("key-changed-box", 10);
         var words = box ? await _d.TextAsync("key-changed-text") : "";
         _run.Check(words.StartsWith("Your server's security key has changed. The app did not connect to it by itself.", StringComparison.Ordinal) && !words.Any(char.IsDigit),
-            $"B6.5 The message is there, without the found address: \"{words}\"");
+            $"B6.3 The message is there, without the found address: \"{words}\"");
         await _d.ShotAsync("B6-key-changed");
-        await RealServerAgainAsync("B6.5");
 
-        var requests = fakes.SelectMany(fake => fake.Requests).ToList();
-        var problems = requests.Select(request => request.Problem()).Where(problem => problem is not null).Distinct().ToList();
-        _run.Check(requests.Count >= 4 && problems.Count == 0,
-            $"B6. The fakes got {requests.Count} requests, every one only the proof question: no login, no photo, nothing else{(problems.Count == 0 ? "" : " (" + string.Join("; ", problems) + ")")}");
+        // The real server is back at the saved address: at the next app start the note about the key is gone.
+        await HomeServerOnAsync(FirstHomePort);
+        await _d.RestartAppAsync();
+        _run.Check(await UntilAsync(async () => await HomeChipAsync() == "on" && !KeyChangedIsSaved(await SavedSettingsAsync()), TimeSpan.FromSeconds(60)),
+            "B6. The real server is back at the saved address: \"Server is on\", the note about the key is gone");
+
+        _run.Check(fakes.Count == 3 && fakes.All(fake => fake.Requests.Count == 0), "B6. The fakes got no request: no login, no photo, nothing");
         _run.Check(lines.Count > 0 && lines.All(FindServerCheck.IsCleanSearchLine), $"B6. The app's {lines.Count} log lines hold only words and small numbers: no address, id or name");
     }
 }

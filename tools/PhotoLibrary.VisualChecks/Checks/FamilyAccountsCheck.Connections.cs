@@ -8,7 +8,7 @@ using PhotoLibrary.Contracts.Auth;
 namespace PhotoLibrary.VisualChecks.Checks;
 
 /// <summary>
-/// Task 5.4g in check 4.6 Part A: "Phone connections" on the Users page, the switch, and closing the "new security key" warning.
+/// Task 5.4 in check 4.6: "Phone connections" on the Users page, and closing the "new security key" warning.
 /// A refused phone on the home network cannot be made here (this server listens on this computer only): the server's own tests do that.
 /// </summary>
 public sealed partial class FamilyAccountsCheck
@@ -32,49 +32,38 @@ public sealed partial class FamilyAccountsCheck
 
     private static ILocator Connection(IPage page, string phone) => page.GetByTestId("connection").Filter(new LocatorFilterOptions { HasText = phone });
 
-    private async Task<bool> OnlyEncryptedOnServerAsync() =>
-        (await _adminApi.GetFromJsonAsync<EncryptionResponse>("api/v1/admin/encryption"))!.OnlyEncrypted;
-
     private async Task ConnectionsAsync(IPage admin, CancellationToken token)
     {
         var run = _run;
-        await LoginAsPhoneAsync(_server, PlainPhone, token);
+        await LoginAsPhoneAsync(_server, PlainPhone, token); // plain, from this computer: the server saves it as not encrypted
         await LoginAsPhoneAsync(new Uri($"https://localhost:{_httpsPort}/"), EncryptedPhone, token);
         await admin.ReloadAsync();
         await admin.GetByTestId("connection-list").WaitForAsync(Opts);
 
-        var plain = (await Connection(admin, PlainPhone).GetByTestId("connection-status").InnerTextAsync()).Trim();
-        var encrypted = (await Connection(admin, EncryptedPhone).GetByTestId("connection-status").InnerTextAsync()).Trim();
-        run.Check(plain == "Not encrypted: update the app" && encrypted == "Encrypted", $"{Tag} the Users page names both phones: \"{plain}\" and \"{encrypted}\"");
-        run.Check((await admin.GetByTestId("only-encrypted-state").InnerTextAsync()).Trim() == "Off" && !await OnlyEncryptedOnServerAsync(),
-            $"{Tag} the switch \"Only encrypted connections for phones\" is off by default");
-        await run.ScreenshotAsync(admin, "A8b-connections-desktop.png", fullPage: true);
+        var status = (await Connection(admin, PlainPhone).GetByTestId("connection-status").InnerTextAsync()).Trim();
+        run.Check(status == "Needs the update" && await Connection(admin, EncryptedPhone).CountAsync() == 0,
+            $"{Tag} the Users page lists only the phone that still needs the update: \"{status}\"");
+        run.Check(await admin.GetByTestId("only-encrypted-button").CountAsync() == 0, $"{Tag} there is no switch any more");
 
-        await admin.GetByTestId("only-encrypted-button").ClickAsync();
-        await admin.GetByTestId("confirm-dialog").WaitForAsync(Opts);
-        var names = await admin.GetByTestId("not-encrypted-names").InnerTextAsync();
-        run.Check(names.Contains($"{_anna.UserName}: {PlainPhone}", StringComparison.Ordinal) && !names.Contains(EncryptedPhone, StringComparison.Ordinal),
-            $"{Tag} before it is turned on, the question names the phones that are not encrypted yet, and only these");
-        run.Note((await admin.GetByTestId("confirm-message").InnerTextAsync()).Trim());
-        await run.ScreenshotAsync(admin, "A8b-question-desktop.png");
-        await admin.GetByTestId("confirm-cancel").ClickAsync();
-        await WaitForDialogGoneAsync(admin);
-        run.Check(!await OnlyEncryptedOnServerAsync(), $"{Tag} Cancel leaves it off");
-
-        await admin.GetByTestId("only-encrypted-button").ClickAsync();
-        await ConfirmAsync(admin);
-        await WaitForTextAsync(admin.GetByTestId("only-encrypted-state"), "On");
-        run.Check(await OnlyEncryptedOnServerAsync(), $"{Tag} \"Turn on\" turns it on");
+        // This server listens on this computer only, so it has no address for another device: a pretend one, to judge the page.
+        await admin.RouteAsync("**/api/v1/admin/encryption", PretendWebAddressAsync);
         await admin.ReloadAsync();
-        await WaitForTextAsync(admin.GetByTestId("only-encrypted-state"), "On");
-        run.Check(true, $"{Tag} on the server PC (localhost, plain HTTP) the page still opens and still says On");
-
-        await admin.GetByTestId("only-encrypted-button").ClickAsync();
-        await ConfirmAsync(admin);
-        await WaitForTextAsync(admin.GetByTestId("only-encrypted-state"), "Off");
-        run.Check(!await OnlyEncryptedOnServerAsync(), $"{Tag} it can be turned off again");
+        await admin.GetByTestId("web-qr").WaitForAsync(Opts);
+        run.Check((await admin.GetByTestId("web-addresses").InnerTextAsync()).Trim() == PretendWebAddress, $"{Tag} the page shows the secure address for other devices, with a QR code");
+        await run.ScreenshotAsync(admin, "A8b-connections-desktop.png", fullPage: true);
+        await admin.UnrouteAsync("**/api/v1/admin/encryption");
 
         await NewKeyWarningAsync(admin);
+    }
+
+    private const string PretendWebAddress = "https://192.168.1.20:5443/";
+
+    private static async Task PretendWebAddressAsync(IRoute route)
+    {
+        var answer = await route.FetchAsync();
+        var body = JsonNode.Parse(await answer.TextAsync())!.AsObject();
+        body["webAddresses"] = new JsonArray(PretendWebAddress);
+        await route.FulfillAsync(new RouteFulfillOptions { Response = answer, Body = body.ToJsonString() });
     }
 
     /// <summary>
@@ -116,15 +105,14 @@ public sealed partial class FamilyAccountsCheck
 
     private async Task ConnectionsPhoneAsync(IPage page)
     {
-        await page.GetByTestId("connections").ScrollIntoViewIfNeededAsync();
-        await page.GetByTestId("only-encrypted-button").TapAsync();
-        await page.GetByTestId("confirm-dialog").WaitForAsync(Opts);
-        await _run.ScreenshotAsync(page, "B6b-only-encrypted-question-phone.png");
-        await InsideScreenAsync(page, page.GetByTestId("confirm-dialog"), "the question about encrypted connections");
-        await InsideScreenAsync(page, page.GetByTestId("confirm-ok"), "its OK button");
+        await page.RouteAsync("**/api/v1/admin/encryption", PretendWebAddressAsync);
+        await page.ReloadAsync();
+        await page.GetByTestId("web-qr").WaitForAsync(Opts);
+        await page.GetByTestId("web-qr").ScrollIntoViewIfNeededAsync();
+        await _run.ScreenshotAsync(page, "B6b-connections-phone.png");
+        await InsideScreenAsync(page, page.GetByTestId("web-qr"), "the QR code of the secure address");
         await SmallButtonsAsync(page, $"{PhoneTag} phone connections");
-        await page.GetByTestId("confirm-cancel").TapAsync();
-        await WaitForDialogGoneAsync(page);
         _run.Check(await NothingSticksOutAsync(page), $"{PhoneTag} phone connections: nothing sticks out to the side");
+        await page.UnrouteAsync("**/api/v1/admin/encryption");
     }
 }

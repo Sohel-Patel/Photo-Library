@@ -85,6 +85,7 @@ public sealed partial class PhoneBackupAccessCheck
     private async Task<(HttpClient Http, DevApi Api)> PcApiForTabAsync()
     {
         var http = new HttpClient { BaseAddress = _server!.Address, Timeout = TimeSpan.FromMinutes(5) };
+        http.DefaultRequestHeaders.Add("X-Check-On-The-Server-PC", "1"); // see check 5.4
         return (http, await DevApi.LoginAsync(http, _credentials, _token));
     }
 

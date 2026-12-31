@@ -209,7 +209,7 @@ public sealed class AppBackupAccountTests
         {
             _http = new HttpClient(this) { BaseAddress = ServerAddressHandler.PlaceholderBase };
             Session = new AuthSession(_http, Tokens, new NoCrossTabLock(), TimeProvider.System, client: LoginClients.Phone);
-            _trust = new ServerTrust(Connection, new ServerConnector(this, new HomeNetwork(new NoNames()), TimeProvider.System));
+            _trust = new ServerTrust(Connection, new ServerConnector(this, new HomeNetwork(new NoNames()), TimeProvider.System, mayStayPlain: _ => true));
             _watch = new ServerStatusWatch(Connection, _trust, Session, new NoLastSeen(), TimeProvider.System);
         }
 

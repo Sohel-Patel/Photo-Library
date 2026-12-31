@@ -66,6 +66,7 @@ internal static class TestServerFactory
 
             builder.ConfigureTestServices(services =>
             {
+                services.AddSingleton<IStartupFilter, FromAddress>(); // without it every request would be "from the network"
                 services.AddSingleton<IVideoFrameReader>(new FakeVideoFrameReader());
                 configureServices?.Invoke(services);
             });

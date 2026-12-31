@@ -22,6 +22,9 @@ public enum ConnectProblem
 
     /// <summary>The phone used this server encrypted before, and it does not answer that way now.</summary>
     NotEncryptedAnyMore,
+
+    /// <summary>No encrypted connection is possible, and the app does not begin with a plain one (from version 0.6).</summary>
+    NoEncryption,
 }
 
 /// <summary>The result of looking at an address: the server's answer, or the problem with a message for the person.</summary>
@@ -64,6 +67,14 @@ public static class ConnectTexts
     /// <summary>The phone used an encrypted connection with this server before. There is no "connect anyway".</summary>
     public const string NotEncryptedAnyMore = "This server used an encrypted connection before. It does not answer with one now.";
 
+    /// <summary>The server says it accepts only encrypted connections, but cannot make one now.</summary>
+    public const string ServerCannotEncrypt =
+        "This server cannot make an encrypted connection now. Open PhotoLibrary in the web browser on the server PC to see why.";
+
+    /// <summary>A server from before the encrypted connection.</summary>
+    public const string ServerHasNoEncryption =
+        "This server is too old: it has no encrypted connection. Update PhotoLibrary on the server PC, then try again.";
+
     /// <summary>At start, another server answers at the saved address.</summary>
     public static string NotTheServerYouLoggedInTo(Uri address) =>
         $"The server at {address.Authority} is not the one you logged in to. Connect again to choose a server.";
@@ -83,6 +94,7 @@ public sealed class ServerConnector
 
     private readonly HttpClient _http;
     private readonly HomeNetwork _home;
+    private readonly Func<Uri, bool>? _mayStayPlain;
     private readonly TimeProvider _time;
     private readonly ServerConnection? _connection;
 
@@ -91,8 +103,14 @@ public sealed class ServerConnector
     /// Knows which servers this phone used encrypted before. Without it (some tests) this class knows of none; <see cref="ServerConnection"/> then still
     /// refuses to save a plain address for them.
     /// </param>
-    public ServerConnector(HttpMessageHandler network, HomeNetwork home, TimeProvider time, ServerConnection? connection = null)
+    /// <param name="mayStayPlain">
+    /// Which addresses may be used without encryption. None given (the release app): no address. The Debug app says "this phone itself"
+    /// (127.0.0.1), where the phone checks put their small plain servers with <c>adb reverse</c>: that never leaves the cable.
+    /// </param>
+    public ServerConnector(
+        HttpMessageHandler network, HomeNetwork home, TimeProvider time, ServerConnection? connection = null, Func<Uri, bool>? mayStayPlain = null)
     {
+        _mayStayPlain = mayStayPlain;
         _home = home;
         _connection = connection;
         _http = new HttpClient(new HomeNetworkOnlyHandler(home) { InnerHandler = network }, disposeHandler: false)
@@ -102,6 +120,9 @@ public sealed class ServerConnector
         };
         _time = time;
     }
+
+    /// <summary>May the app talk to this address without encryption? See the constructor.</summary>
+    public bool MayStayPlain(Uri address) => _mayStayPlain?.Invoke(address) == true;
 
     /// <summary>
     /// Reads what the person typed and asks the server there. When the server also has an encrypted port, the result is the encrypted address
@@ -133,7 +154,8 @@ public sealed class ServerConnector
     /// never the plain address.</item>
     /// <item>The phone knows the key from its login (task 4.9d): the encrypted port must show this key.</item>
     /// <item>The phone knows no key: it saves the one it sees (question H8). It says so in Settings.</item>
-    /// <item>The encrypted port does not answer (an old server, a firewall) and the phone never used it: the plain address stays, as before.</item>
+    /// <item>The encrypted port does not answer (an old server, a firewall): a problem. The app does not log in or send a code without
+    /// encryption (<see cref="MayStayPlain"/> is the exception for the checks).</item>
     /// </list>
     /// </summary>
     public async Task<ConnectResult> EncryptAsync(ConnectResult found, CancellationToken cancellationToken)
@@ -161,14 +183,14 @@ public sealed class ServerConnector
 
         if (https is null)
         {
-            return found;
+            return Plain(found, found.Info.HttpsOnly ? ConnectTexts.ServerCannotEncrypt : ConnectTexts.ServerHasNoEncryption);
         }
 
         var known = KnownKeyOf(id);
         var key = known ?? await ReadKeyAsync(https, cancellationToken);
         if (key is null)
         {
-            return found; // it does not answer there: plain, as before
+            return Plain(found, PairingTexts.NoEncryptedAnswer(https));
         }
 
         var encrypted = await ProbeAsync(https, cancellationToken, ServerTrust.QuestionTimeout, key);
@@ -176,9 +198,13 @@ public sealed class ServerConnector
         {
             { Succeeded: true, Info.ServerId: { } shown } when shown == id => encrypted with { KeyIsNew = known is null },
             { Problem: ConnectProblem.WrongKey } => encrypted,
-            _ => found,
+            _ => Plain(found, PairingTexts.NoEncryptedAnswer(https)),
         };
     }
+
+    /// <summary>There is no encrypted way to this server: the plain answer counts only where a plain connection is allowed.</summary>
+    private ConnectResult Plain(ConnectResult found, string problem) =>
+        MayStayPlain(found.Address!) ? found : Failed(ConnectProblem.NoEncryption, problem, found.Address);
 
     /// <summary>The https address of the same computer, or null when the server named no usable port.</summary>
     public static Uri? EncryptedAddress(Uri plain, int? httpsPort) =>

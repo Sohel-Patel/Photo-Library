@@ -61,6 +61,15 @@ public class PinnedHandlerFileTests
         Assert.Matches(new Regex(@"new ServerConnector\([\s\S]{0,260}GetRequiredService<ServerConnection>\(\)"), MobileProjectFiles.Read("MauiProgram.cs"));
     }
 
+    [Fact]
+    public void ReleaseApp_NeverMayUseAPlainConnection_AndTheDebugAppOnlyToItself()
+    {
+        var source = MobileProjectFiles.Read("MauiProgram.cs").ReplaceLineEndings("\n");
+
+        Assert.Matches(new Regex(@"#if DEBUG\n[^\n]*\n\s*Func<Uri, bool>\? mayStayPlain = address => address\.IsLoopback;\n#else\n\s*Func<Uri, bool>\? mayStayPlain = null;"), source);
+        Assert.Matches(new Regex(@"new ServerConnector\([\s\S]{0,400}mayStayPlain\)\)"), source);
+    }
+
     private static List<string?> FilesWith(string text) =>
         [.. Directory.EnumerateFiles(MobileProjectFiles.Folder, "*.cs", SearchOption.AllDirectories)
             .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal)

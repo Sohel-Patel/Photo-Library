@@ -75,6 +75,9 @@ internal sealed class FakeServer(FakeTimeProvider deviceClock) : HttpMessageHand
     /// <summary>The encrypted port that <c>server/info</c> names (task 5.4), or null.</summary>
     public int? HttpsPort { get; set; }
 
+    /// <summary>The server says that it accepts only encrypted connections (from version 0.6).</summary>
+    public bool HttpsOnly { get; set; }
+
     /// <summary>Addresses (<c>host:port</c>) with an encrypted connection, and the key that the computer there shows (see <c>PretendTls</c>).</summary>
     public Dictionary<string, byte[]> EncryptedAt { get; } = [];
 
@@ -333,7 +336,7 @@ internal sealed class FakeServer(FakeTimeProvider deviceClock) : HttpMessageHand
                     ServerId: StorageFolder is null
                         ? null // like the real server: no id in setup mode
                         : ServerIdByHost.TryGetValue(request.RequestUri.Authority, out var hostId) ? hostId : ServerId,
-                    HttpsPort: HttpsPort));
+                    HttpsPort: HttpsPort, HttpsOnly: HttpsOnly));
 
             case "/api/v1/devices/pair":
                 var pair = await request.Content!.ReadFromJsonAsync<PairRequest>(cancellationToken);

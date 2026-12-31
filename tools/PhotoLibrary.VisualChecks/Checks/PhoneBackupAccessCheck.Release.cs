@@ -95,6 +95,21 @@ public sealed partial class PhoneBackupAccessCheck
 
     private static Func<ScreenNode, bool> WordsStartWith(string text) => n => n.Text.StartsWith(text, StringComparison.Ordinal);
 
+    private LinkProxy? _secureProxy;
+
+    /// <summary>
+    /// The Release app begins only with HTTPS: the server gets an encrypted port, and a second go-between carries it to the phone. The app is still
+    /// typed the plain address and moves over by itself.
+    /// </summary>
+    private async Task UseHttpsForTheReleaseAppAsync()
+    {
+        var tlsPort = PublishedServer.FindFreePort();
+        await RestartServerAsync(["--HttpsPort", tlsPort.ToString(CultureInfo.InvariantCulture)]);
+        _secureProxy = new LinkProxy(LinkProxy.FindFreePort()) { Target = tlsPort };
+        _secureProxy.Start();
+        await _d.LinkAsync(tlsPort, _secureProxy.Port); // the phone calls it by the port that the server names
+    }
+
     private async Task<bool> ScreenHasAsync(Func<ScreenNode, bool> match) => (await ScreenAsync()).Any(match);
 
     private async Task TapAtAsync(ScreenNode node)
@@ -157,6 +172,7 @@ public sealed partial class PhoneBackupAccessCheck
 
         await _d.CloseViewAsync();
         await _app.StopAsync(_token);
+        await UseHttpsForTheReleaseAppAsync();
         await _app.UninstallIfInstalledAsync(_token);
         var (installed, tail) = await PhoneApp.InstallAsync(_repoRoot, _adb, _token, release: true);
         run.Check(installed, "R1. The RELEASE app builds and installs (-c Release; Debug was removed first: the two are signed differently)");
@@ -296,7 +312,7 @@ public sealed partial class PhoneBackupAccessCheck
             return;
         }
 
-        _proxy.MaxBytesPerSecondToServer = 3 * Megabyte;
+        _secureProxy!.MaxBytesPerSecondToServer = 3 * Megabyte; // the app sends over the encrypted connection
         await TapAtAsync(start);
         var stop = await WaitScreenNodeAsync(Words("Stop"), 40);
         run.Check(stop is not null, "R4. A real tap on \"Backup now\": the Stop button appears");
@@ -329,7 +345,7 @@ public sealed partial class PhoneBackupAccessCheck
         await AssertNothingHeldAsync("R4 (Stop)", askTheApp: false);
 
         // Again, with no speed limit: it ends complete.
-        _proxy.MaxBytesPerSecondToServer = 0;
+        _secureProxy.MaxBytesPerSecondToServer = 0;
         if (await FindInViewAsync(n => n.HasPlace && n.Text == "Backup now" && n.Enabled, 20) is { } again)
         {
             await TapAtAsync(again);

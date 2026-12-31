@@ -38,9 +38,9 @@ internal sealed class AdminStub : HttpMessageHandler
     /// <summary>What <c>GET admin/recovery-code</c> answers (task 4.10).</summary>
     public bool HasRecoveryCode { get; set; } = true;
 
-    /// <summary>What <c>GET admin/encryption</c> answers (task 5.4g).</summary>
+    /// <summary>What <c>GET admin/encryption</c> answers (task 5.4).</summary>
     public PhotoLibrary.Contracts.Admin.EncryptionResponse Encryption { get; set; } = new(
-        true, false, [new("Ben", "Ben's phone", false, null), new("Anna", "Anna's phone", true, null)], 5090);
+        [new("Ben", "Ben's phone", null)], ["https://192.168.1.20:5443/"]);
 
     public List<string> Warnings { get; set; } = [];
 
@@ -93,12 +93,6 @@ internal sealed class AdminStub : HttpMessageHandler
             {
                 Content = JsonContent.Create(new { title = "One or more validation errors occurred.", status = 400, errors = new Dictionary<string, string[]> { [field.Field] = [field.Message] } }),
             };
-        }
-
-        if (request.Method == HttpMethod.Put && path == "/api/v1/admin/encryption")
-        {
-            Encryption = Encryption with { OnlyEncrypted = JsonDocument.Parse(LastBody!).RootElement.GetProperty("onlyEncrypted").GetBoolean() };
-            return new HttpResponseMessage(HttpStatusCode.NoContent);
         }
 
         if (request.Method == HttpMethod.Post && path == "/api/v1/admin/new-key-warning/close")

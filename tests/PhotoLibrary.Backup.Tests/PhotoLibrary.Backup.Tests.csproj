@@ -29,6 +29,7 @@
   <!-- The helpers that start a real test server, shared with the Server tests (linked, not copied). -->
   <ItemGroup>
     <Compile Include="..\PhotoLibrary.Server.Tests\TestServerFactory.cs" Link="Shared\TestServerFactory.cs" />
+    <Compile Include="..\PhotoLibrary.Server.Tests\FromAddress.cs" Link="Shared\FromAddress.cs" />
     <Compile Include="..\PhotoLibrary.Server.Tests\RealConfigFileGuard.cs" Link="Shared\RealConfigFileGuard.cs" />
     <Compile Include="..\PhotoLibrary.Server.Tests\Auth\ApiTestServer.cs" Link="Shared\ApiTestServer.cs" />
     <Compile Include="..\PhotoLibrary.Server.Tests\Logging\ServerLogFiles.cs" Link="Shared\ServerLogFiles.cs" />

@@ -1,8 +1,8 @@
 # Check 4.9 Part B (task 4.9f): gives THIS PC another address on the home network for a few minutes, and puts everything back.
 # Started by the check as Administrator (one prompt). Never run it by hand, and never on the PC with the family's server.
 #
-# It does only these fixed things: (1) a firewall rule for the check's own server, with the same limits as the installer's rule "PhotoLibrary
-# discovery"; (2) a fixed address instead of the automatic one (DHCP); (3) back to automatic; (4) the rule is removed. The check says WHEN with empty
+# It does only these fixed things: (1) two firewall rules with one name for the check's own server program (the announcement, and TCP for its
+# ports), with the same limits as the installer's rules; (2) a fixed address instead of the automatic one (DHCP); (3) back to automatic; (4) the rules are removed. The check says WHEN with empty
 # files in -Folder (change, back, end). If the check ends, crashes or takes too long, everything is put back without being asked.
 param(
     [Parameter(Mandatory)][int]$InterfaceIndex,
@@ -84,6 +84,7 @@ try {
 
     New-NetFirewallRule -DisplayName $ruleName -Direction Inbound -Protocol UDP -LocalPort 5353 -Program $ServerProgram -Action Allow -Profile Private -RemoteAddress LocalSubnet | Out-Null
     $ruleMade = $true
+    New-NetFirewallRule -DisplayName $ruleName -Direction Inbound -Protocol TCP -Program $ServerProgram -Action Allow -Profile Private -RemoteAddress LocalSubnet | Out-Null
     Write-Note 'ready' ($before | ConvertTo-Json -Compress)
 
     if (Wait-Note 'change' $started.AddMinutes($MaxMinutes)) {

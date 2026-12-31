@@ -1,6 +1,8 @@
 using System.Net;
+using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using PhotoLibrary.Contracts.Server;
@@ -62,12 +64,14 @@ public sealed class PretendFoundServer : IAsyncDisposable
     private readonly Func<string, Task<byte[]?>>? _answer;
     private readonly byte[] _startNumber = RandomNumberGenerator.GetBytes(ServerProof.StartNumberBytes);
     private readonly Task _loop;
+    private readonly X509Certificate2? _certificate;
 
     /// <param name="calledAs">The address the phone calls it by (the emulator reaches this computer as 10.0.2.2).</param>
     /// <param name="answer">Gets the body of a proof question and gives the body of the answer.</param>
     /// <param name="homePort">Listen on this port for the whole home network (the firewall must allow it).</param>
-    public PretendFoundServer(IPAddress calledAs, Guid serverId, ECDsa? signWith = null, Func<string, Task<byte[]?>>? answer = null, int? homePort = null)
+    public PretendFoundServer(IPAddress calledAs, Guid serverId, ECDsa? signWith = null, Func<string, Task<byte[]?>>? answer = null, int? homePort = null, bool encrypted = false)
     {
+        _certificate = encrypted ? CertificateOf(signWith ?? throw new ArgumentNullException(nameof(signWith))) : null;
         _listener = homePort is { } port ? new TcpListener(IPAddress.Any, port) : new TcpListener(IPAddress.Loopback, 0);
         _answer = answer;
         _calledAs = calledAs;
@@ -97,6 +101,15 @@ public sealed class PretendFoundServer : IAsyncDisposable
         _listener.Stop();
         await _loop;
         _stop.Dispose();
+        _certificate?.Dispose();
+    }
+
+    /// <summary>A certificate of the fake's own key, like a stranger would make one. Windows wants the key from a PFX.</summary>
+    private static X509Certificate2 CertificateOf(ECDsa key)
+    {
+        var request = new CertificateRequest("CN=PhotoLibrary", key, HashAlgorithmName.SHA256);
+        using var made = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+        return X509CertificateLoader.LoadPkcs12(made.Export(X509ContentType.Pkcs12), null);
     }
 
     private async Task RunAsync()
@@ -123,7 +136,15 @@ public sealed class PretendFoundServer : IAsyncDisposable
             {
                 using var limit = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
                 limit.CancelAfter(TimeSpan.FromSeconds(10));
-                var stream = client.GetStream();
+                Stream stream = client.GetStream();
+                await using var tls = _certificate is null ? null : new SslStream(stream);
+                if (tls is not null)
+                {
+                    // A phone that knows the real server's key ends this handshake: no request comes through.
+                    await tls.AuthenticateAsServerAsync(new SslServerAuthenticationOptions { ServerCertificate = _certificate }, limit.Token);
+                    stream = tls;
+                }
+
                 if (await ReadAsync(stream, limit.Token) is not { } request)
                 {
                     return;
@@ -142,7 +163,8 @@ public sealed class PretendFoundServer : IAsyncDisposable
                 await stream.WriteAsync(Encoding.ASCII.GetBytes(head), limit.Token);
                 await stream.WriteAsync(body ?? [], limit.Token);
             }
-            catch (Exception exception) when (exception is IOException or OperationCanceledException or SocketException or ObjectDisposedException or HttpRequestException)
+            catch (Exception exception) when (exception is IOException or OperationCanceledException or SocketException or ObjectDisposedException or HttpRequestException
+                or System.Security.Authentication.AuthenticationException)
             {
                 // The phone went away (or the real server did not answer the fake that passes the question on).
             }

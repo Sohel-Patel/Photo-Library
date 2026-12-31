@@ -167,7 +167,7 @@ public sealed class HttpsTests : IAsyncLifetime
             await server.StartAsync();
 
             Assert.Null((await server.InfoAsync()).HttpsPort);
-            Assert.Contains(await WarningsAsync(server), w => w.Contains($"port {server.HttpsPort} is used by another program", StringComparison.Ordinal));
+            Assert.Contains(await WarningsAsync(server), w => w.StartsWith($"No phone can connect. Another program uses port {server.HttpsPort}.", StringComparison.Ordinal));
         }
         finally
         {
@@ -201,14 +201,16 @@ public sealed class HttpsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task HttpsSwitchedOff_HasNoHttps_AndNoWarning()
+    public async Task HttpsPortZero_HasNoHttps_AndTheAdminIsToldHowToPutItRight()
     {
         var server = Server();
 
         await server.StartAsync("--HttpsPort", "0");
 
         Assert.Null((await server.InfoAsync()).HttpsPort);
-        Assert.Empty(await WarningsAsync(server));
+        var warning = Assert.Single(await WarningsAsync(server));
+        Assert.StartsWith("No phone can connect.", warning);
+        Assert.EndsWith("then restart the server PC.", warning);
     }
 
     [Fact]
@@ -304,21 +306,15 @@ public sealed class HttpsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task SwitchCanBeTurnedOn_OnTheServerPc_WhileHttpsRuns()
+    public async Task ThePhonesPage_GivesNoWebAddress_WhenTheServerListensOnlyOnThisPc()
     {
         var server = await Server().StartAsync();
         await SetUpAsync(server);
         using var admin = await AdminClientAsync(server);
 
-        using var on = await admin.PutAsJsonAsync("api/v1/admin/encryption", new { onlyEncrypted = true });
-        on.EnsureSuccessStatusCode();
-        await server.KillAsync();
-        await server.StartAsync();
-
-        // This computer: plain HTTP still works, and the choice survived the restart.
         var now = await admin.GetFromJsonAsync<PhotoLibrary.Contracts.Admin.EncryptionResponse>("api/v1/admin/encryption");
-        Assert.True(now!.OnlyEncrypted);
-        Assert.True(now.IsRunning);
+
+        Assert.Empty(now!.WebAddresses); // nothing on the network could open it
     }
 
     [Fact]
@@ -374,7 +370,7 @@ public sealed class HttpsTests : IAsyncLifetime
         await server.StartAsync("--HttpsPort", $"{server.HttpPort}");
 
         Assert.Null((await server.InfoAsync()).HttpsPort);
-        Assert.Contains(await WarningsAsync(server), w => w.Contains($"port {server.HttpPort} is already the normal port of this server", StringComparison.Ordinal));
+        Assert.Contains(await WarningsAsync(server), w => w.Contains($"HttpsPort and Port are both {server.HttpPort}", StringComparison.Ordinal));
         Assert.Contains("The server runs without encrypted connections", server.Log);
     }
 
@@ -401,7 +397,7 @@ public sealed class HttpsTests : IAsyncLifetime
 
         Assert.Equal((5443, 5443), (options.Port, options.HttpsPort)); // HttpsPort comes from the program's own defaults
         Assert.Null(https.Port);
-        Assert.Contains("port 5443 is already the normal port of this server", https.Problem);
+        Assert.Contains("No phone can connect. HttpsPort and Port are both 5443", https.Problem);
     }
 
     [Theory]
@@ -424,7 +420,7 @@ public sealed class HttpsTests : IAsyncLifetime
     {
         var folder = Path.GetDirectoryName(typeof(HttpsTests).Assembly.Location)!;
 
-        Assert.Contains("\"HttpsPort\": 0", File.ReadAllText(Path.Combine(folder, "appsettings.Development.json")));
+        Assert.Contains("\"HttpsPort\": 5444", File.ReadAllText(Path.Combine(folder, "appsettings.Development.json")));
         Assert.Contains("\"HttpsPort\": 5443", File.ReadAllText(Path.Combine(folder, "appsettings.json")));
     }
 

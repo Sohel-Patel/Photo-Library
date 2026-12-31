@@ -83,7 +83,7 @@ public sealed class AddressChangeTests
         {
             _server = new HttpMessageInvoker(new ForwardingHandler(() => h.Server.Http));
             var home = new HomeNetwork(new NoNames());
-            var trust = new ServerTrust(Connection, new ServerConnector(this, home, TimeProvider.System));
+            var trust = new ServerTrust(Connection, new ServerConnector(this, home, TimeProvider.System, mayStayPlain: _ => true));
             Http = new HttpClient(ServerHandlers.Create(Connection, home, trust, this))
             {
                 BaseAddress = ServerAddressHandler.PlaceholderBase,

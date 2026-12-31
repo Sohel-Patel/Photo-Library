@@ -243,7 +243,7 @@ public sealed class BackgroundStartTests
         {
             S = setup;
             Connection = new ServerConnection(new ServerStore(server));
-            var trust = new ServerTrust(Connection, new ServerConnector(this, new HomeNetwork(new NoNames()), TimeProvider.System));
+            var trust = new ServerTrust(Connection, new ServerConnector(this, new HomeNetwork(new NoNames()), TimeProvider.System, mayStayPlain: _ => true));
             Session = new AuthSession(new HttpClient(this) { BaseAddress = new Uri("https://192.168.1.20:5443/") }, Tokens, new NoCrossTabLock(), TimeProvider.System);
             _start = new BackgroundStart(
                 Connection, trust, Session, S.Account, S.Controller, S.Permissions, S.Device, S.Settings,

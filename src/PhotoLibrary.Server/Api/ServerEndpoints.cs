@@ -107,6 +107,6 @@ internal static class ServerEndpoints
         var serverName = await settings.GetServerNameAsync(cancellationToken);
         var serverId = await settings.GetServerIdAsync(cancellationToken); // made at start (ServerIdHostedService)
         return TypedResults.Ok(new ServerInfoResponse(
-            AppVersion.ProductName, AppVersion.Short, setupDone, ServerName: serverName, ServerId: serverId, HttpsPort: https.Port));
+            AppVersion.ProductName, AppVersion.Short, setupDone, ServerName: serverName, ServerId: serverId, HttpsPort: https.Port, HttpsOnly: true));
     }
 }

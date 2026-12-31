@@ -90,7 +90,7 @@ internal sealed class ConnectTestApp : IDisposable
         Recorder = new RecordingHandler { InnerHandler = Network };
         Home = new HomeNetwork(Resolver);
         Connection = new ServerConnection(ServerStore);
-        Connector = new ServerConnector(Network, Home, Clock, Connection);
+        Connector = new ServerConnector(Network, Home, Clock, Connection, mayStayPlain: _ => AllowPlain);
         Trust = new ServerTrust(Connection, Connector);
         Session = new AuthSession(NewClient(), TokenStore, new NoCrossTabLock(), Clock, () => 0, PhotoLibrary.Contracts.Auth.LoginClients.Phone); // the phone app's session
         Switcher = new ServerSwitcher(Connection, Connector, Session);
@@ -98,6 +98,12 @@ internal sealed class ConnectTestApp : IDisposable
         Pairing = new PhonePairing(Connection, Connector, Home, Switcher, Session);
         Invite = new PhoneInvite(Connection, Connector, Home, Switcher, Session);
     }
+
+    /// <summary>
+    /// May the app talk without encryption? True for most tests: their pretend server has no encrypted port, like the check servers that the
+    /// Debug app reaches at 127.0.0.1. False is the release app.
+    /// </summary>
+    public bool AllowPlain { get; set; } = true;
 
     public FakeTimeProvider Clock { get; } = new(new DateTimeOffset(2026, 12, 7, 10, 0, 0, TimeSpan.Zero));
 

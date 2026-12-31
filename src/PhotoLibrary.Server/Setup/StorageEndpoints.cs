@@ -18,7 +18,7 @@ internal static class SetupModeEndpoints
         var api = app.MapGroup("/api/v1");
 
         api.MapGet("/server/info", () => TypedResults.Ok(
-            new ServerInfoResponse(AppVersion.ProductName, AppVersion.Short, SetupDone: false, StorageReady: false)));
+            new ServerInfoResponse(AppVersion.ProductName, AppVersion.Short, SetupDone: false, StorageReady: false, HttpsOnly: true)));
 
         api.MapGet("/setup/state", (IOptions<PhotoLibraryOptions> options, IOptions<AuthOptions> auth) =>
             TypedResults.Ok(new SetupStateResponse(

@@ -108,19 +108,19 @@ The server has its own secret key. The phone uses it to know your server again. 
 
 ### Encrypted connections
 
-New versions of the app talk to the server over an encrypted connection by themselves. In the app, **Settings** shows **Connection: encrypted**.
+Everything between your devices and the PC is encrypted (HTTPS). There is no switch and nothing to set up.
 
-On the PC, the admin sees every phone on the **Users** page, under **Phone connections**: **Encrypted**, or **Not encrypted: update the app**. When every phone has been encrypted for 14 days, turn on **Only encrypted connections for phones**:
-
-- A phone with an old app can then not connect until its app is updated. Its login and its photos stay.
-- The web page opens only on the server PC (`http://localhost:5080`, with your port). Other computers at home get a short message.
-- You can turn it off again at any time on the server PC.
+- **Phones.** The app (version 0.6 or newer) makes the encrypted connection by itself. In the app, **Settings** shows **Connection: encrypted**. An older app cannot connect any more: it says **Update the app**. Its login and its photos stay.
+- **Update the PC and every phone on the same day.** Until a phone has the new app, it cannot back up.
+- **The PC itself.** Open `http://localhost:5080` (with your port), as before.
+- **Other computers, tablets and phone browsers at home.** Open the secure address that starts with `https://`. The admin sees it, also as a QR code, on the **Users** page under **Phones that still need the update**. If you type the plain `http://` address instead, the page tells you the secure one. The browser shows a warning that the connection is not private. This is because your server makes its own security certificate, and no company has checked it. The connection is still encrypted. Go on only at home, on your own Wi-Fi: choose **Advanced**, then **Continue** or **Proceed**.
+- **If no phone can connect**, open the web page on the PC and log in as the admin: the **Users** page says why and how to put it right.
 
 ## 4. Add your family (and yourself)
 
 Nobody can make an account without an invite. The admin makes one invite for each person, on the PC. Do this for every family member, and for yourself.
 
-1. On the PC, open `http://localhost:5080` and log in with the **admin** account. The top bar shows **Users**, **Invites**, **Report** and **Password**.
+1. On the PC, open `http://localhost:5080` and log in with the **admin** account. (On another computer at home, use the secure `https://` address: part 3, "Encrypted connections".) The top bar shows **Users**, **Invites**, **Report** and **Password**.
 2. Click **Invites**. You can type a note in the box **Who is it for?**, for example the person's name, so you remember whose invite it is. Click **Make an invite**.
 3. The page shows a **QR code**, the addresses and the minutes left. The person goes on with part 5 on their own phone.
 4. For the next person, click **Make another invite**. A new invite hides the code of the one before (a code cannot be shown again), so let each person scan before you make the next one.
@@ -250,6 +250,8 @@ The port is `5080`. To change it:
 ## 11. Updating
 
 **From version 0.2.0 or newer:** run a newer `PhotoLibrary-Setup-<version>.exe`. It replaces the program and keeps your settings and photos. If some videos showed a grey box instead of a picture, the pictures appear by themselves some minutes after the update (reload the page). For the phone, open the newer APK file: the app is updated and keeps its login.
+
+**Updating to 0.6.0 or newer: update the PC and every phone on the same day.** The server now accepts only encrypted connections from the network. A phone with an older app says **Update the app** and backs up nothing until you open the new APK on it. It keeps its login and its photos, and changes to the encrypted connection by itself (part 3, "Encrypted connections").
 
 **After updating to 0.3.0 or newer (from an older version):** update the PC **and** every phone, then **open the app once on each phone** at home, with the PC on. The phone gets the server's key then. Only after that can it find the PC at a new address by itself.
 

@@ -14,8 +14,9 @@ using PhotoLibrary.Server.Auth;
 namespace PhotoLibrary.Server.Networking;
 
 /// <summary>
-/// The second port, for encrypted connections (task 5.4b). The HTTP port stays exactly as it was. HTTPS is only "on" when the port could
+/// The second port, for encrypted connections (task 5.4): the only way for phones and other devices. HTTPS is only "on" when the port could
 /// be taken AND a certificate could be made from the library's key; in every other case the server runs without it and says why.
+/// Plain HTTP is not opened to the network then (see <see cref="PlainHttpGuard"/>).
 /// </summary>
 public sealed class HttpsEndpoint(IOptions<PhotoLibraryOptions> options, ILogger<HttpsEndpoint> logger) : IDisposable
 {
@@ -33,7 +34,7 @@ public sealed class HttpsEndpoint(IOptions<PhotoLibraryOptions> options, ILogger
             ? Contracts.Server.ServerKeyInLink.BuildAddress(certificate.PublicKey.ExportSubjectPublicKeyInfo(), port)
             : null;
 
-    /// <summary>Why HTTPS is off although the config asks for it, in words for the admin. Null when it is on, or switched off.</summary>
+    /// <summary>Why HTTPS is off, and how to put it right, in words for the admin. Null when it is on.</summary>
     public string? Problem { get; private set; }
 
     /// <summary>Called while Kestrel is set up, before the key is loaded. False: nothing is listened on.</summary>
@@ -42,14 +43,15 @@ public sealed class HttpsEndpoint(IOptions<PhotoLibraryOptions> options, ILogger
         var settings = options.Value;
         if (settings.HttpsPort == 0)
         {
+            Problem = NoPhones("Encrypted connections are switched off (HttpsPort is 0 in the config file). Remove that line");
+            logger.LogWarning("HttpsPort is 0: encrypted connections are off, so no phone and no browser on another device can connect");
             return false;
         }
 
         // A server that already used this number for its normal port before the update must still start.
         if (settings.HttpsPort == settings.Port)
         {
-            Problem = $"Encrypted connections are off: port {settings.HttpsPort} is already the normal port of this server. "
-                + "Choose another number for HttpsPort in the config file.";
+            Problem = NoPhones($"HttpsPort and Port are both {settings.HttpsPort} in the config file. Choose another number for HttpsPort");
             logger.LogError(
                 "HttpsPort and Port are both {Port}. The server runs without encrypted connections. Choose another HttpsPort in the config file",
                 settings.HttpsPort);
@@ -59,7 +61,7 @@ public sealed class HttpsEndpoint(IOptions<PhotoLibraryOptions> options, ILogger
         // Kestrel would stop the whole server for a port that another program uses, so it is tried first.
         if (IsTaken(settings.HttpsPort, settings.ListenOnNetwork))
         {
-            Problem = $"Encrypted connections are off: port {settings.HttpsPort} is used by another program.";
+            Problem = NoPhones($"Another program uses port {settings.HttpsPort}. Close that program, or choose another HttpsPort in the config file");
             logger.LogError(
                 "Port {Port} (HttpsPort) is used by another program. The server runs without encrypted connections",
                 settings.HttpsPort);
@@ -85,13 +87,13 @@ public sealed class HttpsEndpoint(IOptions<PhotoLibraryOptions> options, ILogger
         catch (CryptographicException ex)
         {
             logger.LogError(ex, "The certificate for encrypted connections cannot be made. The server runs without them");
-            Problem = "Encrypted connections are off: the certificate cannot be made. The server's log says why.";
+            Problem = NoPhones("The certificate for encrypted connections cannot be made (the server's log says why). Put that right");
             return;
         }
 
         if (_certificate is null)
         {
-            Problem = "Encrypted connections are off: another server is already running on this library.";
+            Problem = NoPhones("Another PhotoLibrary server is already running on this library. Stop it");
             logger.LogError("Another server already uses this library for encrypted connections. This one runs without them");
         }
         else
@@ -105,9 +107,12 @@ public sealed class HttpsEndpoint(IOptions<PhotoLibraryOptions> options, ILogger
     {
         if (_listeningPort is not null)
         {
-            Problem = "Encrypted connections are off: the server's security key file cannot be used.";
+            Problem = NoPhones(@"The server's security key file cannot be used. Copy data\server-identity.key back from your copy of the library");
         }
     }
+
+    /// <summary>Without HTTPS no phone can connect (plain HTTP is never opened again), so every reason says that first and ends with the way out.</summary>
+    private static string NoPhones(string whyAndWhatToDo) => $"No phone can connect. {whyAndWhatToDo}, then restart the server PC.";
 
     public void Dispose() => _certificate?.Dispose();
 
@@ -144,8 +149,6 @@ public static class HttpsSetup
     {
         services.AddSingleton<HttpsEndpoint>();
         services.AddSingleton<AdminWarnings>();
-        services.AddSingleton<EncryptedOnlySwitch>();
-        services.AddHostedService<EncryptedOnlyHostedService>(); // after the database
         services.AddHttpContextAccessor();
         services.AddScoped<RequestConnection>();
         services.AddOptions<KestrelServerOptions>()

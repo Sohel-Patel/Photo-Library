@@ -13,15 +13,17 @@ namespace PhotoLibrary.VisualChecks.Checks;
 /// same phone, the same Release screen reading and the same clean-up as check 3.8.
 /// <para>
 /// The emulator reaches this PC at 10.0.2.2. The plain port goes through a <see cref="LinkProxy"/> that writes down every plain request ("the network
-/// recording"); the encrypted port goes straight to the check's own server. So one plain request too many after the move is seen.
+/// recording"); the encrypted port goes straight to the check's own server. So one plain request too many after the move is seen. The go-between is a
+/// program on this PC, so the server is told to treat its requests as the home network (<c>PretendConnectionsAreFromTheNetwork</c>, Debug only).
 /// </para>
 /// <list type="number">
-/// <item>H1 to H8, once with the REAL app 0.4.1 and once with the REAL app 0.5.0 (the files of the GitHub releases): log in, back up, use the updated
-/// server with the old app, install the new app over it, update the server, move, restart, a copied library, a copy without its key file.</item>
+/// <item>H1 to H8, once with the REAL app 0.4.1 and once with the REAL app 0.5.0 (the files of the GitHub releases): log in, back up, update the server
+/// (the old app is refused with "Update the app" and keeps its login), install the new app over it while the server has no HTTPS, then with HTTPS:
+/// move, restart, a copied library, a copy without its key file.</item>
 /// <item>H9 to H12 with the Debug app, which can be given made-up announcements: a typed address, a download (H12, task 5.4f), the server at another
 /// address, a fake server.</item>
 /// </list>
-/// "The old server" is today's server with <c>HttpsPort 0</c>: for a phone that is the same as a server from before task 5.4.
+/// The server "of today" for the old app is this server with <c>HttpsPort 0</c> and without the pretend setting: the old app sees what it saw before.
 /// </summary>
 public sealed partial class PhoneBackupAccessCheck
 {
@@ -63,13 +65,21 @@ public sealed partial class PhoneBackupAccessCheck
     {
         _copy = StorageCopy.CreateEmpty(StorageCopy.DefaultParent, StorageCopy.PrefixOfCheck54);
         _encryptionCopies.Add(_copy);
-        _server = await StartServerAsync(https: false);
+        _server = await StartServerAsync(https: false, fromTheNetwork: false); // the accounts are made on the server PC
         using var http = new HttpClient { BaseAddress = _server.Address };
         await CheckAccounts.SetUpAsync(http, _credentials, ServerName, _token);
     }
 
-    private Task<CopyServer> StartServerAsync(bool https) =>
-        CopyServer.StartAsync(_repoRoot, _copy!, ["--HttpsPort", https ? _httpsPort.ToString(CultureInfo.InvariantCulture) : "0"], _token, port: _httpPort);
+    /// <param name="fromTheNetwork">The go-between counts as the home network: plain HTTP gets only what an updated server still answers there.</param>
+    private Task<CopyServer> StartServerAsync(bool https, bool fromTheNetwork = true, params string[] more) =>
+        CopyServer.StartAsync(
+            _repoRoot, _copy!,
+            [
+                "--HttpsPort", https ? _httpsPort.ToString(CultureInfo.InvariantCulture) : "0",
+                "--PretendConnectionsAreFromTheNetwork", fromTheNetwork ? "true" : "false",
+                .. more,
+            ],
+            _token, port: _httpPort);
 
     private async Task StopServerAsync()
     {
@@ -78,10 +88,10 @@ public sealed partial class PhoneBackupAccessCheck
         _stoppedServers.Add(_server);
     }
 
-    private async Task RestartServerAsync(bool https)
+    private async Task RestartServerAsync(bool https, bool fromTheNetwork = true)
     {
         await StopServerAsync();
-        _server = await StartServerAsync(https);
+        _server = await StartServerAsync(https, fromTheNetwork);
         _serverStops.BackAgain(DateTime.UtcNow);
     }
 
@@ -139,6 +149,7 @@ public sealed partial class PhoneBackupAccessCheck
 
         var newApk = await BuildNewReleaseAppAsync();
         await RestartServerWithNewLibraryAsync();
+        await RestartServerAsync(https: false, fromTheNetwork: false); // the server of today
 
         // ---- H1 the family phone of today ----
         await _d.CloseViewAsync();
@@ -156,26 +167,42 @@ public sealed partial class PhoneBackupAccessCheck
         run.Check(installed.Contains($"versionName={version[..3]}", StringComparison.Ordinal), $"H1 {version}: the old app is logged in and has a backup list");
         var logins = CountRequests("POST", "/api/v1/auth/login");
 
-        // ---- H2 the server is updated first: the old app keeps working ----
+        // ---- H2 the server is updated first: the old app is refused, with words, and keeps its login ----
         await RestartServerAsync(https: true);
-        await OpenAppAgainAsync();
-        run.Check(await WaitScreenNodeAsync(Words("Photos"), 40) is not null && await WaitScreenNodeAsync(n => n.Text == "Server is on", 60) is not null, $"H2 {version}: the old app with the updated server: \"Server is on\", still logged in");
+        await _app.StopAsync(_token);
+        await _app.OpenFromLauncherAsync(_token);
+        await WaitProcessAsync();
+        run.Check(await WaitScreenNodeAsync(n => n.Text.Contains("Update the app", StringComparison.Ordinal), 60) is not null, $"H2 {version}: the old app with the updated server says \"Update the app\" ({await ScreenWordsAsync()})");
+        await SaveScreenAsync($"H2-{version}-update-the-app");
         var second = await PushToCameraAsync($"PL54-{version}-2.jpg", 702);
-        await BackUpByScreenAsync();
-        await WaitForServerAsync($"H2 {version} (old app, updated server)", second);
+        await TapWordsAsync("Backup");
+        if (await FindInViewAsync(n => n.HasPlace && n.Text == "Backup now" && n.Enabled, 20) is { } backupNow)
+        {
+            await TapAtAsync(backupNow);
+        }
 
-        // ---- H3 the new app over the old one, with a server that has no HTTPS yet ----
+        await Task.Delay(TimeSpan.FromSeconds(20), _token);
+        run.Note($"H2 {version}: the Backup tab of the old app says: {await ScreenWordsAsync()}");
+        await SaveScreenAsync($"H2-{version}-backup-tab");
+        run.Check(!ServerFingerprints().Contains(second.Sha) && CountRequests("POST", "/api/v1/uploads") == 1, $"H2 {version}: nothing is sent: photo 2 waits on the phone");
+        run.Check(!await ScreenHasAsync(n => n.IsField && n.Password), $"H2 {version}: no login page: the login is kept");
+
+        // ---- H3 the new app over the old one, with a server whose HTTPS cannot run ----
         await RestartServerAsync(https: false);
         await _app.StopAsync(_token);
         await _adb.RunAsync(["install", "-r", newApk], _token);
         await _adb.RunAsync(["logcat", "-c"], _token);
+        _proxy!.ClearRecording();
         await _app.OpenFromLauncherAsync(_token);
         await WaitProcessAsync();
         run.Check(await WaitScreenNodeAsync(Words("Photos"), 40) is not null, $"H3 {version}: the new app over it opens Photos, no login");
+        run.Check(await WaitScreenNodeAsync(n => n.Text.Contains("accepts only encrypted connections", StringComparison.Ordinal), 60) is not null, $"H3 {version}: Photos says why nothing loads ({await ScreenWordsAsync()})");
+        await SaveScreenAsync($"H3-{version}-photos");
         await OpenSettingsByScreenAsync();
-        run.Check(await FindInViewAsync(n => n.Text == "Connection: not encrypted yet", 30) is not null, $"H3 {version}: an old server: Settings says \"Connection: not encrypted yet\"");
-        run.Check(await WaitScreenNodeAsync(n => n.Text == "Server is on", 30) is not null, $"H3 {version}: and \"Server is on\": the phone is not locked out by its update");
+        run.Check(await FindInViewAsync(n => n.Text == "Connection: not encrypted yet", 30) is not null, $"H3 {version}: Settings says \"Connection: not encrypted yet\"");
         await SaveScreenAsync($"H3-{version}-not-encrypted-yet");
+        var plain = ForbiddenPlainRequests(_proxy.Recording);
+        run.Check(plain.Count == 0, $"H3 {version}: the new app sent nothing private over plain HTTP, only \"who are you?\"{(plain.Count == 0 ? "" : ": " + string.Join(" | ", plain.Take(5)))}");
 
         // ---- H4 the server is updated: the phone moves by itself ----
         await RestartServerAsync(https: true);
@@ -189,6 +216,7 @@ public sealed partial class PhoneBackupAccessCheck
         await BackUpByScreenAsync();
         await WaitForServerAsync($"H4 {version} (over HTTPS)", third);
         AssertNoPlainRequest($"H4 {version}");
+        await WaitForServerAsync($"H4 {version} (the photo that waited since H2)", second);
 
         // ---- H5 the app is killed and started again ----
         await _app.StopAsync(_token);
@@ -330,6 +358,7 @@ public sealed partial class PhoneBackupAccessCheck
     {
         var run = _run;
         await RestartServerWithNewLibraryAsync();
+        await RestartServerAsync(https: false, fromTheNetwork: false);
         if (!await FreshInstallAsync("for the stopped downloads"))
         {
             return;
@@ -350,7 +379,10 @@ public sealed partial class PhoneBackupAccessCheck
         }
 
         _cameraFiles.Add($"/sdcard/Download/{name}"); // when a step fails
-        await LogInAsync(PhoneAddress);
+
+        // The Debug app uses plain HTTP only to "this phone itself": the go-between is reached over the cable.
+        await _d.LinkAsync(_proxy!.Port, _proxy.Port);
+        await LogInAsync($"127.0.0.1:{_proxy.Port}");
         run.Check(await OpenFirstPhotoAsync(), "H14 the photo opens");
 
         try
@@ -425,8 +457,7 @@ public sealed partial class PhoneBackupAccessCheck
         var run = _run;
         await StopServerAsync();
         _proxy!.Target = _httpPort;
-        _server = await CopyServer.StartAsync(
-            _repoRoot, _copy!, ["--HttpsPort", _httpsPort.ToString(CultureInfo.InvariantCulture), "--PairingAddresses:0", $"http://{PhoneAddress}"], _token, port: _httpPort);
+        _server = await StartServerAsync(https: true, fromTheNetwork: true, "--PairingAddresses:0", $"http://{PhoneAddress}");
         if (!await FreshInstallAsync("for the QR code"))
         {
             return;

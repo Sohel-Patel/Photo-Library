@@ -21,6 +21,10 @@ namespace PhotoLibrary.Contracts.Server;
 /// The port for encrypted connections (task 5.4), on the same address. Null when the server has none running (switched off, the port
 /// is taken, no usable key, setup mode). Older phones ignore it.
 /// </param>
+/// <param name="HttpsOnly">
+/// True for every server since version 0.6.0: from the network it takes private requests only over an encrypted connection. The app then never
+/// sends a password, a code or a login to it over plain HTTP, also while the encrypted port does not work. False or missing: an older server.
+/// </param>
 public sealed record ServerInfoResponse(
     string Name, string Version, bool SetupDone, bool StorageReady = true, string? ServerName = null, Guid? ServerId = null,
-    int? HttpsPort = null);
+    int? HttpsPort = null, bool HttpsOnly = false);

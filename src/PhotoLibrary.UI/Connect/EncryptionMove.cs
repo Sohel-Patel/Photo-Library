@@ -11,8 +11,13 @@ namespace PhotoLibrary.UI.Connect;
 /// only a server with the saved key gets this question. A right answer: the new address, "encrypted" and the mark are saved in one step.
 /// </para>
 /// <para>
-/// <b>When it does not work</b> (a firewall, an old server) nothing changes: the phone stays on plain HTTP, the server stays "on", and the app tries again
-/// at the next <see cref="ServerStatusWatch.FreshLook"/> or when the server was away and is back.
+/// <b>A server that accepts only encrypted connections</b> (from version 0.6, <see cref="ServerTrust.PlainRefused"/>): nothing is sent plain any
+/// more, so the move does not wait for a backup. A phone without a saved key cannot read it over plain HTTP there; it takes the key it sees on
+/// the encrypted port, as at a typed address (<see cref="SavedServer.KeyFromFirstContact"/>).
+/// </para>
+/// <para>
+/// <b>When it does not work</b> (a firewall, an old server) nothing changes: the server stays "on", and the app tries again
+/// at the next <see cref="ServerStatusWatch.FreshLook"/> or when the server was away and is back. An old server is still used over plain HTTP.
 /// </para>
 /// </summary>
 public sealed class EncryptionMove : IDisposable
@@ -48,6 +53,7 @@ public sealed class EncryptionMove : IDisposable
         _time = time;
         _log = log;
 
+        trust.MoveNow = TryNow;
         trust.Answered += OnAnswered;
         watch.FreshLook += TryAgainLater;
         watch.CameBackOnline += OnNews;
@@ -60,6 +66,7 @@ public sealed class EncryptionMove : IDisposable
 
     public void Dispose()
     {
+        _trust.MoveNow = null;
         _trust.Answered -= OnAnswered;
         _watch.FreshLook -= TryAgainLater;
         _watch.CameBackOnline -= OnNews;
@@ -93,12 +100,23 @@ public sealed class EncryptionMove : IDisposable
         }
     }
 
+    // A request waits for the encrypted connection (the server takes nothing else).
+    private Task TryNow()
+    {
+        TryStart();
+        lock (_lock)
+        {
+            return LastTry;
+        }
+    }
+
     private void TryStart()
     {
-        if (_connection.Current is not { Encrypted: false, KeyChanged: false, PublicKey: { } key } saved
+        if (_connection.Current is not { Encrypted: false, KeyChanged: false } saved
+            || (saved.PublicKey is null && !_trust.PlainRefused)
             || saved.Address.Scheme != Uri.UriSchemeHttp
             || ServerConnector.EncryptedAddress(saved.Address, _trust.EncryptedPort) is not { } https
-            || _isBackupRunning()) // still due: the answer after the backup starts it
+            || MustWaitForBackup()) // still due: the answer after the backup starts it
         {
             return;
         }
@@ -118,16 +136,18 @@ public sealed class EncryptionMove : IDisposable
 
             _due = false;
             _running = true;
-            LastTry = Task.Run(() => RunAsync(saved, key, https));
+            LastTry = Task.Run(() => RunAsync(saved, https));
         }
     }
 
-    private async Task RunAsync(SavedServer saved, string key, Uri https)
+    private bool MustWaitForBackup() => _isBackupRunning() && !_trust.PlainRefused;
+
+    private async Task RunAsync(SavedServer saved, Uri https)
     {
         var moved = false;
         try
         {
-            moved = await MoveAsync(saved, key, https);
+            moved = await MoveAsync(saved, https);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
@@ -152,8 +172,14 @@ public sealed class EncryptionMove : IDisposable
         }
     }
 
-    private async Task<bool> MoveAsync(SavedServer saved, string key, Uri https)
+    private async Task<bool> MoveAsync(SavedServer saved, Uri https)
     {
+        if ((saved.PublicKey ?? await _connector.ReadKeyAsync(https, CancellationToken.None)) is not { } key)
+        {
+            _log("Encrypted connection: not yet (CannotReach)");
+            return false;
+        }
+
         var answer = await _connector.ProbeAsync(https, CancellationToken.None, ServerTrust.QuestionTimeout, key);
         if (!answer.Succeeded || answer.Info!.ServerId != saved.ServerId)
         {
@@ -161,14 +187,14 @@ public sealed class EncryptionMove : IDisposable
             return false;
         }
 
-        if (_isBackupRunning())
+        if (MustWaitForBackup())
         {
             TryAgainLater(); // it started meanwhile
             return false;
         }
 
         using var limit = new CancellationTokenSource(PlainRequestsLimit, _time);
-        switch (await _connection.EncryptAsync(saved, https, limit.Token))
+        switch (await _connection.EncryptAsync(saved, https, limit.Token, key))
         {
             case EncryptOutcome.Done:
                 _log("Encrypted connection: on");

@@ -198,7 +198,7 @@ public class Asset
 | GET, POST | `/api/v1/albums` | Albums (Phase 5) |
 | GET | `/api/v1/admin/library-report` | Admin only: counts per status, duplicates, DB vs disk, how many deleted-forever fingerprints are remembered, and (task 4.6d, C5) `PerUser`: user name, photos, videos, in trash, bytes, thumbnails pending / failed, fingerprints. NUMBERS ONLY: the old `Failed` list with file names and paths is gone (the reasons stay in the server log on the PC) |
 | GET | `/api/v1/admin/overview` | Admin only (task 4.6e). Numbers for the users page: disk free, total used by all accounts, server limit, minimum free space, account count |
-| GET, PUT | `/api/v1/admin/encryption` | Admin only (task 5.4g). The phones that are logged in and if they are encrypted; the switch "Only encrypted connections for phones". 409 with the reason when it cannot be turned on |
+| GET | `/api/v1/admin/encryption` | Admin only (task 5.4). The logged-in phones that still need the update (no encrypted connection yet), and the `https://` addresses of the web page for other devices. |
 | POST | `/api/v1/admin/new-key-warning/close` | Admin only (task 5.4g). Closes the warning "This server has a new security key" until the key changes again. 204 |
 | GET | `/api/v1/admin/users` | Admin only. Every account (the admin first, with zeros): name, role, on / off, photos, videos, in trash, bytes used (trash counts), quota, last seen, phones, `canDelete` + `cannotDeleteReason`. Numbers only |
 | PUT | `/api/v1/admin/users/{id}/quota` | Admin only. Body `{ quotaBytes }`, `null` = no limit. A limit below what is used is allowed (nothing is deleted). 204; admin or unknown id 404 |

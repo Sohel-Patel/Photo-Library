@@ -25,7 +25,6 @@ public static class ServerSettingKeys
     public const string NewKeyWarningClosedFor = "NewKeyWarningClosedFor";
 
     /// <summary>"true" while the admin's switch "Only encrypted connections for phones" is on (task 5.4g). Not there: off.</summary>
-    public const string EncryptedOnly = "EncryptedOnly";
 }
 
 /// <summary>
@@ -84,12 +83,6 @@ public sealed class ServerSettingsService(PhotoLibraryDbContext db, IOptions<Pho
 
     public Task SetNewKeyWarningClosedForAsync(string fingerprint, CancellationToken cancellationToken) =>
         SetAsync(ServerSettingKeys.NewKeyWarningClosedFor, fingerprint, cancellationToken);
-
-    public async Task<bool> GetEncryptedOnlyAsync(CancellationToken cancellationToken) =>
-        await GetAsync(ServerSettingKeys.EncryptedOnly, cancellationToken) == "true";
-
-    public Task SetEncryptedOnlyAsync(bool on, CancellationToken cancellationToken) =>
-        SetAsync(ServerSettingKeys.EncryptedOnly, on ? "true" : "false", cancellationToken);
 
     public Task SetServerNameAsync(string name, CancellationToken cancellationToken) =>
         SetAsync(ServerSettingKeys.ServerName, name, cancellationToken);
