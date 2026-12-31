@@ -73,6 +73,15 @@ public sealed partial class PhoneBackupAccessCheck
             && first.All(request => request is { Method: "GET", Path: "/api/v1/server/info" });
     }
 
+    /// <summary>
+    /// What the app's search line says for the fake of B6.1: one other server, or two when the installed server of this PC runs beside the check
+    /// (the owner's one-run switch): it announces itself too, and the app rightly counts it (4.9 Part B, 2026-12-31).
+    /// </summary>
+    public static string OtherServers(bool installedNeighbour) => installedNeighbour ? "2 other server" : "1 other server";
+
+    private static bool InstalledNeighbourAnnounces() =>
+        OperatingSystem.IsWindows() && WindowsMachine.ServiceExists() && InstalledServerKeeper.IsAllowedNow();
+
     private List<string> HomeLog() => [.. _stoppedServers.SelectMany(server => server.ReadLog()), .. _server!.ReadLog()];
 
     private int LoginsSoFar() => BackupCheckRules.Count(BackupCheckRules.Requests(HomeLog()), "POST", "/api/v1/auth/login");
@@ -463,7 +472,7 @@ public sealed partial class PhoneBackupAccessCheck
         await HomeServerOffAsync();
         using (var stranger = ECDsa.Create(ECCurve.NamedCurves.nistP256))
         {
-            await OneAsync(1, "Another server's id", "1 other server", Guid.NewGuid(),
+            await OneAsync(1, "Another server's id", OtherServers(InstalledNeighbourAnnounces()), Guid.NewGuid(),
                 () => new PretendFoundServer(here, _homeServerId, stranger, homePort: SecondHomePort, encrypted: true), changesTheNote: false, announcesTls: true);
             await OneAsync(2, "The copied id, no encrypted port", "1 not encrypted", _homeServerId,
                 () => new PretendFoundServer(here, _homeServerId, stranger, homePort: SecondHomePort), changesTheNote: false, announcesTls: false);

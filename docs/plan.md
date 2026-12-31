@@ -6,7 +6,7 @@ Things that must be done on a PC without real family photos: the NEW PC (the sec
 
 On the laptop, checks 4.1 Part B and 4.9 Part B refuse next to the installation, unless the owner sets the one-run switch (task 5.4h, developer guide 7.3a: what to type, and how the installed server is put back).
 
-- [ ] **Run check 4.1 Part B (including B12r/B13r) and the typed-reset hand tests from section 13 of `docs/tasks/4.10-forgot-admin-password.md`** on the NEW PC, or on the laptop while its server holds only test photos. (Added 2026-12-29; laptop allowed 2026-12-30.)
+- [ ] **Run the typed-reset hand tests from section 13 of `docs/tasks/4.10-forgot-admin-password.md`** on the NEW PC, or on the laptop while its server holds only test photos. (Added 2026-12-29; laptop allowed 2026-12-30. Check 4.1 Part B with B12r and B13r passed on the laptop on 2026-12-31.)
 
 ## Overview
 
@@ -570,6 +570,10 @@ Open question for its plan: browsers show a warning for a home server's own cert
   counts how often it happens: decide with those numbers.
 - **IMPORTANT: "last backup of each phone" on the admin's Users page.** It is the only way to notice a phone whose maker stops the app completely (then the reminder on the phone cannot come either).
 - **A real certificate for browsers** (own internet name, or Tailscale): options E and F in section 4 of `docs/tasks/5.4-https-at-home.md`.
+
+**After the 5.3f trial (owner, 2026-12-31):**
+- **Only `adb` may call `DebugBackupReceiver`** (found by the security review of the changes since v0.5.0). Debug builds only, never the release app: the receiver is open to every app on the phone, and its `pair` command pairs
+  without asking, so another app on a test phone could point the app at its own server. Fix: require a permission that `adb` holds (`android.permission.DUMP`), with a test. Not changed during the trial.
 
 **From the night of 2026-12-30 to 2026-12-31 (owner, 2026-12-31):**
 - **A reminder for a phone with "Wi-Fi only" that is never on Wi-Fi.** Android starts no automatic backup job on such a phone, so the 5-day reminder of task 5.3 cannot come either.

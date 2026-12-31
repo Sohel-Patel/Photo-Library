@@ -177,6 +177,13 @@ public sealed class FindServerNewAddressTests
         Assert.Equal(saved.Replace("OLD", "NEW+/=").Replace("\"false\"", "\"true\""), changed);
     }
 
+    [Fact]
+    public void TheInstalledServerBesideTheCheck_IsCountedAsOneMoreOtherServer()
+    {
+        Assert.Equal("1 other server", PhoneBackupAccessCheck.OtherServers(installedNeighbour: false));
+        Assert.Equal("2 other server", PhoneBackupAccessCheck.OtherServers(installedNeighbour: true));
+    }
+
     private static Makaretu.Dns.Message MdnsListenerTestsMessage(byte[] packet)
     {
         var message = new Makaretu.Dns.Message();
