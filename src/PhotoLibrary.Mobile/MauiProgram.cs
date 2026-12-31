@@ -222,8 +222,20 @@ public static class MauiProgram
                 services.GetRequiredService<IBackupSettings>(),
                 services.GetRequiredService<IBackupHost>(),
                 services.GetRequiredService<IBackupLocks>(),
-                wifiOnlyChanged: services.GetRequiredService<AutoBackupSwitch>().Apply);
+                wifiOnlyChanged: services.GetRequiredService<AutoBackupSwitch>().Apply,
+                fullBackup: services.GetRequiredService<BackupReminder>().AfterFullBackup);
         });
+
+        // "Your photos were not backed up for 5 days" (task 5.3d): once per reason, in its own notification channel.
+        services.AddSingleton<IReminderNotifier, BackupReminders>();
+        services.AddSingleton(services => new BackupReminder(
+            services.GetRequiredService<IBackupSettings>(),
+            services.GetRequiredService<IReminderNotifier>(),
+#if DEBUG
+            new DebugBackup.DebugClock())); // check 5.3 Part B moves it by days; the real clock otherwise
+#else
+            services.GetRequiredService<TimeProvider>()));
+#endif
 
         // Automatic backup (task 5.3c): Android's jobs, the switch that plans them, and what a job does when no screen is open.
         services.AddSingleton<AndroidAutoBackupPlan>();
@@ -244,6 +256,7 @@ public static class MauiProgram
                 services.GetRequiredService<IBackupPermissions>(),
                 services.GetRequiredService<IDeviceConditions>(),
                 services.GetRequiredService<IBackupSettings>(),
+                services.GetRequiredService<BackupReminder>(),
                 () => watch.IsOnTheScreen);
         });
 
@@ -263,12 +276,20 @@ public static class MauiProgram
 #endif
     }
 
-    // A login or a logout: the automatic backup's jobs are planned or removed (task 5.3c).
+    // A login or a logout: the automatic backup's jobs are planned or removed (task 5.3c). A login that ends while the app is not on the screen was
+    // ended by the server: nobody sees the Login page then, so the person is told (task 5.3d).
     private static async Task TellTheSwitchAsync(IServiceProvider services, AuthSession session)
     {
         try
         {
-            services.GetRequiredService<AutoBackupSwitch>().LoginChanged(await session.IsLoggedInAsync(CancellationToken.None));
+            var loggedIn = await session.IsLoggedInAsync(CancellationToken.None);
+            if (!loggedIn)
+            {
+                services.GetRequiredService<BackupReminder>().LoginEnded(
+                    session.LoggedOutNotice == AuthSession.AccountTurnedOffText, services.GetRequiredService<ServerStatusWatch>().IsOnTheScreen);
+            }
+
+            services.GetRequiredService<AutoBackupSwitch>().LoginChanged(loggedIn);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {

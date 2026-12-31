@@ -4,6 +4,7 @@
 @using System.Globalization
 @using PhotoLibrary.Mobile.PhoneBackup
 @inject BackupController Controller
+@inject IBackupSettings Settings
 @inject AndroidBackupPermissions Permissions
 @inject PhotoLibrary.Mobile.PhoneBackup.AppBackupAccount Account
 @inject ServerStatusWatch Watch
@@ -30,6 +31,18 @@
             <section class="calm-box backup-setup-card" data-testid="backup-setup-card">
                 <h2 data-testid="backup-setup-text">@BackupTexts.SetUpCardText</h2>
                 <button type="button" data-testid="backup-setup-button" @onclick="OpenSetup">@BackupTexts.SetUpBackupButton</button>
+            </section>
+        }
+
+        @* The reminder of task 5.3d, for a person who does not allow notifications. *@
+        @if (ReminderTexts.BoxFor(Settings.RemindedFor, Permissions.Read(), Controller.Status.Summary?.Waiting ?? 0) is { } reminder)
+        {
+            <section class="calm-box backup-reminder" data-testid="backup-reminder" role="status">
+                <h2>@reminder.Title</h2>
+                @if (reminder.Text.Length > 0)
+                {
+                    <p class="hint">@reminder.Text</p>
+                }
             </section>
         }
 

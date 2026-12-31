@@ -57,7 +57,8 @@ public sealed class AutomaticBackupTests
         var program = MobileProjectFiles.Read("MauiProgram.cs");
 
         Assert.Contains("session.LoginStateChanged += () => _ = TellTheSwitchAsync(services, session);", program);
-        Assert.Contains("wifiOnlyChanged: services.GetRequiredService<AutoBackupSwitch>().Apply);", program);
+        Assert.Contains("wifiOnlyChanged: services.GetRequiredService<AutoBackupSwitch>().Apply,", program);
+        Assert.Contains("fullBackup: services.GetRequiredService<BackupReminder>().AfterFullBackup);", program);
     }
 
     [Fact]

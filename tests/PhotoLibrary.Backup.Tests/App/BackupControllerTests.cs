@@ -12,14 +12,14 @@ public sealed class BackupControllerTests
     /// <summary>The controller with the real engine and server, a pretend phone around it, and the harness's fake clock.</summary>
     internal sealed class Setup : IAsyncDisposable
     {
-        private Setup(EngineHarness harness, Func<EngineHarness, BackupPause, BackupEngine>? engine)
+        private Setup(EngineHarness harness, Func<EngineHarness, BackupPause, BackupEngine>? engine, Action? fullBackup)
         {
             H = harness;
             Account = new FakeAccount(harness.Target);
             engine ??= (h, pause) => h.NewEngine(h.Kit.Store, pause: pause);
             Controller = new BackupController(
                 (pause, _) => Task.FromResult(engine(harness, pause)),
-                Account, Server, Permissions, Device, Settings, Host, Locks, harness.Kit.Time);
+                Account, Server, Permissions, Device, Settings, Host, Locks, harness.Kit.Time, fullBackup: fullBackup);
             Host.Controller = Controller;
         }
 
@@ -41,8 +41,9 @@ public sealed class BackupControllerTests
 
         public BackupController Controller { get; }
 
-        public static async Task<Setup> StartAsync(HarnessSettings? settings = null, Func<EngineHarness, BackupPause, BackupEngine>? engine = null) =>
-            new(await EngineHarness.StartAsync(settings), engine);
+        public static async Task<Setup> StartAsync(
+            HarnessSettings? settings = null, Func<EngineHarness, BackupPause, BackupEngine>? engine = null, Action? fullBackup = null) =>
+            new(await EngineHarness.StartAsync(settings), engine, fullBackup);
 
         public async Task<BackupRunResult> StartAndWaitAsync()
         {

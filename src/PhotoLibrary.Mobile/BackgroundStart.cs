@@ -28,6 +28,7 @@ public sealed class BackgroundStart(
     IBackupPermissions permissions,
     IDeviceConditions device,
     IBackupSettings settings,
+    BackupReminder reminder,
     Func<bool> isOnTheScreen)
 {
     /// <summary>A run ends by itself after this long. Android gives a job about 10 minutes.</summary>
@@ -53,7 +54,10 @@ public sealed class BackgroundStart(
                 session.PauseTimer(); // Android started the app only for this job; the App resumes it when a person opens the app
             }
 
-            return await RunOnceAsync(jobToken);
+            reminder.JobStarts();
+            var outcome = await RunOnceAsync(jobToken);
+            reminder.AfterJob(outcome.Block, outcome.Result, outcome.Work, session.LoggedOutNotice == AuthSession.AccountTurnedOffText);
+            return outcome;
         }
         catch (OperationCanceledException) when (jobToken.IsCancellationRequested)
         {

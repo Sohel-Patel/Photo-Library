@@ -108,6 +108,7 @@ public sealed class BackupController : IDisposable
     private readonly Lock _lock = new();
 
     private readonly Action? _wifiOnlyChanged; // the automatic backup's jobs are planned again
+    private readonly Action? _fullBackup;      // a run backed up everything: the reminder may go (task 5.3d)
     private BackupEngine? _engine;
     private BackupStatus _status = new(BackupPhase.Idle, null, null, null, null);
     private bool _pausedForBattery;
@@ -133,8 +134,10 @@ public sealed class BackupController : IDisposable
         IBackupHost host,
         IBackupLocks locks,
         TimeProvider? time = null,
-        Action? wifiOnlyChanged = null)
+        Action? wifiOnlyChanged = null,
+        Action? fullBackup = null)
     {
+        _fullBackup = fullBackup;
         _wifiOnlyChanged = wifiOnlyChanged;
         _engineFactory = engineFactory;
         _account = account;
@@ -409,6 +412,11 @@ public sealed class BackupController : IDisposable
             {
                 run.Done.TrySetResult();
             }
+        }
+
+        if (result.IsComplete)
+        {
+            _fullBackup?.Invoke();
         }
 
         if (!tookOver)

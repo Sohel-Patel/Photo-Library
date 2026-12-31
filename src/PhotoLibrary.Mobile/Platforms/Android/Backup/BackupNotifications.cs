@@ -37,6 +37,14 @@ public sealed class BackupNotifications
     /// <summary>The notification after the run: no bar, no Stop, can be swiped away.</summary>
     public Notification BuildEnded(BackupNotice notice) => Build(notice, running: false);
 
+    /// <summary>The reminder of task 5.3d (<see cref="BackupReminders"/>), in its own channel. A tap opens the Backup tab.</summary>
+    public Notification BuildReminder(BackupNotice notice, string channel) =>
+        NewBuilder(notice, running: false).SetChannelId(channel)!
+            .SetPublicVersion(NewBuilder(notice.Public, running: false).SetChannelId(channel)!.Build()!)!
+            .SetVisibility(NotificationCompat.VisibilityPrivate)!
+            .SetCategory(NotificationCompat.CategoryReminder)!
+            .Build()!;
+
     public void Show(int id, Notification notification)
     {
         try

@@ -108,6 +108,25 @@ public sealed class BackgroundStartTests
     }
 
     [Fact]
+    public async Task ServerOffForFiveDays_TellsThePersonOnce_AndASuccessEndsIt()
+    {
+        await using var job = await Job.ReadyAsync();
+        job.S.H.AddPhoto("new.jpg", seed: 5);
+        job.IsOff = true;
+        await job.RunAsync();
+        Assert.Empty(job.Told); // it waits since today
+
+        job.S.H.Kit.Time.Advance(TimeSpan.FromDays(5));
+        await job.RunAsync();
+        await job.RunAsync();
+        Assert.Equal(["Your photos were not backed up for 5 days"], job.Told);
+
+        job.IsOff = false;
+        Assert.Equal(BackupRunKind.Complete, (await job.RunAsync()).Result?.Kind);
+        Assert.Empty(job.Told);
+    }
+
+    [Fact]
     public async Task TwoJobsAtOnce_AreOneRun()
     {
         await using var job = await Job.ReadyAsync();
@@ -215,7 +234,7 @@ public sealed class BackgroundStartTests
     }
 
     /// <summary>A phone whose app was started only for the job. "Asked" is every request that the app's own login and trust parts made.</summary>
-    private sealed class Job : HttpMessageHandler, IAsyncDisposable
+    private sealed class Job : HttpMessageHandler, IReminderNotifier, IAsyncDisposable
     {
         private readonly BackgroundStart _start;
         private int _logins;
@@ -227,8 +246,15 @@ public sealed class BackgroundStartTests
             var trust = new ServerTrust(Connection, new ServerConnector(this, new HomeNetwork(new NoNames()), TimeProvider.System));
             Session = new AuthSession(new HttpClient(this) { BaseAddress = new Uri("https://192.168.1.20:5443/") }, Tokens, new NoCrossTabLock(), TimeProvider.System);
             _start = new BackgroundStart(
-                Connection, trust, Session, S.Account, S.Controller, S.Permissions, S.Device, S.Settings, isOnTheScreen: () => false);
+                Connection, trust, Session, S.Account, S.Controller, S.Permissions, S.Device, S.Settings,
+                new BackupReminder(S.Settings, this, S.H.Kit.Time), isOnTheScreen: () => false);
         }
+
+        public List<string> Told { get; } = [];
+
+        void IReminderNotifier.Show(BackupNotice notice) => Told.Add(notice.Title);
+
+        void IReminderNotifier.Remove() => Told.Clear();
 
         public Setup S { get; }
 

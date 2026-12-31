@@ -484,7 +484,8 @@ button:disabled {
     margin-top: max(0px, calc(0.75em - 11px));
 }
 
-.backup-choice-new h2 {
+.backup-choice-new h2,
+.backup-reminder h2 {
     margin: 0 0 8px;
     font-size: 1.05rem;
 }

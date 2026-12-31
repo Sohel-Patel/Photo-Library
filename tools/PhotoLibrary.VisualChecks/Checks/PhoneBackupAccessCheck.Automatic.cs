@@ -48,7 +48,7 @@ public sealed partial class PhoneBackupAccessCheck
         _copy = StorageCopy.CreateEmpty(StorageCopy.DefaultParent, StorageCopy.PrefixOfCheck53);
         _server = await StartAutomaticServerAsync();
         using var http = new HttpClient { BaseAddress = _server.Address };
-        await Accounts.CheckAccounts.SetUpAsync(http, _credentials, ServerName, _token);
+        _serverAdmin = (await Accounts.CheckAccounts.SetUpAsync(http, _credentials, ServerName, _token)).Admin;
     }
 
     private Task<CopyServer> StartAutomaticServerAsync() =>
@@ -60,9 +60,26 @@ public sealed partial class PhoneBackupAccessCheck
     private async Task AutomaticStepsAsync()
     {
         var run = _run;
-        await StepGuardAsync("5.3", async () =>
+
+        // PL_CHECK_53_PARTS=A or B runs one part (Part A alone takes about 30 minutes).
+        var parts = (Environment.GetEnvironmentVariable("PL_CHECK_53_PARTS") ?? "A,B").ToUpperInvariant().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        await StepGuardAsync("5.3", NewPhoneAsync);
+        if (parts.Contains("A"))
         {
-            await NewPhoneAsync();
+            await PartAAutomaticAsync();
+        }
+
+        if (parts.Contains("B"))
+        {
+            await StepGuardAsync("5.3 B", ReminderStepsAsync);
+        }
+    }
+
+    private async Task PartAAutomaticAsync()
+    {
+        var run = _run;
+        await StepGuardAsync("5.3 A", async () =>
+        {
             // PL_CHECK_53_STEPS=J3,J8 runs only those steps (for hunting a failure; not a formal run).
             var only = (Environment.GetEnvironmentVariable("PL_CHECK_53_STEPS") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             foreach (var (name, step) in new (string, Func<Task>)[]

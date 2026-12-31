@@ -74,6 +74,10 @@ public sealed class DebugBackupHost(
 
                 return $"auto={auto.IsOn} jobs={plan.Describe()}";
 
+            case "clock": // task 5.3d: check 5.3 Part B lets the reminder believe that some days have passed
+                DebugClock.DaysAhead = int.Parse(argument, CultureInfo.InvariantCulture);
+                return $"clock={DebugClock.DaysAhead}";
+
             case "pair": // the text of a QR code: an Android 10 emulator can not show the app's page, so nobody can log in there by hand
                 var paired = await pairing.PairAsync(argument, "Check phone", confirmed: true, CancellationToken.None);
                 return $"pair={paired.Outcome} {paired.Message}";
