@@ -489,7 +489,13 @@ public sealed partial class PhoneBackupAccessCheck
             await _adb.RunAsync(["shell", "input", "swipe", $"{width / 2}", $"{(int)(height * (0.55 + 0.05 * attempt))}", $"{width / 2}", $"{(int)(height * 0.08)}", "220"], _token);
             await Task.Delay(1800, _token);
             var recents = await _adb.RunAsync(["shell", "dumpsys", "activity", "recents"], _token);
-            removed = !recents.Contains($":{PhoneApp.PackageId} ", StringComparison.Ordinal) && !recents.Contains($"A={PhoneApp.PackageId}", StringComparison.Ordinal) && !recents.Contains($"{PhoneApp.PackageId}/", StringComparison.Ordinal);
+            removed = !RecentTasks.MayHaveTaskOf(recents, PhoneApp.PackageId);
+            if (!removed)
+            {
+                var tasks = recents.Split((char)10).Where(l => l.Contains("* Recent #", StringComparison.Ordinal)).Select(l => l.Trim());
+                run.Note($"C2. attempt {attempt}: still listed: {string.Join(" | ", tasks)}");
+            }
+
             if (!removed)
             {
                 await _app.PressHomeAsync(_token);
