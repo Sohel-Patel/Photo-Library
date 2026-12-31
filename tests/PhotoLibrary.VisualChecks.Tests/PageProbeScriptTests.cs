@@ -46,6 +46,21 @@ public sealed class PageProbeScriptTests : IAsyncLifetime
         <button type="button" style="min-height:44px">Next</button>
         """;
 
+    [Theory]
+    [InlineData("", new[] { "more" })]
+    [InlineData("open", new[] { "more", "inside" })]
+    public async Task WhatIsInsideAClosedSection_IsNotMeasured(string open, string[] seen)
+    {
+        var probe = await MeasureAsync($"""
+            <details {open}>
+                <summary data-testid="more" style="min-height:44px">More help</summary>
+                <button type="button" data-testid="inside" style="min-height:44px">Open settings</button>
+            </details>
+            """);
+
+        Assert.Equal(seen, probe.Boxes.Where(b => b.Name is "more" or "inside").Select(b => b.Name).Distinct());
+    }
+
     [Fact]
     public async Task TheNumberInTheSelectionBar_IsMeasured_ButItsCopyForScreenReadersIsNot()
     {

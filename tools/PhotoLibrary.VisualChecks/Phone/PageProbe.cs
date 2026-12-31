@@ -31,6 +31,8 @@ public static class PageProbeScript
               if (cs.display === 'none' || cs.visibility === 'hidden') return true;
               opacity *= parseFloat(cs.opacity);
               if (e.hasAttribute('hidden')) return true;
+              // Inside a closed <details> only the summary is drawn, but the WebView still gives the rest a box (3.R on the tablet sizes, 2027-01-01).
+              if (e.parentElement && e.parentElement.tagName === 'DETAILS' && !e.parentElement.open && e.tagName !== 'SUMMARY') return true;
               // The number in the selection bar is hidden from screen readers only (they get their own copy, .only-read): people see it, so it is measured.
               if (e.getAttribute('aria-hidden') === 'true' && !e.matches('[data-testid=selection-count]')) return true;
               if (cs.clipPath === 'inset(50%)') return true; // text only for screen readers: nothing of it is drawn
