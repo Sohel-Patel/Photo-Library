@@ -290,6 +290,7 @@ public sealed partial class InstalledServiceCheck : IVisualCheck
         public async Task RunStepsAsync()
         {
             // ---------- B1 install ----------
+            _keyFilesBefore = KeyCopies(InstalledNames.ProfileFolder);
             var watch = Stopwatch.StartNew();
             var (code, log) = await RunInstallerAsync("install", $"/PORT={Port}", $"/HTTPSPORT={HttpsPort}");
             run.Check(code == 0, $"B1 silent install with /PORT={Port} /HTTPSPORT={HttpsPort}: exit code 0 (got {code}, {watch.Elapsed.TotalSeconds:0} s)");
@@ -357,6 +358,8 @@ public sealed partial class InstalledServiceCheck : IVisualCheck
 
             // ---------- B11 a forced kill ----------
             await KillAsync();
+
+            CheckKeyCopies("B11", 1, "after the kill (the next start overwrote it)");
 
             // ---------- B12 upgrade, over an installation without FFmpeg ----------
             await UpgradeAsync();

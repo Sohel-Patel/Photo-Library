@@ -40,6 +40,7 @@ public sealed record InstalledServer(
         Compare("config.json (SHA-256)", before.ConfigSha256, after.ConfigSha256);
         Compare("port", before.Port, after.Port);
         Compare("server id (the library)", before.ServerId, after.ServerId);
+        Compare("server key (SHA-256)", before.ServerKeySha256, after.ServerKeySha256);
         Compare("library folder", before.LibraryFolder, after.LibraryFolder);
         var gone = before.LibraryFiles.Where(file => !after.LibraryFiles.TryGetValue(file.Key, out var now) || now != file.Value).Select(file => file.Key).ToList();
         if (gone.Count > 0)
@@ -49,6 +50,9 @@ public sealed record InstalledServer(
 
         return lines;
     }
+
+    /// <summary>The SHA-256 of the library's server key file. Empty until it is read: that needs Administrator (the file is closed to others).</summary>
+    public string ServerKeySha256 { get; init; } = "";
 
     /// <summary>Reads the installed server. Throws when it is not there, not running or does not answer: such a server could not be put back as it was.</summary>
     [SupportedOSPlatform("windows")]
@@ -246,6 +250,22 @@ public static class InstalledServerKeeper
 
         Directory.CreateDirectory(StateFolder);
         File.Copy(InstalledNames.ConfigFile, SavedConfig, overwrite: true);
+        await WindowsMachine.RunAsync("sc.exe", ["stop", InstalledNames.ServiceName], cancellationToken); // a database at rest can be copied
+        try
+        {
+            server = server with { ServerKeySha256 = await ServerKeyHashAsync(server.LibraryFolder, cancellationToken) };
+            var safe = await SafeCopyAsync(server.LibraryFolder, cancellationToken);
+            var photos = server.LibraryFiles.Keys.Count(file => file.StartsWith("library" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
+            run.Check(true, $"B0a a safe copy of config.json, the database and the server key is in {safe}; the library holds {photos} originals");
+        }
+        catch (Exception ex) when (ex is VisualCheckException or IOException or UnauthorizedAccessException)
+        {
+            await WindowsMachine.RunAsync("sc.exe", ["start", InstalledNames.ServiceName], CancellationToken.None);
+            Directory.Delete(StateFolder, recursive: true);
+            run.Check(false, "B0a a safe copy of the installed server's data (nothing was changed): " + ex.Message);
+            return false;
+        }
+
         await File.WriteAllTextAsync(StateFile, JsonSerializer.Serialize(new State(server, installer)), cancellationToken);
         run.Note($"the installed server: version {server.Version}, port {server.Port}, {server.LibraryFiles.Count} files in its library; it comes back with {installer}");
 
@@ -304,9 +324,10 @@ public static class InstalledServerKeeper
             }
 
             var now = await InstalledServer.ReadAsync(withLibraryFiles: true, TimeSpan.FromSeconds(120), none);
+            now = now with { ServerKeySha256 = await ServerKeyHashAsync(now.LibraryFolder, none) };
             var differences = InstalledServer.Differences(state.Server, now);
             run.Check(differences.Count == 0,
-                $"B18 the server that was installed before is back and answers: version {now.Version}, port {now.Port}, the same config, service, firewall rules and library ({now.LibraryFiles.Count} files)");
+                $"B18 the server that was installed before is back and answers: version {now.Version}, port {now.Port}, the same config, service, firewall rules, server key and library ({now.LibraryFiles.Count} files)");
             foreach (var line in differences)
             {
                 run.Note(line);
@@ -326,6 +347,52 @@ public static class InstalledServerKeeper
             run.Check(false, "B18 the server that was installed before is back: " + ex.Message);
             run.Note($"Try again: --check {RestoreCheckName}. By hand: rename {AsideFolder} (if it is there) to {InstalledNames.DataFolder}, then run {state.Installer}. The library was not touched.");
             return false;
+        }
+    }
+
+    private const string KeyFile = "server-identity.key";
+
+    /// <summary>
+    /// A copy that stays after the check (<c>.local\installed-server-copy\&lt;date and time&gt;</c>): config.json, the database and the server key.
+    /// The key keeps its rights, so only the service can read the copy; an Administrator copies it back with robocopy /B (README, part 9).
+    /// </summary>
+    private static async Task<string> SafeCopyAsync(string library, CancellationToken cancellationToken)
+    {
+        var folder = Path.Combine(LocalFolders.Root, "installed-server-copy", DateTime.Now.ToString("yyyy-MM-dd-HHmmss", CultureInfo.InvariantCulture));
+        Directory.CreateDirectory(folder);
+        File.Copy(InstalledNames.ConfigFile, Path.Combine(folder, "config.json"));
+        await RobocopyAsync(Path.Combine(library, "data"), folder, cancellationToken, "library.db*", "/B");
+        await RobocopyAsync(Path.Combine(library, "data"), folder, cancellationToken, KeyFile, "/B", "/COPY:DATSO");
+        return File.Exists(Path.Combine(folder, "library.db")) && File.Exists(Path.Combine(folder, KeyFile))
+            ? folder
+            : throw new VisualCheckException($"the database or the server key is missing in the copy {folder}");
+    }
+
+    /// <summary>The key file is closed to everyone but the service: it is copied in backup mode, hashed, and the copy deleted at once.</summary>
+    private static async Task<string> ServerKeyHashAsync(string library, CancellationToken cancellationToken)
+    {
+        var folder = Path.Combine(StateFolder, "key-for-hash");
+        try
+        {
+            await RobocopyAsync(Path.Combine(library, "data"), folder, cancellationToken, KeyFile, "/B", "/COPY:DAT");
+            return await InstalledServer.Sha256Async(Path.Combine(folder, KeyFile), cancellationToken);
+        }
+        finally
+        {
+            if (Directory.Exists(folder))
+            {
+                Directory.Delete(folder, recursive: true);
+            }
+        }
+    }
+
+    private static async Task RobocopyAsync(string from, string to, CancellationToken cancellationToken, string files, params string[] options)
+    {
+        // robocopy: an exit code below 8 means "copied".
+        var (code, output) = await WindowsMachine.RunAsync("robocopy.exe", [from, to, files, .. options, "/R:2", "/W:2"], cancellationToken);
+        if (code >= 8)
+        {
+            throw new VisualCheckException($"robocopy could not copy {files} (exit code {code}): {output.Trim()}");
         }
     }
 

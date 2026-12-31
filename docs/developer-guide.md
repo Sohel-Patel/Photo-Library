@@ -1001,10 +1001,12 @@ Administrator PowerShell there is no prompt and Part B runs in the same process.
 2. In PowerShell: `$env:PL_CHECK_41_OWNER_PRESENT = '1'`, then
    `dotnet run --project tools/PhotoLibrary.VisualChecks -- --server http://localhost:5091 --check 4.1`.
 
-**Task 5.4h** added (Part B with these steps has not run yet): the test installation uses `/PORT=5092 /HTTPSPORT=5093`; the ONE firewall rule holds both ports; **B10d** HTTPS on
+**Task 5.4h** added: the test installation uses `/PORT=5092 /HTTPSPORT=5093`; the ONE firewall rule holds both ports; **B10d** HTTPS on
 5093 works under the service's own account and its certificate has the server's key; **B12** the same after the update; **B15** the real installer of 0.5.0 (from
 `.local\release-0.5.0`, checked against its SHA256SUMS.txt) with its own library and one photo, then the new installer over it: the config file stays byte for byte, the rule gets the second port
 (the default 5443, so that port must be free), HTTPS answers with the same key; **B16** a library copied with the README's `robocopy` line keeps its key; **B17** the uninstall takes everything away.
+Also: **B10d** a login over plain HTTP from the PC's network address is refused with 503, and Windows keeps exactly one copy of the server key in the service's profile
+(1 while it runs, 0 after a clean stop, 1 after a restart, still 1 after the kill of B11, at most 1 after the update of B15).
 
 It refuses to start next to a real installation (a `PhotoLibrary` service, `%ProgramFiles%\PhotoLibrary`, a firewall rule
 `PhotoLibrary`, `%ProgramData%\PhotoLibrary\config.json`, an "Installed apps" entry, or something on port 5092; since 4.5c also a `PhotoLibraryHome` folder at the root of any drive and anything on port 5090, the owner's real server). It uses port
@@ -1042,7 +1044,8 @@ How check 4.1 puts the installed server back (`VisualChecks/Windows/InstalledSer
 
 1. It looks for the installer of the **same version** in `.local\release-*` and checks it against its SHA256SUMS.txt. Not there: it refuses, and nothing is changed.
 2. It writes down the version, the program's SHA-256, the service's settings, the firewall rules, the config file's SHA-256, the server id and every original and thumbnail
-   (name, size, time), and copies the config file (`.local\installed-server`).
+   (name, size, time), the server key's SHA-256, and copies the config file (`.local\installed-server`). It stops the service and makes a **copy that stays**: `.local\installed-server-copy\<date and time>` with config.json, the database and the
+   server key (the key copy keeps its rights: only the service can read it). Delete old copies by hand when you do not need them; they hold password hashes and the key.
 3. It uninstalls that server (this keeps the library and the config file) and renames `%ProgramData%\PhotoLibrary` to `PhotoLibrary.before-check-4.1`. The server is off from here.
 4. Part B runs as on an empty PC, with its own library in `.local`.
 5. **Always, also after a failure:** the folder gets its name back, the old installer runs again without `/PORT`, and everything of step 2 is read again and compared. A difference FAILS the check (step B18) and the

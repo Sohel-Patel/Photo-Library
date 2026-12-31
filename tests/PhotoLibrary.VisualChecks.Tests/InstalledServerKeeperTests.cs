@@ -54,6 +54,29 @@ public sealed class InstalledServerKeeperTests
     }
 
     [Fact]
+    public void AChangedServerKey_IsReported()
+    {
+        Assert.Single(InstalledServer.Differences(Before with { ServerKeySha256 = "aa" }, Before with { ServerKeySha256 = "bb" }));
+    }
+
+    [Fact]
+    public void KeyCopies_AreTheFilesInTheServiceProfile()
+    {
+        var profile = Directory.CreateTempSubdirectory("pl-profile-").FullName;
+        try
+        {
+            Assert.Empty(InstalledServiceCheck.KeyCopies(profile));
+            var keys = Directory.CreateDirectory(Path.Combine(profile, "AppData", "Roaming", "Microsoft", "Crypto", "Keys")).FullName;
+            File.WriteAllText(Path.Combine(keys, "one"), "x");
+            Assert.Single(InstalledServiceCheck.KeyCopies(profile));
+        }
+        finally
+        {
+            Directory.Delete(profile, recursive: true);
+        }
+    }
+
+    [Fact]
     public void ANewPhotoOfAPhone_IsNotAProblem()
     {
         var after = Before with { LibraryFiles = new Dictionary<string, string>(Before.LibraryFiles) { ["library/b.jpg"] = "5 bytes" } };

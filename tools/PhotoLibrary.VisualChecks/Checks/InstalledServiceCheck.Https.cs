@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using PhotoLibrary.Contracts.Auth;
 using PhotoLibrary.Contracts.Server;
 using PhotoLibrary.VisualChecks.Accounts;
 using PhotoLibrary.VisualChecks.Windows;
@@ -24,9 +25,26 @@ public sealed partial class InstalledServiceCheck
     /// <summary>The end of the README's command for the key file (part 9): the file, and how it is copied.</summary>
     public static readonly IReadOnlyList<string> KeyCopyArguments = ["server-identity.key", "/B", "/COPY:DATSO"];
 
+    /// <summary>The key files Windows keeps for the service account, in its own profile.</summary>
+    public static IReadOnlyList<string> KeyCopies(string profileFolder)
+    {
+        var folder = Path.Combine(profileFolder, "AppData", "Roaming", "Microsoft", "Crypto", "Keys");
+        return Directory.Exists(folder) ? Directory.GetFiles(folder) : [];
+    }
+
     private sealed partial class PartB
     {
         private byte[] _key = [];
+        private IReadOnlyList<string> _keyFilesBefore = [];
+
+        /// <summary>How many key files are there now that were not there before the first install of this run.</summary>
+        private int NewKeyCopies() => KeyCopies(InstalledNames.ProfileFolder).Except(_keyFilesBefore, StringComparer.OrdinalIgnoreCase).Count();
+
+        private void CheckKeyCopies(string step, int expected, string when)
+        {
+            var found = NewKeyCopies();
+            run.Check(found == expected, $"{step} Windows keeps {expected} copy of the server key for the service account {when} (found {found})");
+        }
 
         /// <summary>B10d: HTTPS works under NT SERVICE\PhotoLibrary, and the key is the one a phone gets from the server.</summary>
         private async Task HttpsStepAsync()
@@ -34,7 +52,33 @@ public sealed partial class InstalledServiceCheck
             using var member = await MemberAsync();
             _key = await ServerKeyAsync(member.Http);
             await CheckHttpsAsync("B10d", HttpsPort, _key);
+            CheckKeyCopies("B10d", 1, "while it runs");
+            await PlainFromTheNetworkAsync();
+
+            await WindowsMachine.RunAsync("sc.exe", ["stop", InstalledNames.ServiceName], cancellationToken);
+            await WaitForStateAsync(ServiceStatus.Stopped, TimeSpan.FromSeconds(30));
+            CheckKeyCopies("B10d", 0, "after a clean stop");
+            await WindowsMachine.RunAsync("sc.exe", ["start", InstalledNames.ServiceName], cancellationToken);
+            run.Check(await WaitForInfoAsync(TimeSpan.FromSeconds(60)) is not null, "B10d the service answers again");
+            CheckKeyCopies("B10d", 1, "after it started again");
             run.Check(!LibraryLog().Any(line => line.Contains(" ERR]", StringComparison.Ordinal)), "B10d the service's log has no error line");
+        }
+
+        /// <summary>The installed (Release) server itself refuses a login over plain HTTP that comes from the network address of this PC.</summary>
+        private async Task PlainFromTheNetworkAsync()
+        {
+            var address = MdnsListener.OwnIPv4Addresses().FirstOrDefault();
+            if (address is null)
+            {
+                run.Check(false, "B10d this PC has an address on the home network");
+                return;
+            }
+
+            using var http = new HttpClient { BaseAddress = new Uri($"http://{address}:{Port}/"), Timeout = TimeSpan.FromSeconds(15) };
+            using var login = await http.PostAsJsonAsync("api/v1/auth/login",
+                new LoginRequest { UserName = AdminUser, Password = AdminPassword, DeviceName = "Check 4.1" }, cancellationToken);
+            run.Check(login.StatusCode == System.Net.HttpStatusCode.ServiceUnavailable,
+                $"B10d a login over plain HTTP from the network address {address} is refused with 503 (got {(int)login.StatusCode})");
         }
 
         private async Task<byte[]> ServerKeyAsync(HttpClient memberHttp) =>
@@ -114,6 +158,7 @@ public sealed partial class InstalledServiceCheck
             run.Check(config.SequenceEqual(configNow), "B15 the config file is exactly the same, byte for byte");
             CheckFirewall("B15", DefaultHttpsPort);
             await CheckHttpsAsync("B15", DefaultHttpsPort, key);
+            run.Check(NewKeyCopies() <= 1, $"B15 after the update Windows keeps at most one copy of the server key (found {NewKeyCopies()})");
             run.Check(originals.Count == 1 && GoneOrChanged(originals, Fingerprints(Path.Combine(oldLibrary, "library"))).Count == 0, "B15 the photo is still there, byte for byte");
 
             await CopiedLibraryAsync(oldLibrary, after?.ServerId, key);

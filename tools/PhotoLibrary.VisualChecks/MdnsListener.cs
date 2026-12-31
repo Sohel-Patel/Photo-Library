@@ -160,6 +160,9 @@ public sealed class MdnsListener : IAsyncDisposable
         }
     }
 
+    /// <summary>This PC's IPv4 addresses on networks with a router.</summary>
+    public static IReadOnlyList<IPAddress> OwnIPv4Addresses() => [.. OwnAddresses().Select(own => own.Address)];
+
     private static List<(IPAddress Address, int Index)> OwnAddresses() =>
         [.. NetworkInterface.GetAllNetworkInterfaces()
             .Where(adapter => adapter.OperationalStatus == OperationalStatus.Up && adapter.Supports(NetworkInterfaceComponent.IPv4))
