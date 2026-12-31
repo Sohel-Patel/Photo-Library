@@ -250,9 +250,9 @@ public static class InstalledServerKeeper
 
         Directory.CreateDirectory(StateFolder);
         File.Copy(InstalledNames.ConfigFile, SavedConfig, overwrite: true);
-        await WindowsMachine.RunAsync("sc.exe", ["stop", InstalledNames.ServiceName], cancellationToken); // a database at rest can be copied
         try
         {
+            await StopInstalledAsync(cancellationToken); // a database at rest can be copied
             server = server with { ServerKeySha256 = await ServerKeyHashAsync(server.LibraryFolder, cancellationToken) };
             var safe = await SafeCopyAsync(server.LibraryFolder, cancellationToken);
             var photos = server.LibraryFiles.Keys.Count(file => file.StartsWith("library" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
@@ -260,7 +260,7 @@ public static class InstalledServerKeeper
         }
         catch (Exception ex) when (ex is VisualCheckException or IOException or UnauthorizedAccessException)
         {
-            await WindowsMachine.RunAsync("sc.exe", ["start", InstalledNames.ServiceName], CancellationToken.None);
+            await StartAgainAsync();
             Directory.Delete(StateFolder, recursive: true);
             run.Check(false, "B0a a safe copy of the installed server's data (nothing was changed): " + ex.Message);
             return false;
@@ -279,6 +279,72 @@ public static class InstalledServerKeeper
         await RetryAsync(() => Directory.Move(InstalledNames.DataFolder, AsideFolder));
         run.Check(true, $"B0a its config folder waits as {AsideFolder}");
         return true;
+    }
+
+    /// <summary>
+    /// Stops the service and waits until it is REALLY stopped: <c>sc stop</c> answers while the server is still closing its database, and a copy
+    /// made then fails ("used by another process", first real run of 4.1 Part B over an installed server, 2026-12-31). Stopped means: the service
+    /// manager says so AND the old process is gone.
+    /// </summary>
+    public static async Task StopAndWaitAsync(
+        Func<Task<ServiceStatus>> query, Func<Task> stop, Func<int, bool> processRuns, TimeSpan limit, TimeSpan pause, CancellationToken cancellationToken)
+    {
+        var process = (await query()).ProcessId;
+        await stop();
+        var clock = Stopwatch.StartNew();
+        while (true)
+        {
+            var now = await query();
+            if (now.State == ServiceStatus.Stopped && (process == 0 || !processRuns(process)))
+            {
+                return;
+            }
+
+            if (clock.Elapsed > limit)
+            {
+                throw new VisualCheckException($"the installed service did not stop within {limit.TotalSeconds:0} s ({now})");
+            }
+
+            await Task.Delay(pause, cancellationToken);
+        }
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static Task StopInstalledAsync(CancellationToken cancellationToken) => StopAndWaitAsync(
+        () => WindowsMachine.QueryServiceAsync(cancellationToken),
+        () => WindowsMachine.RunAsync("sc.exe", ["stop", InstalledNames.ServiceName], cancellationToken),
+        ProcessRuns,
+        TimeSpan.FromSeconds(90),
+        TimeSpan.FromMilliseconds(500),
+        cancellationToken);
+
+    private static bool ProcessRuns(int id)
+    {
+        try
+        {
+            using var process = Process.GetProcessById(id);
+            return !process.HasExited;
+        }
+        catch (ArgumentException)
+        {
+            return false; // no process with that id
+        }
+    }
+
+    /// <summary>Starts the service again after a copy that failed: a start is refused while a stop is still going on, so it is tried again.</summary>
+    [SupportedOSPlatform("windows")]
+    private static async Task StartAgainAsync()
+    {
+        for (var attempt = 1; attempt <= 60; attempt++)
+        {
+            var (code, _) = await WindowsMachine.RunAsync("sc.exe", ["start", InstalledNames.ServiceName], CancellationToken.None);
+            if (code is 0 or 1056) // 1056: it runs already
+            {
+                return;
+            }
+
+            await Task.Delay(1000, CancellationToken.None);
+        }
     }
 
     /// <summary>Step 5. Can be called at any moment and again: it does only what is still missing.</summary>

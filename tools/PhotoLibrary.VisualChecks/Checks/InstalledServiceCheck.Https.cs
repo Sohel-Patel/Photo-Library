@@ -9,7 +9,7 @@ namespace PhotoLibrary.VisualChecks.Checks;
 
 /// <summary>
 /// Part B, task 5.4h: encrypted connections of the INSTALLED service. B10d the certificate has the server's key, under the service's own account;
-/// B15 an update from 0.5.0 opens the second port and changes nothing in the config; B16 a library copied like the README says keeps its key.
+/// B15a and B15 an update from 0.4.1 and from 0.5.0 opens the second port and changes nothing in the config; B16 a library copied like the README says keeps its key.
 /// </summary>
 public sealed partial class InstalledServiceCheck
 {
@@ -21,6 +21,12 @@ public sealed partial class InstalledServiceCheck
 
     /// <summary>The last released version without encrypted connections.</summary>
     public const string VersionBeforeHttps = "0.5.0";
+
+    /// <summary>
+    /// The real releases the new installer is run over, each with its own library: 0.4.1 (step B15a, the version of the first installed server)
+    /// and then <see cref="VersionBeforeHttps"/> (step B15, after which B16 copies its library).
+    /// </summary>
+    public static readonly IReadOnlyList<(string Step, string Version)> UpdatesBeforeHttps = [("B15a", "0.4.1"), ("B15", VersionBeforeHttps)];
 
     /// <summary>The end of the README's command for the key file (part 9): the file, and how it is copied.</summary>
     public static readonly IReadOnlyList<string> KeyCopyArguments = ["server-identity.key", "/B", "/COPY:DATSO"];
@@ -114,26 +120,40 @@ public sealed partial class InstalledServiceCheck
             run.Check(answers && key.Length > 0 && shown.SequenceEqual(key), $"{step} HTTPS on port {port} answers, and its certificate has the server's key");
         }
 
-        /// <summary>B15: a real 0.5.0 with its own library and one photo, then the new installer over it.</summary>
-        private async Task UpdateFromBeforeHttpsAsync()
+        /// <summary>B15a, B15, B16: the new installer over every release of <see cref="UpdatesBeforeHttps"/>, with an uninstall between two.</summary>
+        private async Task UpdatesFromBeforeHttpsAsync()
         {
-            var old = InstalledServerKeeper.FindInstaller(LocalFolders.Root, VersionBeforeHttps);
+            foreach (var (step, from) in UpdatesBeforeHttps)
+            {
+                if (from != UpdatesBeforeHttps[0].Version)
+                {
+                    run.Check(await UninstallAsync(), $"{step} the installation of the step before is uninstalled");
+                }
+
+                await UpdateFromBeforeHttpsAsync(step, from);
+            }
+        }
+
+        /// <summary>A real old release with its own library and one photo, then the new installer over it.</summary>
+        private async Task UpdateFromBeforeHttpsAsync(string step, string from)
+        {
+            var old = InstalledServerKeeper.FindInstaller(LocalFolders.Root, from);
             if (old is null)
             {
-                run.Check(false, $"B15 the published installer of {VersionBeforeHttps} is in .local\\release-{VersionBeforeHttps} with its SHA256SUMS.txt (download both from GitHub)");
+                run.Check(false, $"{step} the published installer of {from} is in .local\\release-* with its SHA256SUMS.txt (download both from GitHub)");
                 return;
             }
 
-            // The config that 0.5.0 itself writes: a port and a library folder, and not a word about HTTPS.
-            var oldLibrary = Path.Combine(Path.GetDirectoryName(library)!, "library-" + VersionBeforeHttps);
+            // The config that an old release itself writes: a port and a library folder, and not a word about HTTPS.
+            var oldLibrary = Path.Combine(Path.GetDirectoryName(library)!, "library-" + from);
             Directory.CreateDirectory(oldLibrary);
             await File.WriteAllTextAsync(InstalledNames.ConfigFile, new JsonObject { ["Port"] = Port, ["StorageRoot"] = oldLibrary }.ToJsonString(), cancellationToken);
-            var code = await InstalledProgram.InstallAsync(old, Path.Combine(tempFolder, "install-old.log"), [], cancellationToken);
+            var code = await InstalledProgram.InstallAsync(old, Path.Combine(tempFolder, $"install-{from}.log"), [], cancellationToken);
             var info = await WaitForInfoAsync(TimeSpan.FromSeconds(90));
-            run.Check(code == 0 && info is { StorageReady: true } && info.Version == VersionBeforeHttps && info.HttpsPort is null,
-                $"B15 the real {VersionBeforeHttps} is installed and answers, without encrypted connections (exit code {code}, version {info?.Version ?? "none"})");
+            run.Check(code == 0 && info is { StorageReady: true } && info.Version == from && info.HttpsPort is null,
+                $"{step} the real {from} is installed and answers, without encrypted connections (exit code {code}, version {info?.Version ?? "none"})");
             var rules = WindowsMachine.ReadFirewallRules();
-            run.Check(rules.Count == 1 && rules[0].IsPrivateOnlyRuleFor(Port, InstalledNames.ProgramExe), $"B15 {VersionBeforeHttps} has one port in its firewall rule ({string.Join(" | ", rules)})");
+            run.Check(rules.Count == 1 && rules[0].IsPrivateOnlyRuleFor(Port, InstalledNames.ProgramExe), $"{step} {from} has one port in its firewall rule ({string.Join(" | ", rules)})");
 
             using (var http = new HttpClient { BaseAddress = Address, Timeout = TimeSpan.FromSeconds(60) })
             {
@@ -150,18 +170,21 @@ public sealed partial class InstalledServiceCheck
 
             var config = await File.ReadAllBytesAsync(InstalledNames.ConfigFile, cancellationToken); // the server added its library id at the first start
             var originals = Fingerprints(Path.Combine(oldLibrary, "library"));
-            var (newCode, log) = await RunInstallerAsync("update-from-old");
-            run.Check(newCode == 0 && !log.Contains("some steps did not work", StringComparison.Ordinal), $"B15 the new installer over {VersionBeforeHttps}: exit code 0 (got {newCode})");
+            var (newCode, log) = await RunInstallerAsync("update-from-" + from);
+            run.Check(newCode == 0 && !log.Contains("some steps did not work", StringComparison.Ordinal), $"{step} the new installer over {from}: exit code 0 (got {newCode})");
             var after = await WaitForInfoAsync(TimeSpan.FromSeconds(90));
-            run.Check(after?.Version == version && after.ServerId == info?.ServerId, $"B15 version {version} runs with the same library (got {after?.Version ?? "none"})");
+            run.Check(after?.Version == version && after.ServerId == info?.ServerId, $"{step} version {version} runs with the same library (got {after?.Version ?? "none"})");
             var configNow = await File.ReadAllBytesAsync(InstalledNames.ConfigFile, cancellationToken);
-            run.Check(config.SequenceEqual(configNow), "B15 the config file is exactly the same, byte for byte");
-            CheckFirewall("B15", DefaultHttpsPort);
-            await CheckHttpsAsync("B15", DefaultHttpsPort, key);
-            run.Check(NewKeyCopies() <= 1, $"B15 after the update Windows keeps at most one copy of the server key (found {NewKeyCopies()})");
-            run.Check(originals.Count == 1 && GoneOrChanged(originals, Fingerprints(Path.Combine(oldLibrary, "library"))).Count == 0, "B15 the photo is still there, byte for byte");
+            run.Check(config.SequenceEqual(configNow), $"{step} the config file is exactly the same, byte for byte");
+            CheckFirewall(step, DefaultHttpsPort);
+            await CheckHttpsAsync(step, DefaultHttpsPort, key);
+            run.Check(NewKeyCopies() <= 1, $"{step} after the update Windows keeps at most one copy of the server key (found {NewKeyCopies()})");
+            run.Check(originals.Count == 1 && GoneOrChanged(originals, Fingerprints(Path.Combine(oldLibrary, "library"))).Count == 0, $"{step} the photo is still there, byte for byte");
 
-            await CopiedLibraryAsync(oldLibrary, after?.ServerId, key);
+            if (from == VersionBeforeHttps)
+            {
+                await CopiedLibraryAsync(oldLibrary, after?.ServerId, key);
+            }
         }
 
         /// <summary>B16: README, part 9. The library in a new folder, the key file with the README's robocopy line.</summary>

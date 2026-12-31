@@ -352,6 +352,13 @@ public sealed class WindowsServiceCheckTests
     }
 
     [Fact]
+    public void PartB_UpdatesFromEveryReleaseWithoutHttpsThatMayBeInstalled()
+    {
+        Assert.Equal(["0.4.1", "0.5.0"], InstalledServiceCheck.UpdatesBeforeHttps.Select(update => update.Version));
+        Assert.Equal("B15", InstalledServiceCheck.UpdatesBeforeHttps.Single(update => update.Version == InstalledServiceCheck.VersionBeforeHttps).Step);
+    }
+
+    [Fact]
     public void TempFoldersOfCheck41_AreCleanedLikeTheOthers()
     {
         Assert.Contains(StorageCopy.PrefixOfCheck41, StorageCopy.KnownPrefixes);

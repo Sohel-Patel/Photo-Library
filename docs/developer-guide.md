@@ -1002,7 +1002,7 @@ Administrator PowerShell there is no prompt and Part B runs in the same process.
    `dotnet run --project tools/PhotoLibrary.VisualChecks -- --server http://localhost:5091 --check 4.1`.
 
 **Task 5.4h** added: the test installation uses `/PORT=5092 /HTTPSPORT=5093`; the ONE firewall rule holds both ports; **B10d** HTTPS on
-5093 works under the service's own account and its certificate has the server's key; **B12** the same after the update; **B15** the real installer of 0.5.0 (from
+5093 works under the service's own account and its certificate has the server's key; **B12** the same after the update; **B15a and B15** the real installer of 0.4.1 and then of 0.5.0 (from a
 `.local\release-0.5.0`, checked against its SHA256SUMS.txt) with its own library and one photo, then the new installer over it: the config file stays byte for byte, the rule gets the second port
 (the default 5443, so that port must be free), HTTPS answers with the same key; **B16** a library copied with the README's `robocopy` line keeps its key; **B17** the uninstall takes everything away.
 Also: **B10d** a login over plain HTTP from the PC's network address is refused with 503, and Windows keeps exactly one copy of the server key in the service's profile

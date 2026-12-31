@@ -31,7 +31,7 @@ namespace PhotoLibrary.VisualChecks.Checks;
 /// installed reset refuses a password from a pipe even as Administrator (the typed reset is the owner's hand step); B13r the uninstall removes the entry;</item>
 /// <item>B13 uninstall: service, rule, Event Log source, "Installed apps" entry and FFmpeg gone; config, originals and thumbnails kept; the
 /// firewall rule for finding the server is gone too, and the service's Windows profile is gone or marked for the next restart (task 4.9c);</item>
-/// <item>B15 (task 5.4h) the real installer of 0.5.0 and then the new one over it: the config byte for byte the same, both ports open, HTTPS works;
+/// <item>B15a, B15 (task 5.4h) the real installer of 0.4.1, then of 0.5.0, and each time the new one over it: the config byte for byte the same, both ports open, HTTPS works;
 /// B16 a library copied with the README's command keeps its key; B17 uninstall.</item>
 /// </list>
 /// Next to an installed server it runs only with the one-run switch: see <see cref="InstalledServerKeeper"/> (steps B0a and B18).
@@ -371,8 +371,8 @@ public sealed partial class InstalledServiceCheck : IVisualCheck
             await UninstallStepAsync();
             ResetEntryGone();
 
-            // ---------- B15, B16 an update from the last version without HTTPS, and a copied library ----------
-            await UpdateFromBeforeHttpsAsync();
+            // ---------- B15a, B15, B16 updates from versions without HTTPS, and a copied library ----------
+            await UpdatesFromBeforeHttpsAsync();
             run.Check(await UninstallAsync(), "B17 silent uninstall finished");
         }
 

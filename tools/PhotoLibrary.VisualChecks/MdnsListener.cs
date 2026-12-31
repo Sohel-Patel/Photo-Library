@@ -125,10 +125,11 @@ public sealed class MdnsListener : IAsyncDisposable
         return [.. secrets.Where(secret => text.Contains(secret, StringComparison.OrdinalIgnoreCase))];
     }
 
-    /// <summary>What is not right in an announcement, in plain words. Empty: it says the type, the id and the port (and the address), nothing else.</summary>
-    public static IReadOnlyList<string> Problems(Message message, Guid serverId, int port, IReadOnlyList<IPAddress> ownAddresses)
+    /// <summary>What is not right in an announcement, in plain words. Empty: it says the type, the id and the port (and the address), and the port for encrypted connections when the server has one (tlsPort), nothing else.</summary>
+    public static IReadOnlyList<string> Problems(Message message, Guid serverId, int port, IReadOnlyList<IPAddress> ownAddresses, int? tlsPort = null)
     {
         var id = serverId.ToString("N");
+        string[] expectedText = tlsPort is { } tls ? [$"id={id}", $"tls={tls}"] : [$"id={id}"];
         var instance = $"PhotoLibrary-{id[..8]}.{ServiceType}";
         var host = $"photolibrary-{id[..8]}.local";
         var problems = new List<string>();
@@ -143,7 +144,7 @@ public sealed class MdnsListener : IAsyncDisposable
         Must(message.Answers.Count == 4 && message.AdditionalRecords.Count == 0 && message.AuthorityRecords.Count == 0, "not exactly 4 records");
         Must(message.Answers.OfType<PTRRecord>().SingleOrDefault() is { } type && type.Name.ToString() == ServiceType && type.DomainName.ToString() == instance, "wrong type or name");
         Must(message.Answers.OfType<SRVRecord>().SingleOrDefault() is { } service && service.Name.ToString() == instance && service.Port == port && service.Target.ToString() == host, "wrong port or host name");
-        Must(message.Answers.OfType<TXTRecord>().SingleOrDefault() is { } text && text.Strings.SequenceEqual([$"id={id}"]), "the text is not only the server id");
+        Must(message.Answers.OfType<TXTRecord>().SingleOrDefault() is { } text && text.Strings.SequenceEqual(expectedText), "the text is not exactly the server id (and the port for encrypted connections)");
         Must(message.Answers.OfType<ARecord>().SingleOrDefault() is { } address && address.Name.ToString() == host && ownAddresses.Contains(address.Address), "wrong address");
         return problems;
     }

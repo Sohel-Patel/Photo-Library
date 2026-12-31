@@ -70,6 +70,19 @@ public sealed class FindServerCheckTests
     }
 
     [Fact]
+    public void ServerWithEncryptedConnections_AnnouncesTheirPortToo_AndNothingElse()
+    {
+        // 4.1 Part B, 2026-12-31: the installed 0.6.0 service announces "tls=5093", and the check still wanted the id alone.
+        var encrypted = RightAnnouncement();
+        encrypted.Answers.OfType<TXTRecord>().Single().Strings.Add("tls=5093");
+
+        Assert.Empty(MdnsListener.Problems(encrypted, ServerId, 5091, [Own], 5093));
+        Assert.Single(MdnsListener.Problems(encrypted, ServerId, 5091, [Own])); // a server without it must not say it
+        Assert.Single(MdnsListener.Problems(encrypted, ServerId, 5091, [Own], 5443)); // another port
+        Assert.Single(MdnsListener.Problems(RightAnnouncement(), ServerId, 5091, [Own], 5093)); // it must say it
+    }
+
+    [Fact]
     public void ForbiddenWords_AreFoundInAPacket_WhateverTheirCapitals()
     {
         var message = RightAnnouncement();

@@ -167,4 +167,51 @@ public sealed class InstalledServerKeeperTests
         Assert.DoesNotContain(InstalledServiceCheck.HttpsPort, new[] { InstalledServiceCheck.Port, 5080, 5090, 5091, InstalledServiceCheck.DefaultHttpsPort });
         Assert.Contains($"\"HttpsPort\": {InstalledServiceCheck.DefaultHttpsPort}", Read("src", "PhotoLibrary.Server", "appsettings.json"), StringComparison.Ordinal);
     }
+
+    [Fact]
+    public async Task TheSafeCopy_WaitsUntilTheServiceIsReallyStopped()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        // The first real run (2026-12-31): the copy began while "sc stop" was still going on, and the database was in use.
+        var states = new Queue<ServiceStatus>(
+        [
+            new(true, ServiceStatus.Running, 0, 42),
+            new(true, 3, 0, 42), // stop pending
+            new(true, ServiceStatus.Stopped, 0, 0), // the service manager says stopped, the process still closes its files
+            new(true, ServiceStatus.Stopped, 0, 0),
+        ]);
+        var stops = 0;
+        var looks = 0;
+
+        await InstalledServerKeeper.StopAndWaitAsync(
+            () => Task.FromResult(states.Dequeue()),
+            () => { stops++; return Task.CompletedTask; },
+            id => id == 42 && ++looks == 1,
+            TimeSpan.FromSeconds(30), TimeSpan.Zero, CancellationToken.None);
+
+        Assert.Equal(1, stops);
+        Assert.Empty(states);
+    }
+
+    [Fact]
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    public async Task AServiceThatDoesNotStop_EndsWithAPlainMessage()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var error = await Assert.ThrowsAsync<VisualCheckException>(() => InstalledServerKeeper.StopAndWaitAsync(
+            () => Task.FromResult(new ServiceStatus(true, ServiceStatus.Running, 0, 42)),
+            () => Task.CompletedTask,
+            _ => true,
+            TimeSpan.Zero, TimeSpan.Zero, CancellationToken.None));
+
+        Assert.Contains("did not stop", error.Message, StringComparison.Ordinal);
+    }
 }

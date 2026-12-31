@@ -23,9 +23,9 @@ public sealed partial class InstalledServiceCheck
             await WindowsMachine.RunAsync("sc.exe", ["start", InstalledNames.ServiceName], cancellationToken);
             await WaitForRunningAsync(TimeSpan.FromSeconds(60));
             var hello = await phone.WaitForAsync(startAt, heard => !heard.IsGoodbye, TimeSpan.FromSeconds(60), cancellationToken);
-            var problems = hello is null ? ["nothing was heard; is this PC's network \"Private\"?"] : MdnsListener.Problems(hello.Message, serverId, Port, phone.OwnIPv4);
+            var problems = hello is null ? ["nothing was heard; is this PC's network \"Private\"?"] : MdnsListener.Problems(hello.Message, serverId, Port, phone.OwnIPv4, HttpsPort);
             run.Check(problems.Count == 0,
-                $"B10c sc start: the service is announced with only its type, id, port {Port} and address{(problems.Count == 0 ? "" : $" ({string.Join("; ", problems)})")}");
+                $"B10c sc start: the service is announced with only its type, id, port {Port}, HTTPS port {HttpsPort} and address{(problems.Count == 0 ? "" : $" ({string.Join("; ", problems)})")}");
 
             var keyFile = Path.Combine(library, "data", "server-identity.key");
             run.Check(File.Exists(keyFile) && !CanRead(keyFile), "B10c the server's key file is there, and even this Administrator check may not read it");
