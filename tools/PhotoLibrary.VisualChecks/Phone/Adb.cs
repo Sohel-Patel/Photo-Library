@@ -214,7 +214,16 @@ public sealed class Adb
                 using var process = Start(adbFile, argumentList);
                 var output = process.StandardOutput.ReadToEndAsync(cancellationToken);
                 var error = process.StandardError.ReadToEndAsync(cancellationToken);
-                await process.WaitForExitAsync(cancellationToken);
+                try
+                {
+                    await process.WaitForExitAsync(cancellationToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    process.Kill(); // only this one adb command, never the adb server
+                    throw;
+                }
+
                 return (process.ExitCode, process.ExitCode == 0 ? await output : await output + await error);
             },
             argumentList,

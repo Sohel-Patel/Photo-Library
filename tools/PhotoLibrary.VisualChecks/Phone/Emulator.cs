@@ -407,6 +407,24 @@ public static class Emulator
         return null;
     }
 
+    /// <summary>How long one adb command of the start may take. A hung emulator never answers "adb shell" (3.R, 2027-01-01: 30 minutes).</summary>
+    public static readonly TimeSpan AdbAnswerLimit = TimeSpan.FromSeconds(20);
+
+    /// <summary>One adb call with a time limit; no answer counts like any other adb failure.</summary>
+    public static async Task<string> WithinAsync(Func<CancellationToken, Task<string>> run, TimeSpan limit, CancellationToken cancellationToken)
+    {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        linked.CancelAfter(limit);
+        try
+        {
+            return await run(linked.Token);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new VisualCheckException(string.Create(CultureInfo.InvariantCulture, $"adb did not answer within {limit.TotalSeconds:0} s"));
+        }
+    }
+
     private static async Task WaitUntilBootedAsync(string? androidHome, string serial, TimeSpan timeout, CancellationToken cancellationToken)
     {
         var stopAt = DateTime.UtcNow + timeout;
@@ -415,9 +433,9 @@ public static class Emulator
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                var devices = await Adb.RunUnboundAsync(androidHome, ["devices"], cancellationToken);
+                var devices = await WithinAsync(token => Adb.RunUnboundAsync(androidHome, ["devices"], token), AdbAnswerLimit, cancellationToken);
                 if (EmulatorsIn(devices).Any(emulator => emulator.Serial == serial && emulator.State == "device")
-                    && BootCompleted(await Adb.RunUnboundAsync(androidHome, ["-s", serial, "shell", "getprop", "sys.boot_completed"], cancellationToken)))
+                    && BootCompleted(await WithinAsync(token => Adb.RunUnboundAsync(androidHome, ["-s", serial, "shell", "getprop", "sys.boot_completed"], token), AdbAnswerLimit, cancellationToken)))
                 {
                     return;
                 }
