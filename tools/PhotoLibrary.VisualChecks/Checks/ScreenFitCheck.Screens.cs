@@ -309,14 +309,39 @@ public sealed partial class ScreenFitCheck
 
     // ---- the viewer on the photo with the very long file name (the last cell: the oldest month) ----
 
+    /// <summary>Proof of the wait below (gate section 0): <c>PL_CHECK_3R_HOLD_LIST=1</c> makes the page find no photo for 8 seconds.</summary>
+    public const string HoldListVariable = "PL_CHECK_3R_HOLD_LIST";
+
+    /// <summary>The page answers "no photo cell" for a while, then the truth again: the list as it is before it has drawn.</summary>
+    public const string HoldListScript =
+        "() => { const real = Document.prototype.querySelectorAll; const until = Date.now() + 8000; "
+        + "document.querySelectorAll = selector => real.call(document, Date.now() < until && selector === '[data-testid=cell]' ? '[data-check-none]' : selector); }";
+
     private async Task<bool> OpenLastPhotoAsync()
     {
         await _d.OpenTabAsync("photos");
+        if (Environment.GetEnvironmentVariable(HoldListVariable) == "1")
+        {
+            _run.Note("the photo list is held back on purpose for 8 s");
+            await _d.Page.EvaluateAsync(HoldListScript);
+        }
+
+        await WaitForDrawnPhotosAsync();
         await PageProbeScript.ScrollToEndAsync(_d.Page);
+        await WaitForDrawnPhotosAsync();
         await _d.Page.EvaluateAsync("() => { const all = document.querySelectorAll('[data-testid=cell]'); all[all.length - 1].setAttribute('data-check-target', '1'); }");
         await _d.TapAsync("[data-check-target]");
         return await _d.WaitAsync("viewer", 10)
             && await _d.WaitConditionAsync("document.querySelector('[data-testid=viewer-preview].loaded') !== null", TimeSpan.FromSeconds(20));
+    }
+
+    /// <summary>The list draws after the tab is shown: the last photo is looked for only when at least one is there.</summary>
+    private async Task WaitForDrawnPhotosAsync()
+    {
+        if (!await _d.WaitConditionAsync("document.querySelectorAll('[data-testid=cell]').length > 0", TimeSpan.FromSeconds(40)))
+        {
+            throw new VisualCheckException("the photo list drew no photo within 40 s, so there is no last photo to open");
+        }
     }
 
     private async Task CloseViewerAsync()

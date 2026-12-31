@@ -283,6 +283,15 @@ public sealed class PhoneDriver(CheckRun run, Adb adb, PhoneApp app, DevCredenti
                 continue;
             }
 
+            if (await NotRespondingBox.PressWaitAsync(adb.RunAsync, token) is { } hung)
+            {
+                run.Note($"\"{hung} isn't responding\" was in front of the app: pressed Wait");
+                if (await app.FocusedPackageAsync(token) == PhoneApp.PackageId)
+                {
+                    return;
+                }
+            }
+
             run.Note($"a window of {package} is in front of the app (a password manager's \"Save password?\" sheet): closing it with Back");
             await run.SaveFileAsync($"{shot}-other-window-screen.png", await adb.ScreenshotAsync(token), token);
             await app.PressKeysAsync(["KEYCODE_BACK"], token);

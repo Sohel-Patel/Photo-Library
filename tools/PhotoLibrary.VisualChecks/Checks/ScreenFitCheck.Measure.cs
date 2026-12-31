@@ -110,28 +110,13 @@ public sealed partial class ScreenFitCheck
     /// </summary>
     private async Task<bool> PressWaitOnNotRespondingAsync()
     {
-        var pressed = false;
-        for (var i = 0; i < 3; i++)
+        if (await NotRespondingBox.PressWaitAsync(_adb.RunAsync, _token) is not { } package)
         {
-            var package = SystemDialogs.NotRespondingPackage(await _adb.RunAsync(["shell", "dumpsys", "window"], _token));
-            if (package is null || package == PhoneApp.PackageId)
-            {
-                return pressed;
-            }
-
-            var wait = SystemDialogs.WaitButton(await _adb.RunAsync(["exec-out", "uiautomator", "dump", "/dev/tty"], _token));
-            if (wait is not { } point)
-            {
-                return pressed;
-            }
-
-            _run.Note($"{_profileName}: \"{package} isn't responding\" was in front of the app: pressed Wait");
-            await _adb.RunAsync(["shell", "input", "tap", point.X.ToString(System.Globalization.CultureInfo.InvariantCulture), point.Y.ToString(System.Globalization.CultureInfo.InvariantCulture)], _token);
-            await Task.Delay(2000, _token);
-            pressed = true;
+            return false;
         }
 
-        return pressed;
+        _run.Note($"{_profileName}: \"{package} isn't responding\" was in front of the app: pressed Wait");
+        return true;
     }
 
     /// <summary>
