@@ -82,6 +82,11 @@ public sealed partial class FindServerCheck : IVisualCheck
 
         await using var phone = new MdnsListener();
         run.Note($"this PC on the home network: {string.Join(", ", phone.OwnIPv4)}");
+        var neighbours = await phone.LeaveOutWhoIsAlreadyThereAsync(cancellationToken);
+        if (neighbours > 0)
+        {
+            run.Note($"{neighbours} other PhotoLibrary server(s) on this PC already announce themselves: left out");
+        }
 
         await using var server = await TempServer.StartAsync(run.Server, cancellationToken, prefix: Prefix, announce: true);
         using var http = new HttpClient { BaseAddress = server.Address, Timeout = TimeSpan.FromSeconds(10) };

@@ -25,6 +25,7 @@ public sealed class MdnsListener : IAsyncDisposable
 
     private readonly CancellationTokenSource _closed = new();
     private readonly List<HeardAnnouncement> _heard = [];
+    private readonly HashSet<string> _neighbours = new(StringComparer.OrdinalIgnoreCase);
     private readonly IReadOnlyList<(IPAddress Address, int Index)> _own;
     private readonly Socket _socket;
     private readonly Task _listening;
@@ -51,8 +52,43 @@ public sealed class MdnsListener : IAsyncDisposable
     {
         lock (_heard)
         {
-            return [.. _heard.Where(heard => heard.At >= since)];
+            return [.. _heard.Where(heard => heard.At >= since && !IsOnlyAbout(heard.Message, _neighbours))];
         }
+    }
+
+    /// <summary>
+    /// Other PhotoLibrary servers may run on this PC (the installed one, a dev server) and announce themselves too. Call this BEFORE the check
+    /// starts its own server: whoever answers now is left out from then on. Only those: a server started later is always heard.
+    /// </summary>
+    public async Task<int> LeaveOutWhoIsAlreadyThereAsync(CancellationToken cancellationToken)
+    {
+        var since = DateTime.UtcNow;
+        for (var i = 0; i < 2; i++)
+        {
+            await AskAsync(cancellationToken);
+            await Task.Delay(TimeSpan.FromSeconds(3), cancellationToken);
+        }
+
+        lock (_heard)
+        {
+            _neighbours.UnionWith(_heard.Where(heard => heard.At >= since).SelectMany(heard => ServerIdsIn(heard.Message)));
+            return _neighbours.Count;
+        }
+    }
+
+    /// <summary>The short server ids in the names of a packet ("PhotoLibrary-1a2b3c4d", "photolibrary-1a2b3c4d.local").</summary>
+    public static IReadOnlyList<string> ServerIdsIn(Message message) =>
+        [.. message.Answers.Concat(message.AdditionalRecords)
+            .SelectMany(record => new[] { record.Name.ToString(), (record as PTRRecord)?.DomainName.ToString(), (record as SRVRecord)?.Target.ToString() })
+            .SelectMany(name => System.Text.RegularExpressions.Regex.Matches(name ?? "", "photolibrary-([0-9a-f]{8})(?![0-9a-f])", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+            .Select(match => match.Groups[1].Value.ToLowerInvariant())
+            .Distinct()];
+
+    /// <summary>True when the packet names servers, and every one of them is in the set.</summary>
+    public static bool IsOnlyAbout(Message message, IReadOnlySet<string> servers)
+    {
+        var ids = ServerIdsIn(message);
+        return ids.Count > 0 && ids.All(servers.Contains);
     }
 
     /// <summary>Waits for an announcement that fits; null when none came in time.</summary>
@@ -99,8 +135,14 @@ public sealed class MdnsListener : IAsyncDisposable
             try
             {
                 var buffer = new byte[9000];
-                var received = await socket.ReceiveFromAsync(buffer, SocketFlags.None, new IPEndPoint(IPAddress.Any, 0), limit.Token);
-                return Read(buffer[..received.ReceivedBytes]);
+                while (true)
+                {
+                    var received = await socket.ReceiveFromAsync(buffer, SocketFlags.None, new IPEndPoint(IPAddress.Any, 0), limit.Token);
+                    if (Read(buffer[..received.ReceivedBytes]) is { } message && !IsOnlyAbout(message, _neighbours))
+                    {
+                        return message;
+                    }
+                }
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
