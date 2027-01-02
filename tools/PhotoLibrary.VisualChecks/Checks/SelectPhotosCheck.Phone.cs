@@ -558,7 +558,27 @@ public sealed partial class SelectPhotosCheck
 
     /// <summary>How many vibrations Android has written down since this moment ("12-28 09:16:01.420"), from <c>dumpsys vibrator_manager</c>.</summary>
     public static int VibrationsSince(string dumpsys, string since) =>
-        VibrationStart().Matches(dumpsys).Count(match => string.CompareOrdinal(match.Groups[1].Value, since) >= 0);
+        VibrationStart().Matches(dumpsys).Count(match => IsAtOrAfter(match.Groups[1].Value, since));
+
+    /// <summary>
+    /// Android writes no year, so "12-31" is not "after" "01-02": of two moments more than half a year apart, the one with the bigger month is the
+    /// year before.
+    /// </summary>
+    private static bool IsAtOrAfter(string moment, string since)
+    {
+        static DateTime Read(string text) => DateTime.ParseExact("2024-" + text, "yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture); // a leap year
+        var later = Read(moment) - Read(since);
+        if (later > TimeSpan.FromDays(183))
+        {
+            later -= TimeSpan.FromDays(366);
+        }
+        else if (later < TimeSpan.FromDays(-183))
+        {
+            later += TimeSpan.FromDays(366);
+        }
+
+        return later >= TimeSpan.Zero;
+    }
 
     [GeneratedRegex(@"startTime: (\d\d-\d\d \d\d:\d\d:\d\d\.\d{3})")]
     private static partial Regex VibrationStart();

@@ -27,4 +27,16 @@ public sealed class SelectPhotosCheckTests
         Assert.Equal(1, SelectPhotosCheck.VibrationsSince(dump, "12-28 09:16:05.000"));
         Assert.Equal(0, SelectPhotosCheck.VibrationsSince(dump, "12-28 09:17:00.000"));
     }
+
+    [Fact]
+    public void Vibrations_OfLastYear_AreNotCounted_AfterNewYear()
+    {
+        const string dump = """
+            startTime: 12-31 23:59:50.000, endTime: 12-31 23:59:50.066, durationMs: 66, status: finished
+            startTime: 01-02 09:30:10.000, endTime: 01-02 09:30:10.066, durationMs: 66, status: finished
+            """;
+
+        Assert.Equal(1, SelectPhotosCheck.VibrationsSince(dump, "01-02 09:30:00.000"));
+        Assert.Equal(2, SelectPhotosCheck.VibrationsSince(dump, "12-31 23:59:00.000"));
+    }
 }
