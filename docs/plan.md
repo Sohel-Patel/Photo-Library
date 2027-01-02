@@ -571,10 +571,6 @@ Open question for its plan: browsers show a warning for a home server's own cert
 - **IMPORTANT: "last backup of each phone" on the admin's Users page.** It is the only way to notice a phone whose maker stops the app completely (then the reminder on the phone cannot come either).
 - **A real certificate for browsers** (own internet name, or Tailscale): options E and F in section 4 of `docs/tasks/5.4-https-at-home.md`.
 
-**After the 5.3f trial (owner, 2026-12-31):**
-- **Only `adb` may call `DebugBackupReceiver`** (found by the security review of the changes since v0.5.0). Debug builds only, never the release app: the receiver is open to every app on the phone, and its `pair` command pairs
-  without asking, so another app on a test phone could point the app at its own server. Fix: require a permission that `adb` holds (`android.permission.DUMP`), with a test. Not changed during the trial.
-
 **From the night of 2026-12-30 to 2026-12-31 (owner, 2026-12-31):**
 - **A reminder for a phone with "Wi-Fi only" that is never on Wi-Fi.** Android starts no automatic backup job on such a phone, so the 5-day reminder of task 5.3 cannot come either.
 - **Admin pages inside the phone app** (users, invites, report, recovery code, phone connections).

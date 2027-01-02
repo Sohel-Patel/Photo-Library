@@ -12,7 +12,7 @@ namespace PhotoLibrary.Mobile.DebugMedia;
 // commands with "adb shell am broadcast" and read the answer from the log (tag PLMEDIA): one line "#<id> <answer>".
 
 /// <summary>Runs one Debug media command that came by <c>adb shell am broadcast</c> and writes the answer to the log.</summary>
-[BroadcastReceiver(Name = "com.suhel.photos.DebugMediaReceiver", Enabled = true, Exported = true)]
+[BroadcastReceiver(Name = "com.suhel.photos.DebugMediaReceiver", Enabled = true, Exported = true, Permission = "android.permission.DUMP")] // only adb (the shell) holds this: no other app can send a command
 public sealed class DebugMediaReceiver : BroadcastReceiver
 {
     public const string LogTag = "PLMEDIA";
